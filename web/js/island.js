@@ -1,0 +1,75 @@
+// The small black widget that is on every screen: what is being worked on, and how much of each plan is left.
+import { useEffect, useLayoutEffect, useRef, useState } from '/lib/preact.js';
+import { AIS, LEVEL, NAME, gb, plural, speed, useApi, useSystem, when } from './data.js';
+import { Avatar, Bar, Dots, Gauge, GroupAvatar, Icon, Num, Trace, html } from './ui.js';
+import { Flow } from './mac.js';
+
+const TOPICS = ['live', 'chats', 'limits', 'rooms', 'room', 'room-message', 'settings'];
+export const useLive = () => useApi('live', TOPICS).data;
+
+export const Face = ({ s, size }) => (s.kind === 'group' ? html`<${GroupAvatar} ais=${s.providers.length ? s.providers : AIS} size=${size} />` : html`<${Avatar} ai=${s.providers[0]} size=${size} />`);
+
+/** What there is to show right now, in numbers and in one sentence for screen readers. */
+export function useGlance(live, { hold, hideTitles } = {}) {
+  const [turn, setTurn] = useState(0);
+  const pc = useSystem(), mac = live?.ui.widgetMac !== false && pc.now?.memory ? pc.now : null;
+  const usedShare = mac ? Math.round((mac.memory.used / mac.memory.total) * 100) : 0, level = mac?.memory.level;
+  const sessions = live?.sessions || [], waiting = live?.waiting || 0;
+  // One activity at a time, moving on every few seconds, as Live Activities do.
+  useEffect(() => { if (sessions.length < 2 || hold) return; const t = setInterval(() => setTurn((n) => n + 1), 6000); return () => clearInterval(t); }, [sessions.length, hold]);
+  const left = (ai) => live?.limits[ai]?.short ?? live?.limits[ai]?.long;
+  const title = (s) => (hideTitles ? (s.kind === 'group' ? 'Group chat' : `${NAME[s.providers[0]]} chat`) : s.title);
+  const summary = !live ? 'Loading' : `${live.working ? `${live.working} working` : 'Nothing running'}, ${waiting ? `${waiting} waiting for you` : 'nothing waiting for you'}. ${AIS.map((a) => (left(a) ? `${NAME[a]} ${left(a).left}% left` : `${NAME[a]} not known`)).join(', ')}.${mac ? ` Memory ${usedShare}% used${level && level !== 'normal' ? `, pressure ${LEVEL[level]}` : ''}.` : ''}`;
+  return { sessions, waiting, current: sessions[turn % Math.max(1, sessions.length)], busy: new Set(sessions.flatMap((s) => s.providers)), left, title, mac, usedShare, level, summary, name: pc.name, history: pc.history };
+}
+
+/** Closes the opened card with Escape or a click somewhere else. */
+export function useClose(open, box, close) {
+  useEffect(() => {
+    if (!open) return;
+    const out = (e) => { if (!box.current?.contains(e.target)) close(); };
+    const esc = (e) => { if (e.key === 'Escape') { close(); box.current?.querySelector('[aria-expanded]').focus(); } };
+    addEventListener('pointerdown', out); addEventListener('keydown', esc);
+    return () => { removeEventListener('pointerdown', out); removeEventListener('keydown', esc); };
+  }, [open]);
+}
+
+/** The opened card: every session, what waits for you, each plan, and this computer. */
+export function Details({ live, g, hideTitles, pick, most = Infinity }) {
+  const { sessions, waiting, busy, title, mac, level, name, history } = g, more = sessions.length - most;
+  return html`<h2>${sessions.length ? 'Working now' : waiting ? 'Waiting for you' : 'All caught up'}</h2>
+      ${sessions.slice(0, most).map((s) => html`<button type="button" class="island-row" key=${s.id} onClick=${() => pick(s.kind === 'group' ? `#/groups/${s.id}` : `#/chats/${encodeURIComponent(s.id)}`)}>
+        <${Face} s=${s} size=${34} /><span class="island-text"><b>${title(s)}</b><small>${s.tasks ? `${s.tasks.done} of ${s.tasks.total} steps done` : s.kind === 'group' ? s.detail : s.detail && !hideTitles ? `In ${s.detail}` : 'Working'}</small>${s.tasks && html`<${Bar} ai=${s.providers[0]} left=${(s.tasks.done / s.tasks.total) * 100} />`}</span>
+        ${!s.tasks && html`<${Dots} ai=${s.providers[0] || 'claude'} />`}</button>`)}
+      ${more > 0 && html`<button type="button" class="island-row" onClick=${() => pick('#/chats?show=working')}><span class="island-badge num" data-quiet="true">${more}</span><span class="island-text"><b>More working right now</b></span><${Icon} name="right" size=${16} /></button>`}
+      ${waiting > 0 && html`<button type="button" class="island-row" onClick=${() => pick('#/chats?show=waiting')}><span class="island-badge num">${waiting}</span><span class="island-text"><b>${waiting === 1 ? 'A chat is' : 'Chats are'} waiting for your reply</b></span><${Icon} name="right" size=${16} /></button>`}
+      <div class="island-plans">${AIS.map((a) => { const l = live.limits[a]; return html`<button type="button" key=${a} onClick=${() => pick(`#/usage/${a}`)}>
+        <${Gauge} ai=${a} left=${l.short?.left ?? l.long?.left} size=${62} busy=${busy.has(a)} /><b>${NAME[a]}</b>
+        ${l.short || l.long ? html`<span class="island-num"><${Num} value=${(l.short || l.long).left} /><small>%</small></span><small>${(l.short || l.long).resetsAt ? `until ${when((l.short || l.long).resetsAt)}` : 'left'}</small>${l.short && l.long && html`<small class="num">Week ${l.long.left}%</small>`}` : html`<small>Not known yet</small>`}</button>`; })}</div>
+      ${mac && html`<button type="button" class="island-row island-pc" data-ai="mac" data-level=${level} onClick=${() => pick('#/usage/mac')}><span class="island-text"><b>${name}</b><small class="num">${gb(mac.memory.used)} of ${Math.round(mac.memory.total / 2 ** 30)} GB used</small><${Flow} n=${mac.network} size=${13} /></span><span class="island-pressure"><${Trace} points=${history.map((p) => ({ at: p.at, v: p.pressure }))} height=${40} />${level && html`<small>Pressure ${LEVEL[level]}</small>`}</span></button>`}`;
+}
+
+/** The capsule in the corner of every tab. */
+export function Island({ live, onOpen, hideTitles }) {
+  const [open, setOpen] = useState(false), [size, setSize] = useState(null);
+  const box = useRef(), small = useRef(), large = useRef();
+  const g = useGlance(live, { hold: open, hideTitles }), { current, waiting, mac, level, left } = g;
+  useLayoutEffect(() => {
+    const measure = () => { const el = open ? large.current : small.current; if (el) setSize({ width: el.offsetWidth, height: el.offsetHeight }); };
+    measure();
+    const o = new ResizeObserver(measure); o.observe(small.current); if (large.current) o.observe(large.current);
+    return () => o.disconnect();
+  }, [open, !!live, !!mac]);
+  useClose(open, box, () => setOpen(false));
+  return html`<div class="island slab" ref=${box} data-open=${open} style=${size ? `width:${size.width}px;height:${size.height}px` : ''}>
+    <button type="button" class="island-small" ref=${small} aria-expanded=${open} aria-label=${`Status: ${g.summary}`} tabindex=${open ? -1 : 0} onClick=${() => setOpen(true)}>
+      ${live && html`<span class="island-now" key=${current ? `${current.id}${current.title}` : waiting ? 'waiting' : 'idle'}>
+        ${current ? html`<${Face} s=${current} size=${24} /><span class="island-title">${g.title(current)}</span>${current.tasks ? html`<span class="island-count num">${current.tasks.done}/${current.tasks.total}</span>` : html`<${Dots} ai=${current.providers[0] || 'claude'} />`}`
+          : waiting ? html`<span class="island-dot" /><span class="island-title">${plural(waiting, 'chat')} for you</span>`
+          : html`<${Icon} name="check" size=${16} /><span class="island-title">All caught up</span>`}</span>
+      <span class="island-left">${AIS.map((a) => html`<span key=${a}><${Gauge} ai=${a} left=${left(a)?.left} size=${25} stroke=${2.7} busy=${g.busy.has(a)} /><b class="num">${left(a) ? html`<${Num} value=${`${left(a).left}%`} />` : '–'}</b></span>`)}</span>
+      ${mac && html`<span class="island-mac" data-ai="mac" data-level=${level}><${Icon} name=${level && level !== 'normal' ? 'warn' : 'chip'} size=${17} /><b class="num">${g.usedShare}%</b><${Icon} name="fall" size=${12} stroke-width="2.6" /><b class="num island-speed">${speed(mac.network?.down)}</b></span>`}`}
+    </button>
+    ${live && html`<div class="island-large" ref=${large} inert=${!open} role="group" aria-label="Status"><${Details} live=${live} g=${g} hideTitles=${hideTitles} pick=${(to) => { setOpen(false); onOpen(to); }} /></div>`}
+  </div>`;
+}

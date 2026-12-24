@@ -1,0 +1,59 @@
+import { useEffect, useLayoutEffect, useRef, useState } from '/lib/preact.js';
+import { NAME } from './data.js';
+import { Avatar, Icon, calm, html, spring } from './ui.js';
+
+// Where the text was when you pressed send, so the bubble can fly up from there.
+let from = null;
+export const takeOff = () => { const f = from; from = null; return f; };
+export function fly(el) {
+  const f = takeOff();
+  if (!f || !el || calm()) return;
+  const r = el.getBoundingClientRect();
+  el.animate([{ transform: `translate(${f.left - r.left}px, ${f.top - r.top}px) scale(${Math.min(1.6, Math.max(0.7, f.width / r.width))}, 1)`, borderRadius: '18px' }, { transform: 'none' }], { duration: 560, easing: spring('soft') });
+}
+
+export function Composer({ placeholder, onSend, onStop, running, ais = [], autofocus, label = 'Message', draft, stopLabel = 'Stop the group', hold }) {
+  // hold: why you can't send right now. Your text stays in the box.
+  const [text, setText] = useState(() => (draft && sessionStorage[draft]) || '');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState(null);
+  const [at, setAt] = useState(null); // open mention menu
+  const area = useRef();
+  useEffect(() => { if (draft) { if (text) sessionStorage[draft] = text; else delete sessionStorage[draft]; } }, [text]);
+  useLayoutEffect(() => { const a = area.current; a.style.height = '0'; a.style.height = `${Math.min(200, a.scrollHeight)}px`; }, [text]);
+  useEffect(() => { if (!hold) setError(null); }, [hold]);
+  useEffect(() => { if (autofocus) area.current.focus(); }, []);
+  const matches = at ? ais.filter((a) => NAME[a].toLowerCase().startsWith(at.word.toLowerCase())) : [];
+  const type = (e) => {
+    const v = e.target.value, pos = e.target.selectionStart;
+    setText(v); setError(null);
+    const m = v.slice(0, pos).match(/(?:^|\s)@(\w*)$/);
+    setAt(m && ais.length > 1 ? { word: m[1], start: pos - m[1].length - 1, pick: 0 } : null);
+  };
+  const mention = (a) => { const v = `${text.slice(0, at.start)}@${NAME[a]} ${text.slice(at.start + at.word.length + 1)}`; setText(v); setAt(null); area.current.focus(); };
+  const send = async () => {
+    const t = text.trim();
+    if (!t) { area.current.focus(); return; }
+    if (busy) return;
+    if (hold) { setError(hold); return; }
+    from = area.current.getBoundingClientRect();
+    setBusy(true); setText('');
+    try { await onSend(t); } catch (e) { setText(t); setError(e.message); takeOff(); }
+    setBusy(false);
+    area.current?.focus();
+  };
+  const key = (e) => {
+    if (matches.length) {
+      if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); setAt({ ...at, pick: (at.pick + (e.key === 'ArrowDown' ? 1 : -1) + matches.length) % matches.length }); return; }
+      if (e.key === 'Enter' || e.key === 'Tab') { e.preventDefault(); mention(matches[at.pick] || matches[0]); return; }
+      if (e.key === 'Escape') { e.stopPropagation(); setAt(null); return; }
+    }
+    if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); send(); }
+  };
+  return html`<div class="composer">
+    ${error && html`<p class="error-text" role="alert">${error}</p>`}
+    ${matches.length > 0 && html`<ul class="mentions" role="listbox" id="mentions" aria-label="Ask only one AI">${matches.map((a, i) => html`<li key=${a} id=${`mention-${a}`} role="option" aria-selected=${i === at.pick} onPointerDown=${(e) => { e.preventDefault(); mention(a); }}><${Avatar} ai=${a} size=${24} />${NAME[a]}<small>answers alone</small></li>`)}</ul>`}
+    <div class="composer-field"><textarea ref=${area} rows="1" value=${text} placeholder=${placeholder} aria-label=${label} aria-controls=${matches.length ? 'mentions' : null} aria-activedescendant=${matches.length ? `mention-${matches[at.pick]}` : null} onInput=${type} onKeyDown=${key} onBlur=${() => setAt(null)} />
+      ${running && (hold || !text.trim()) ? html`<button type="button" class="send stop" aria-label=${stopLabel} title=${stopLabel} onClick=${onStop}><${Icon} name="stop" size=${18} fill="currentColor" /></button>`
+        : html`<button type="button" class="send" aria-label="Send" data-ready=${!!text.trim()} onClick=${send}><${Icon} name="up" size=${18} stroke-width="2.4" /></button>`}</div></div>`;
+}

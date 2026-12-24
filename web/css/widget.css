@@ -1,0 +1,40 @@
+/* The floating widget: a slim strip of black glass in a see-through window. Its card grows towards the middle of the screen. */
+.widget-window, .widget-window body { background: transparent; overflow: hidden; }
+.widget-stage { position: relative; height: 100vh; user-select: none; -webkit-user-select: none; }
+[data-ai="steps"] { --ai: #f2f2f5; }
+
+.strip { --w: 26px; position: absolute; top: calc(var(--y) + var(--shift)); transform: translateY(-50%); border-radius: 13px; overflow: hidden;
+  background: linear-gradient(#262629, #131315 34px, #0a0a0c);
+  box-shadow: inset 0 0 0 .5px rgba(255, 255, 255, .24), 0 0 0 .5px rgba(0, 0, 0, .5), 0 1px 5px rgba(0, 0, 0, .26);
+  transition: width .5s var(--spring-soft), height .5s var(--spring-soft), top .5s var(--spring-soft), border-radius .4s, box-shadow .4s, filter .2s; }
+.strip[data-side="right"] { right: calc(100% - var(--x) - var(--w) / 2); } .strip[data-side="left"] { left: calc(var(--x) - var(--w) / 2); }
+.strip[data-open="true"] { border-radius: 30px; box-shadow: inset 0 1px 0 rgba(255, 255, 255, .22), inset 0 0 0 .5px rgba(255, 255, 255, .17), 0 0 0 .5px rgba(0, 0, 0, .55), 0 10px 24px rgba(0, 0, 0, .36);
+  background: radial-gradient(120% 130px at 50% -46px, #57575e 0, #202023 62%, transparent 100%), linear-gradient(#17171a, #09090b); }
+.strip-near { position: absolute; transform: translate(-50%, -50%); border-radius: 19px; }
+.strip:not([data-open="true"]):hover, .strip-near:hover + .strip { filter: brightness(1.22); }
+.strip :focus-visible { outline-color: #66b2ff; outline-offset: -3px; } .strip-small:focus-visible { outline: none; } .strip:has(.strip-small:focus-visible) { outline: 2px solid #66b2ff; outline-offset: 1.5px; }
+
+.strip-small, .strip-card { position: absolute; top: 50%; transform: translateY(round(-50%, 1px)); transition: opacity .22s .1s; }
+.strip[data-side="right"] > * { right: 0; } .strip[data-side="left"] > * { left: 0; }
+.strip-small { width: var(--w); } .strip-items { display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 3px 0 9px; }
+.strip-now { display: grid; place-items: center; width: 20px; height: 20px; margin-bottom: 2px; animation: swap .5s var(--spring-soft); } .strip-now > .icon { color: #4cd06f; }
+.strip-item { display: grid; justify-items: center; grid-template-rows: 13px 9px; row-gap: 2px; align-items: center; }
+.strip-item b { display: grid; place-items: center; height: 11px; min-width: 18px; padding: 0 2px; margin: -1px 0; border-radius: 3.5px; font-size: 10.5px; line-height: 11px; font-weight: 600; letter-spacing: -.01em; color: var(--ink); }
+.strip-item > .icon { color: #c4c4ca; }
+.strip-item[data-alert] b { background: #f5b14c; color: #0b0b0c; font-weight: 700; } .strip-item[data-alert] > .icon { color: #f5b14c; }
+.strip-item[data-alert="critical"] b { background: #ff8078; } .strip-item[data-alert="critical"] > .icon { color: #ff8078; }
+/* The logos have different margins and weights. These sizes make them look equally large. */
+.strip-logo { width: var(--m); height: var(--m); background: center / 100% no-repeat; } .strip-logo[data-ai="claude"] { --m: 12px; background-image: url("/logos/claude-spark.svg"); }
+.strip-logo[data-ai="chatgpt"] { --m: 13px; background: var(--logo-openai) center / 202% no-repeat; } .strip-logo[data-ai="gemini"] { --m: 13px; background: url("/logos/gemini.svg") center / 109% no-repeat; }
+.strip-now .strip-logo { width: calc(var(--m) - 1.5px); height: calc(var(--m) - 1.5px); }
+.strip-dots { position: relative; width: 10px; height: 9px; } .strip-dots i { position: absolute; width: 4.5px; height: 4.5px; border-radius: 50%; background: var(--ai); } .strip-dots i:nth-child(1) { left: 2.75px; top: 0; } .strip-dots i:nth-child(2) { left: 0; bottom: 0; } .strip-dots i:nth-child(3) { right: 0; bottom: 0; } .strip-dots[data-n="2"] i { top: 2.25px; } .strip-dots[data-n="2"] i:nth-child(1) { left: 0; } .strip-dots[data-n="2"] i:nth-child(2) { left: auto; right: 0; }
+.strip-badge { display: grid; place-items: center; min-width: 17px; height: 17px; padding: 0 4px; border-radius: 9px; background: #0a4fc0; color: #fff; font-size: 10.5px; font-weight: 700; letter-spacing: -.01em; }
+.strip-badge[data-long="true"] { padding: 0; min-width: 22px; font-size: 10px; }
+
+.strip-card { width: 360px; padding: 18px; overflow-y: auto; scrollbar-width: none; opacity: 0; }
+/* What goes is out of the way before the other one appears. */
+.strip:not([data-open="true"]) .strip-card, .strip[data-open="true"] .strip-small { transition: opacity .1s; }
+.strip[data-open="true"] .strip-card { opacity: 1; } .strip[data-open="true"] .strip-small { opacity: 0; pointer-events: none; }
+.strip-card[data-below="true"] { mask-image: linear-gradient(#000 calc(100% - 56px), rgba(0, 0, 0, .15)); }
+.strip-card h2 { margin: 0 0 6px 2px; font: 600 13px var(--font); color: var(--ink-2); }
+.island-badge[data-quiet] { background: var(--fill-2); }

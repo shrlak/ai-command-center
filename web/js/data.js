@@ -1,0 +1,145 @@
+// Talks to the local server and keeps every open view up to date.
+import { useCallback, useEffect, useRef, useState } from '/lib/preact.js';
+
+export async function call(path, body, opts = {}) {
+  let r;
+  try {
+    r = await fetch(`/api/${path}`, body === undefined && !opts.raw ? {} : { method: 'POST', headers: { 'x-command-center': '1', ...(opts.raw ? {} : { 'content-type': 'application/json' }), ...opts.headers }, body: opts.raw ?? JSON.stringify(body) });
+  } catch { throw new Error('AI Command Center isn’t running. Open the app again.'); }
+  const d = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(d.error || 'Something went wrong. Try again.');
+  return d;
+}
+
+const listeners = new Set();
+export const on = (fn) => { listeners.add(fn); return () => listeners.delete(fn); };
+const tell = (e) => { for (const fn of listeners) fn(e); };
+let source, wasOpen = false, away = null;
+/** One stream from the server brings every change. A page nobody can see lets go of it after a while and catches up when you come back. */
+export function connect(kind = 'main') {
+  const open = () => {
+    source?.close();
+    source = new EventSource(`/api/events?view=${kind}`);
+    source.onopen = () => { tell({ type: 'online' }); if (wasOpen) tell({ type: 'refresh' }); wasOpen = true; };
+    source.onerror = () => tell({ type: 'offline' });
+    source.onmessage = (m) => tell(JSON.parse(m.data));
+  };
+  open();
+  if (kind === 'main') document.addEventListener('visibilitychange', () => {
+    clearTimeout(away);
+    if (document.hidden) away = setTimeout(() => { source?.close(); source = null; }, 20_000);
+    else if (!source) open();
+  });
+}
+
+const cache = new Map();
+/** Forgets what the pages were built from, so they ask again. What the whole app uses stays until its next answer. */
+export const dropAnswers = () => { for (const k of cache.keys()) if (k !== 'state' && k !== 'live') cache.delete(k); };
+export const refresh = () => tell({ type: 'refresh' });
+/** Loads a path, remembers the answer, and loads it again when one of the topics changes on the server. every: also ask again after so many ms. */
+export function useApi(path, topics = [], { every } = {}) {
+  const [, redraw] = useState(0);
+  const [error, setError] = useState(null);
+  const now = useRef(path);
+  now.current = path;
+  const load = useCallback(async () => {
+    if (!path) return;
+    try { const d = await call(path); cache.set(path, d); if (now.current === path) { setError(null); redraw((n) => n + 1); } }
+    catch (e) { if (now.current === path) setError(e.message); }
+  }, [path]);
+  useEffect(() => {
+    if (!path) return;
+    setError(null);
+    load();
+    let timer;
+    const off = on((e) => {
+      if (e.type !== 'refresh' && !topics.some((t) => (typeof t === 'function' ? t(e) : t === e.type))) return;
+      timer ??= setTimeout(() => { timer = null; load(); }, 120);
+    });
+    const beat = every && setInterval(() => { if (!document.hidden) load(); }, every);
+    return () => { off(); clearTimeout(timer); clearInterval(beat); };
+  }, [path]);
+  const data = path ? cache.get(path) : undefined;
+  return { data, error, loading: !!path && !data && !error, reload: load };
+}
+
+// ---- This computer: memory and network ----
+const KEEP = 150;
+let machine = { now: null, history: [], name: 'This Mac' }, started = false;
+const point = (n) => ({ at: n.at, used: n.memory ? n.memory.used / n.memory.total : null, pressure: n.memory?.pressure ?? null, level: n.memory?.level ?? null, down: n.network?.down ?? null, up: n.network?.up ?? null });
+/** The newest reading and the last few minutes. Every reading arrives by itself. */
+export function useSystem() {
+  const [, redraw] = useState(0);
+  useEffect(() => {
+    const fill = () => call('system').then((d) => { machine = d; tell({ type: 'system-ready' }); }, () => {});
+    if (!started) {
+      started = true;
+      on((e) => {
+        if (e.type === 'system' && e.now && e.now.at !== machine.now?.at) machine = { ...machine, now: e.now, history: [...machine.history, point(e.now)].slice(-KEEP) };
+        if (e.type === 'refresh') fill();
+      });
+      fill();
+    }
+    return on((e) => { if (e.type === 'system' || e.type === 'system-ready') redraw((n) => n + 1); });
+  }, []);
+  return machine;
+}
+export const LEVEL = { normal: 'normal', warning: 'high', critical: 'critical' };
+/** Memory is counted in GB of 1,024 MB and speed in MB of 1,000 KB, as in Activity Monitor. */
+export const gb = (n) => (n == null ? '–' : (n / 2 ** 30).toFixed(1));
+export const speed = (n) => (n == null ? '–' : n < 999_500 ? `${Math.round(n / 1000)} KB/s` : `${(n / 1e6).toFixed(n < 9.95e6 ? 1 : 0)} MB/s`);
+
+export const AIS = ['claude', 'chatgpt', 'gemini'];
+export const NAME = { claude: 'Claude', chatgpt: 'ChatGPT', gemini: 'Gemini' };
+export const SITE = { claude: 'https://claude.ai', chatgpt: 'https://chatgpt.com', gemini: 'https://gemini.google.com' };
+export const SOURCE = { 'claude-code': 'Claude Code', cowork: 'Claude Cowork', codex: 'Codex', antigravity: 'Antigravity', 'chatgpt-export': 'ChatGPT', 'claude-export': 'Claude', 'gemini-export': 'Gemini', 'claude-live': 'Claude', 'chatgpt-live': 'ChatGPT', 'gemini-live': 'Gemini', app: 'AI Command Center' };
+
+// ---- Words for numbers and times ----
+export const list = (items) => (items.length < 2 ? items.join('') : `${items.slice(0, -1).join(', ')} and ${items.at(-1)}`);
+const time = new Intl.DateTimeFormat(undefined, { hour: 'numeric', minute: '2-digit' });
+const weekday = new Intl.DateTimeFormat(undefined, { weekday: 'short' });
+const date = new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric' });
+const longDay = new Intl.DateTimeFormat(undefined, { weekday: 'long', month: 'long', day: 'numeric' });
+export const clock = (t) => time.format(t);
+export const dayTitle = (t) => longDay.format(t);
+const days = (t) => { const a = new Date(t), b = new Date(); a.setHours(0, 0, 0, 0); b.setHours(0, 0, 0, 0); return Math.round((a - b) / 86_400_000); };
+/** "6:10 PM", "Tomorrow, 9:00 AM", "Sun, 9:00 AM", "Jan 4" */
+export const when = (t) => { const d = days(t); return d === 0 ? clock(t) : d === 1 ? `tomorrow, ${clock(t)}` : d > 1 && d < 7 ? `${weekday.format(t)}, ${clock(t)}` : date.format(t); };
+/** The same when the day is enough: "6:10 PM", "tomorrow", "Sunday", "Jan 4" */
+const longWeekday = new Intl.DateTimeFormat(undefined, { weekday: 'long' });
+export const onDay = (t) => { const d = days(t); return d === 0 ? clock(t) : d === 1 ? 'tomorrow' : d > 1 && d < 7 ? longWeekday.format(t) : date.format(t); };
+export const ago = (t) => {
+  if (!t) return '';
+  const m = Math.round((Date.now() - t) / 60_000), d = -days(t);
+  return m < 1 ? 'now' : m < 60 ? `${m} min` : d === 0 ? clock(t) : d === 1 ? 'Yesterday' : d < 7 ? weekday.format(t) : date.format(t);
+};
+export const stamp = (t) => { const d = -days(t); return `${d === 0 ? 'Today' : d === 1 ? 'Yesterday' : d < 7 ? weekday.format(t) : date.format(t)}, ${clock(t)}`; };
+export const short = (n) => (n >= 1e6 ? `${(n / 1e6).toFixed(n >= 1e7 ? 0 : 1)}M` : n >= 1000 ? `${Math.round(n / 1000)}K` : String(n));
+export const plural = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
+/** "just now", "4 min ago", "at 5:55 PM", "yesterday", "on Mon" */
+export const since = (t) => { const a = ago(t), d = -days(t); return !t ? 'not yet' : a === 'now' ? 'just now' : a.endsWith(' min') ? `${a} ago` : d === 0 ? `at ${a}` : d === 1 ? 'yesterday' : `on ${a}`; };
+/** A worktree that Claude Code made belongs to its project. */
+export const folder = (p) => (p || '').replace(/[\\/]\.claude[\\/]worktrees[\\/].*$/, '').split(/[\\/]/).filter(Boolean).pop() || '';
+/** Where a chat belongs: its folder, its project at claude.ai, or neither. */
+export const place = (c) => folder(c.cwd) || c.project || (c.source === 'app' ? 'In this app' : /-(live|export)$/.test(c.source) ? 'On the web' : 'Without a folder');
+
+/** What GitHub, Cloudflare and Git say about a project, in a few words. */
+export function facts(p) {
+  const n = p.now || {}, out = [];
+  if (n.run === 'failure' || n.run === 'timed_out') out.push('Build failed'); else if (n.run === 'in_progress' || n.run === 'queued') out.push('Building');
+  if (n.site?.state === 'failure') out.push('Deployment failed'); else if (n.site?.state === 'active') out.push('Deploying');
+  if (n.pulls) out.push(plural(n.pulls, 'pull request'));
+  if (n.changed) out.push(`${plural(n.changed, 'file')} changed`);
+  if (n.ahead) out.push(`${n.ahead} to push`);
+  if (!out.length) out.push(...[p.path && folder(p.path), p.repo && 'GitHub', p.cloudflare && 'Cloudflare'].filter(Boolean));
+  return out.slice(0, 3).join(', ');
+}
+/** The two readings that matter for a plan: the short window and the week. */
+export function windows(limits = []) {
+  const now = limits.filter((l) => !l.expired && l.left != null);
+  return { short: now.find((l) => /hour|minute|daily/i.test(l.label)) || null, long: now.find((l) => /week|month/i.test(l.label)) || null };
+}
+export const windowTitle = (label = '') => (/hour|minute|daily/i.test(label) ? label.match(/[\w-]*(hour|minute)|daily/i)[0] : /week/i.test(label) ? 'Weekly' : label);
+
+export const desktop = window.desktop || null;
+export const go = (to) => { location.hash = to; };

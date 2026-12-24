@@ -1,0 +1,290 @@
+// Goes on with a chat from here. Claude Code, Codex and Antigravity chats continue as the same chat, in their own folder.
+// No other chat can be written back to, so it carries on as a new chat that this app keeps and that starts from the synced text.
+import { execFile } from 'node:child_process';
+import { randomUUID } from 'node:crypto';
+import fs from 'node:fs';
+import path from 'node:path';
+import { place } from '../web/js/turns.js';
+import { cancel, later, limitStop, passing, stoppedAtLimit, waitingFor, whenDue } from './again.mjs';
+import { askAgent } from './agents.mjs';
+import { CliError } from './cli.mjs';
+import { PROVIDERS, settings } from './config.mjs';
+import { kvGet, kvSet, q, tx } from './db.mjs';
+import { emit } from './events.mjs';
+import { readyOrWhy } from './limits.mjs';
+import { isDir } from './places.mjs';
+import { syncAntigravity } from './sources/antigravity.mjs';
+import { claudeCodeRoot, syncClaudeCode } from './sources/claude-code.mjs';
+import { codexRoot, syncCodex } from './sources/codex.mjs';
+import { walk } from './sources/jsonl.mjs';
+import { addMessages, addUsage, statusOf, summarize, titleFrom, upsertChat } from './store.mjs';
+
+/** The chats that can be written back to, and how to read what the tool saved. */
+const SAME = { 'claude-code': (f) => syncClaudeCode(f), codex: (f) => syncCodex(f), antigravity: () => syncAntigravity() };
+/** What you allow, and what that means to the tools. */
+const MAY = { read: 'read', edit: 'write', run: 'run' };
+
+const live = new Map(); // chat id → the turn in progress
+/** Is an answer being written right now? */
+export const working = () => live.size > 0;
+let questions = 0;
+
+// Turns that were running when the app closed. Your message is kept, so you can send it again.
+q("UPDATE chats SET turn = 'waiting' WHERE turn = 'working' AND id IN (SELECT chat_id FROM turns WHERE state = 'working')").run();
+q("UPDATE turns SET state = 'stopped', error = 'The app was closed before the answer was finished.' WHERE state = 'working'").run();
+
+const chatOf = (id) => { const c = q('SELECT * FROM chats WHERE id = ?').get(id); if (!c) throw new Error('This chat no longer exists.'); return c; };
+const lastSeq = (id) => q('SELECT COALESCE(MAX(seq), 0) n FROM messages WHERE chat_id = ?').get(id).n;
+const since = (id, seq) => q('SELECT seq, role, text FROM messages WHERE chat_id = ? AND seq > ? ORDER BY seq').all(id, seq);
+const rows = (id) => q('SELECT * FROM turns WHERE chat_id = ? ORDER BY id').all(id);
+const forget = (turnId) => q('DELETE FROM turns WHERE id = ?').run(turnId);
+
+function view(r) {
+  const now = live.get(r.chat_id), t = now?.id === r.id ? now : null;
+  const ask = t?.asks[0];
+  return { id: r.id, state: r.state, text: r.text, afterSeq: r.after_seq, at: r.created_at, error: r.error, gone: !!r.gone, parts: t ? t.parts : JSON.parse(r.parts), activity: t?.activity || null, ask: ask ? { id: ask.id, verb: ask.verb, what: ask.what, why: ask.why } : null };
+}
+const show = (id, turnId) => { const r = q('SELECT * FROM turns WHERE id = ?').get(turnId); if (r) emit('chat-delta', { id, turn: view(r) }); };
+
+/** What the chat page needs besides the messages. */
+export function continued(id) {
+  const c = chatOf(id);
+  const turns = rows(id).map(view).filter((t) => {
+    if (t.state !== 'done') return true;
+    // Finished, and everything has arrived in the chat itself.
+    const p = place(t, since(id, t.afterSeq));
+    if (p.you && !p.left.length) { forget(t.id); return false; }
+    return true;
+  });
+  const next = kvGet(`next:${id}`), again = waitingFor('chat', id);
+  const from = c.source === 'app' ? kvGet(`from:${id}`) : null;
+  return {
+    same: !!SAME[c.source], archived: c.source === 'codex' && walk(path.join(codexRoot(), 'archived_sessions'), 0, (n) => n.includes(c.native_id)).length > 0, turns, may: kvGet(`may:${id}`) || 'edit', elsewhere: live.has(id) ? null : openElsewhere(c),
+    next: next && q('SELECT 1 FROM chats WHERE id = ?').get(next.id) ? next.id : null,
+    from: from && { ...from, gone: !q('SELECT 1 FROM chats WHERE id = ?').get(from.id), clipped: tooLong(id) },
+    again, stopped: again || turns.length ? null : stoppedAtLimit(c.source, c.native_id),
+  };
+}
+
+// ---- Is the same chat open in another window? ----
+const alive = (pid) => { try { process.kill(pid, 0); return true; } catch (e) { return e.code === 'EPERM'; } };
+/** Claude Code writes down which chat each of its windows has open, and what that window is doing. */
+function claudeWindow(sid) {
+  const dir = path.join(claudeCodeRoot(), '..', 'sessions');
+  let names = [];
+  try { names = fs.readdirSync(dir).filter((n) => /^\d+\.json$/.test(n)); } catch { /* an older version */ }
+  const mine = names.flatMap((n) => { try { return [JSON.parse(fs.readFileSync(path.join(dir, n), 'utf8'))]; } catch { return []; } }).filter((w) => w.sessionId === sid && w.pid !== process.pid && alive(w.pid));
+  return mine.find((w) => w.status && w.status !== 'idle') || mine[0] || null;
+}
+/** 'busy' while it's working somewhere else, 'open' if a window has it open, otherwise null. */
+function openElsewhere(c) {
+  if (!SAME[c.source]) return null;
+  const w = c.source === 'claude-code' ? claudeWindow(c.native_id) : null;
+  if (w) return w.status && w.status !== 'idle' ? 'busy' : 'open';
+  // A window that was closed in the middle leaves its chat “working”, so only a recent sign counts.
+  if (statusOf(c) === 'working' && Date.now() - (c.updated_at || 0) < 90_000) return 'busy';
+  return c.source === 'codex' && fs.existsSync(path.join(codexRoot(), 'thread-writer-locks', `${c.native_id}.lock`)) ? 'open' : null;
+}
+/** A number left behind by a crash can belong to another program by now. */
+const isClaude = (pid) => new Promise((done) => { if (process.platform === 'win32') return done(true); execFile('ps', ['-o', 'command=', '-p', String(pid)], { timeout: 2000 }, (e, out) => done(!!e || /claude/i.test(out))); });
+async function refuseIfBusy(c) {
+  if (openElsewhere(c) !== 'busy') return;
+  const w = c.source === 'claude-code' ? claudeWindow(c.native_id) : null;
+  if (w && !(await isClaude(w.pid))) return;
+  throw new Error(`${PROVIDERS[c.provider].name} is working in this chat in another window. Wait until it’s done there, then send this.`);
+}
+
+// ---- Your message ----
+/** Sends your message. Returns the chat it went to, which is a new one if the old one can't be written back to. */
+export async function say(id, text, { may, fresh } = {}) {
+  const c = chatOf(id), t = String(text || '').trim();
+  if (!t) throw new Error('Write a message first.');
+  if (may !== undefined) allow(id, may);
+  busyHere(c);
+  if (SAME[c.source] && !fresh) { await refuseIfBusy(c); cancel('chat', id); begin(c, t); return { id }; }
+  const to = c.source === 'app' ? c : chatOf(carryOn(c));
+  busyHere(to); cancel('chat', to.id);
+  begin(to, t);
+  return { id: to.id };
+}
+const busyHere = (c) => { if (live.has(c.id)) throw new Error(`${PROVIDERS[c.provider].name} is still answering. Wait for it, or press Stop first.`); };
+
+export function allow(id, may) {
+  if (!Object.hasOwn(MAY, may)) throw new Error('Pick what it may do.');
+  chatOf(id);
+  kvSet(`may:${id}`, may);
+}
+export const stop = (id) => live.get(id)?.ctl.abort();
+/** Your answer to “Claude wants to run …”. */
+export function answer(id, ask, yes) {
+  const t = live.get(id), i = t ? t.asks.findIndex((a) => a.id === ask) : -1;
+  if (i < 0) throw new Error('That question is no longer open.');
+  const [a] = t.asks.splice(i, 1);
+  a.done(!!yes);
+  if (!t.asks.length) setTurn(id, 'working');
+  show(id, t.id);
+}
+
+/** Sends a message again after it failed or was stopped. self: nobody pressed anything, the limit has reset. */
+export async function retry(id, turnId, { again, self } = {}) {
+  const c = chatOf(id), r = q("SELECT * FROM turns WHERE id = ? AND chat_id = ? AND state IN ('failed', 'stopped')").get(turnId, id);
+  if (!r) throw new Error('That message can’t be sent again.');
+  busyHere(c);
+  if (SAME[c.source]) await refuseIfBusy(c);
+  if (!again) cancel('chat', id);
+  const now = view(r), p = place(now, since(id, r.after_seq));
+  // Part of the work is done and in the chat, so it goes on from there instead of starting over.
+  if (p.replies.length && SAME[c.source]) { if (!p.left.length) forget(r.id); return begin(c, GO_ON, undefined, self); }
+  forget(r.id);
+  if (!p.you) return begin(c, r.text, undefined, self);
+  if (c.source === 'app') return begin(c, r.text, r.after_seq, self);
+  // The tool saved your message before it failed, and saves it again now. It should show once.
+  tx(() => {
+    for (const m of [p.you, ...p.echo]) {
+      q('INSERT OR IGNORE INTO replaced (chat_id, mid) SELECT chat_id, mid FROM messages WHERE chat_id = ? AND seq = ?').run(id, m.seq);
+      q('DELETE FROM messages WHERE chat_id = ? AND seq = ?').run(id, m.seq);
+    }
+  });
+  begin(c, r.text, r.after_seq, self);
+}
+/** A chat from Terminal stopped at the limit, and you want it to go on: at the reset, or now if that has passed. */
+export async function goOn(id) {
+  const c = chatOf(id), stop = stoppedAtLimit(c.source, c.native_id);
+  if (!stop) throw new Error('This chat didn’t stop at a limit, or somebody already went on with it.');
+  busyHere(c);
+  if (stop.at && stop.at <= Date.now()) return say(id, GO_ON);
+  later({ kind: 'chat', id, out: { [stop.provider]: stop.at ? { at: stop.at } : { at: Date.now() + 15 * 60_000, guess: true } }, data: {}, asked: true });
+}
+whenDue('chat', async ({ id, data }, { self }) => {
+  if (data.turn) await retry(id, data.turn, { again: true, self });
+  else { const c = chatOf(id); busyHere(c); await refuseIfBusy(c); if (stoppedAtLimit(c.source, c.native_id)) begin(c, GO_ON, undefined, self); }
+  await live.get(id)?.over;
+});
+/** Removes a message that never went out. */
+export function drop(id, turnId) { if (waitingFor('chat', id)?.turn === +turnId) cancel('chat', id); q("DELETE FROM turns WHERE id = ? AND chat_id = ? AND state != 'working'").run(turnId, id); emit('chats'); }
+
+/** A new chat in this app that starts with everything synced so far. */
+function carryOn(c) {
+  const seq = lastSeq(c.id), before = kvGet(`next:${c.id}`);
+  if (before && before.seq >= seq && q('SELECT 1 FROM chats WHERE id = ?').get(before.id)) return before.id;
+  const nativeId = randomUUID(), id = `app:${nativeId}`, now = Date.now();
+  tx(() => {
+    upsertChat({ id, provider: c.provider, source: 'app', nativeId, title: c.title || titleFrom(c.first_text) || undefined, turn: 'waiting', createdAt: now, updatedAt: now });
+    q("INSERT INTO messages (chat_id, mid, seq, role, text, ts) SELECT ?, 'e' || seq, seq, role, text, ts FROM messages WHERE chat_id = ?").run(id, c.id);
+    summarize(id);
+    kvSet(`from:${id}`, { id: c.id, source: c.source, seq, at: now });
+    kvSet(`next:${c.id}`, { id, seq });
+  });
+  return id;
+}
+
+// ---- One turn ----
+function setTurn(id, turn) { q('UPDATE chats SET turn = ?, updated_at = ? WHERE id = ?').run(turn, Date.now(), id); emit('chats'); }
+
+const GO_ON = 'Please go on.';
+function begin(c, text, afterSeq = lastSeq(c.id), self = false) {
+  busyHere(c);
+  // Older notes such as “couldn't answer” have done their job once their message is in the chat.
+  for (const r of rows(c.id)) { const p = place(view(r), since(c.id, r.after_seq)); if (p.you && !p.left.length) forget(r.id); }
+  const id = Number(q("INSERT INTO turns (chat_id, state, text, after_seq, created_at) VALUES (?, 'working', ?, ?, ?)").run(c.id, text, afterSeq, Date.now()).lastInsertRowid);
+  if (c.source === 'app' && afterSeq === lastSeq(c.id)) { addMessages(c.id, [{ mid: `u${id}`, role: 'user', text, ts: Date.now() }]); summarize(c.id); }
+  const t = { id, text, afterSeq, parts: [], activity: null, asks: [], ctl: new AbortController(), self };
+  live.set(c.id, t);
+  setTurn(c.id, 'working');
+  t.over = work(c, t).catch((e) => console.error('Chat:', e));
+}
+
+async function work(c, t) {
+  const own = !SAME[c.source];
+  let timer = null;
+  // At most ten updates a second reach the page, however fast the tool writes.
+  const push = () => { timer ??= setTimeout(() => { timer = null; show(c.id, t.id); }, 100); };
+  const beat = setInterval(() => {
+    const { turn, updated_at: at } = chatOf(c.id);
+    // An open question means it's your turn, whatever the session file says.
+    if (t.asks.length ? turn !== 'waiting' : turn === 'working' && Date.now() - at > 60_000) setTurn(c.id, t.asks.length ? 'waiting' : 'working');
+  }, 1000);
+  let end, wait = null;
+  try {
+    const why = await readyOrWhy(c.provider);
+    if (t.ctl.signal.aborted) throw new CliError('Stopped', { code: 'stopped' });
+    if (why) throw new Error(why);
+    if (!own && c.cwd && !isDir(c.cwd)) throw Object.assign(new Error(`The folder of this chat can’t be found: ${c.cwd}`), { gone: true });
+    const r = await askAgent(c.provider, {
+      prompt: own ? conversation(c.id) : t.text, cwd: own ? null : c.cwd, access: MAY[kvGet(`may:${c.id}`) || 'edit'], resume: own ? null : c.native_id, signal: t.ctl.signal,
+      onText: (s, part = 0) => { if (!s.trim()) return; t.parts[part] = s; t.activity = null; push(); },
+      onActivity: (a) => { t.activity = a; push(); },
+      onAsk: (a) => new Promise((done) => { t.asks.push({ ...a, id: ++questions, done }); t.activity = null; setTurn(c.id, 'waiting'); show(c.id, t.id); }),
+    });
+    if (own) {
+      if (!r.text.trim()) throw new Error('The answer was empty.');
+      addMessages(c.id, [{ mid: `a${t.id}`, role: 'assistant', text: r.text.trim(), ts: Date.now() }]);
+      summarize(c.id);
+    } else await arrive(c, t);
+    // Claude Code and Codex write down what a turn used. For the others it's only known here.
+    if (own || c.source === 'antigravity') addUsage({ id: `turn:${t.id}`, provider: c.provider, source: c.source, chatId: c.id, model: settings().models[c.provider] || null, ts: Date.now(), ...r.usage });
+    end = { state: 'done' };
+  } catch (e) {
+    if (!own) await arrive(c, t, 0).catch(() => {});
+    end = e.code === 'stopped' || t.ctl.signal.aborted ? { state: 'stopped' } : { state: 'failed', ...explain(c, e) };
+    if (end.state === 'failed' && !end.gone) wait = limitStop(c.provider, e.message) || (t.self ? passing(e.message) : null);
+  }
+  clearTimeout(timer); clearInterval(beat);
+  for (const a of t.asks) a.done(false);
+  live.delete(c.id);
+  q('UPDATE turns SET state = ?, parts = ?, error = ?, gone = ? WHERE id = ?').run(end.state, JSON.stringify(t.parts), end.error || null, end.gone ? 1 : 0, t.id);
+  if (wait) later({ kind: 'chat', id: c.id, out: { [c.provider]: wait }, data: { turn: t.id }, progress: t.parts.length > 0 });
+  setTurn(c.id, 'waiting');
+}
+
+/** Waits until the tool's own file has the whole turn, so the text on the page and the text in the chat change places without a gap. */
+async function arrive(c, t, ms = 3000) {
+  const until = Date.now() + ms;
+  // Looked up afterwards, because Codex moves a chat when it leaves the archive.
+  const [root, depth] = c.source === 'codex' ? [path.join(codexRoot(), 'sessions'), 3] : [claudeCodeRoot(), 1];
+  const files = c.source === 'antigravity' ? [] : walk(root, depth, (n) => n.endsWith(`${c.native_id}.jsonl`)).map(([f]) => f);
+  for (;;) {
+    if (files.length || c.source === 'antigravity') await SAME[c.source](files);
+    const p = place({ ...t, state: 'working' }, since(c.id, t.afterSeq));
+    if ((p.you && p.replies.length && !p.left.length) || Date.now() > until) return;
+    await new Promise((go) => setTimeout(go, 100));
+  }
+}
+
+const TOOL = { 'claude-code': 'Claude Code', codex: 'Codex', antigravity: 'Antigravity' };
+function explain(c, e) {
+  const m = e.message || '', tool = TOOL[c.source];
+  if (e.gone) return { error: m, gone: true };
+  if (tool && /No conversation found|no rollout found|conversation\b.*\bnot found/i.test(m)) return { error: `${tool} no longer has this chat on this computer.`, gone: true };
+  if (tool && /model provider .* no longer configured/i.test(m)) return { error: 'This chat was written with another service than ChatGPT.', gone: true };
+  if (tool && /already has an active writer/i.test(m)) return { error: `This chat is open in another ${tool} window. Close it there, then try again.` };
+  return { error: m };
+}
+
+// ---- Chats this app keeps itself ----
+const WHOLE = 60_000, ONE = 16_000;
+const tooLong = (id) => q('SELECT COALESCE(SUM(MIN(LENGTH(text), ?)), 0) n FROM messages WHERE chat_id = ?').get(ONE, id).n > WHOLE;
+const short = (s) => (s.length <= ONE ? s : `${s.slice(0, ONE - 5000)}\n[… part left out …]\n${s.slice(-5000)}`);
+
+/** Everything the AI gets to read. It remembers nothing by itself, so the chat goes along each time. The newest part wins. */
+export function conversation(id) {
+  const c = chatOf(id), from = kvGet(`from:${id}`), ai = PROVIDERS[c.provider].name, me = settings().name || 'the human';
+  let log = '', cut = false;
+  for (const m of q('SELECT role, text FROM messages WHERE chat_id = ? ORDER BY seq DESC').iterate(id)) {
+    const line = `[${m.role === 'user' ? me : ai}]\n${short(m.text)}\n\n`;
+    if (log && log.length + line.length > WHOLE) { cut = true; break; }
+    log = line + log;
+  }
+  return `You are ${ai}, in a chat with ${me}. The chat began somewhere else and goes on here, in an app on their computer.
+
+How to write:
+- Write only your next message, with no name in front of it. Never write for ${me}.
+- Markdown is fine. Say so when you are unsure.
+- You can’t open files, websites or other chats from here. If something is missing, ask for it.${cut ? '\n- The chat is long, so you see only its newest part.' : ''}${from?.source.endsWith('-live') ? '\n- Earlier messages were saved in a short version, so some may end early.' : ''}
+
+<conversation>
+${log.trim()}
+</conversation>
+
+Answer the latest message from ${me}.`;
+}

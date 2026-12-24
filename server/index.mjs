@@ -1,0 +1,225 @@
+import fs from 'node:fs';
+import http from 'node:http';
+import path from 'node:path';
+import { randomUUID } from 'node:crypto';
+import { MODEL_NAME } from './agents.mjs';
+import * as again from './again.mjs';
+import * as appUpdate from './app-update.mjs';
+import { inUse, providerBin } from './cli.mjs';
+import { DATA_DIR, IMPORT_DIR, PROVIDERS, publicSettings, saveSettings, settings } from './config.mjs';
+import { q } from './db.mjs';
+import { emit, subscribe } from './events.mjs';
+import * as go from './continue.mjs';
+import { limitsFor } from './limit-store.mjs';
+import * as limits from './limits.mjs';
+import { lookAgain, startLive, syncState } from './live.mjs';
+import * as mail from './mailbox.mjs';
+import * as places from './places.mjs';
+import * as projects from './projects.mjs';
+import * as rooms from './rooms.mjs';
+import { downloads, lookingState, setLooking } from './sources/downloads.mjs';
+import { have, importFile, importHistory, openLinks, remember, result } from './sources/imports.mjs';
+import { folderName, getChat, listChats, markChat } from './store.mjs';
+import { systemHistory, systemName, systemNow } from './system.mjs';
+import { startToolUpdates, tools, updateTool, updateTools } from './updates.mjs';
+
+const ROOT = path.join(import.meta.dirname, '..');
+const DEMO = !!process.env.ACC_DEMO;
+class Bad extends Error {}
+const need = (v, message) => { if (!v) throw new Bad(message); return v; };
+
+function usage(days) {
+  const from = new Date(); from.setHours(0, 0, 0, 0); from.setDate(from.getDate() - (days - 1));
+  const list = [];
+  const index = {};
+  for (let i = 0; i < days; i++) { const d = new Date(from); d.setDate(d.getDate() + i); const key = dayKey(d); index[key] = list.push({ day: key, claude: 0, chatgpt: 0, gemini: 0 }) - 1; }
+  const models = {};
+  for (const u of q('SELECT provider, model, source, ts, input, cached, output FROM usage WHERE ts >= ?').all(from.getTime())) {
+    const i = index[dayKey(new Date(u.ts))];
+    if (i === undefined) continue;
+    list[i][u.provider] += u.input + u.output;
+    const k = `${u.provider}|${u.model || ''}|${u.source}`;
+    const m = (models[k] ??= { provider: u.provider, model: u.model, source: u.source, input: 0, cached: 0, output: 0, replies: 0 });
+    m.input += u.input; m.cached += u.cached; m.output += u.output; m.replies++;
+  }
+  return { days: list, models: Object.values(models).sort((a, b) => b.input + b.output - a.input - a.output) };
+}
+const dayKey = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+
+async function receiveImport(req) {
+  const name = decodeURIComponent(req.headers['x-file-name'] || 'export').replace(/[^\w.\- ()]/g, '_').slice(-120);
+  const tmp = path.join(DATA_DIR, `upload-${randomUUID()}`);
+  try {
+    await new Promise((resolve, reject) => { const w = fs.createWriteStream(tmp, { mode: 0o600 }); req.pipe(w); w.on('finish', resolve); w.on('error', reject); req.on('error', reject); req.on('aborted', () => reject(new Bad('The upload was interrupted.'))); });
+    const counts = await importFile(tmp, { name }).catch((e) => { throw new Bad(e.message); });
+    remember(path.join(IMPORT_DIR, name), 0, Date.now(), { ...result(counts), at: Date.now() });
+    emit('chats');
+    return { counts, links: !!counts.links };
+  } finally { fs.rmSync(tmp, { force: true }); }
+}
+
+function applySettings(b) {
+  const patch = {};
+  if (typeof b.name === 'string') patch.name = b.name.trim().slice(0, 60);
+  for (const k of ['githubToken', 'cloudflareToken']) if (typeof b[k] === 'string') { need(!/\s/.test(b[k].trim()), 'A token has no spaces in it. Copy it again.'); patch[k] = b[k].trim(); }
+  for (const group of ['models', 'binPaths', 'plans']) if (b[group]) { patch[group] = {}; for (const id of Object.keys(PROVIDERS)) if (b[group][id] !== undefined) patch[group][id] = b[group][id]; }
+  for (const m of Object.values(patch.models || {})) need(m === '' || (typeof m === 'string' && MODEL_NAME.test(m)), 'That model name has characters that aren’t allowed.');
+  for (const p of Object.values(patch.binPaths || {})) need(p === '' || (typeof p === 'string' && fs.existsSync(p)), 'There’s no program at that location.');
+  for (const p of Object.values(patch.plans || {})) { need(p.price == null || (typeof p.price === 'number' && p.price >= 0), 'The price has to be a number.'); need(p.renewsOn == null || (Number.isInteger(p.renewsOn) && p.renewsOn >= 1 && p.renewsOn <= 31), 'The renewal day has to be between 1 and 31.'); }
+  if (b.ui) {
+    need(b.ui.appearance === undefined || ['auto', 'light', 'dark'].includes(b.ui.appearance), 'Unknown appearance.');
+    patch.ui = Object.fromEntries(['appearance', 'widget', 'widgetTitles', 'widgetMac', 'menuBar'].filter((k) => b.ui[k] !== undefined).map((k) => [k, k === 'appearance' ? b.ui[k] : !!b.ui[k]]));
+  }
+  if (b.autoContinue !== undefined) patch.autoContinue = !!b.autoContinue;
+  if (b.updates?.auto !== undefined) patch.updates = { auto: !!b.updates.auto };
+  saveSettings(patch);
+  if ('githubToken' in patch || 'cloudflareToken' in patch) { places.forget(); projects.forget(); }
+  emit('settings');
+  if ('autoContinue' in patch) again.showAll();
+}
+
+/** Everything the always-visible widget and the menu bar show, in one small answer. */
+export function live() {
+  const chats = listChats({ status: 'working', limit: 6 });
+  const groups = rooms.listRooms().filter((r) => r.status === 'running').map((r) => ({ kind: 'group', id: r.id, title: r.title, detail: r.stage || 'Starting', providers: rooms.writing(r.id), tasks: null }));
+  const limitsNow = Object.fromEntries(Object.keys(PROVIDERS).map((id) => {
+    const l = limitsFor(id).filter((w) => !w.expired && w.left != null);
+    const view = (w) => w && { label: w.label, left: w.left, resetsAt: w.resetsAt, checkedAt: w.checkedAt };
+    return [id, { name: PROVIDERS[id].name, short: view(l.find((w) => /hour|minute|daily/i.test(w.label))) || null, long: view(l.find((w) => /week|month/i.test(w.label))) || null }];
+  }));
+  return { sessions: [...groups, ...chats.chats.map((c) => ({ kind: 'chat', id: c.id, title: c.title, detail: folderName(c.cwd) || c.project || '', providers: [c.provider], tasks: c.tasks }))], working: groups.length + chats.counts.working, waiting: chats.counts.waiting, limits: limitsNow, system: systemNow(), update: appUpdate.announced(), ui: publicSettings().ui };
+}
+
+const provider = (id) => need(PROVIDERS[id] && id, 'Unknown AI.');
+const room = (id) => need(rooms.getRoom(id), 'This group chat no longer exists.');
+
+const routes = {
+  'GET /api/state': () => ({ demo: DEMO, settings: publicSettings(), providers: limits.overview(), projects: projects.list(), roles: rooms.ROLES, setup: rooms.lastSetup(), github: places.githubNow(), cloudflare: { connected: !!publicSettings().hasCloudflareToken }, statusLine: limits.statusLineOn(), imports: importHistory(), counts: listChats({ limit: 0 }).counts }),
+  'GET /api/live': () => live(),
+  'GET /api/system': () => ({ now: systemNow(), history: systemHistory(), name: systemName }),
+  'GET /api/sync': () => syncState(),
+  'GET /api/imports': () => ({ downloads: lookingState(), folder: downloads(), links: openLinks(), have: have(), history: importHistory() }),
+  'POST /api/downloads': async ({ body }) => { try { await setLooking(!!body.on); } catch (e) { throw new Bad(e.message); } lookAgain('downloads'); return lookingState(); },
+  'GET /api/chats': ({ query: s }) => {
+    const dir = s.project ? projects.folderOf(s.project) : null;
+    if (s.project && !dir) return { chats: [], counts: { all: 0, working: 0, waiting: 0, quiet: 0, done: 0 } };
+    const r = listChats({ provider: s.provider, kind: s.kind, status: s.status, search: s.search?.trim(), cwd: dir, limit: Math.min(200, +s.limit || 60), offset: +s.offset || 0 });
+    for (const c of r.chats) c.again = again.waitingFor('chat', c.id);
+    return r;
+  },
+  'GET /api/chat': ({ query }) => ({ ...need(getChat(query.id, { before: query.before ? +query.before : undefined }), 'This chat no longer exists.'), ...(!query.before && go.continued(query.id)) }),
+  'POST /api/chat/say': ({ body }) => go.say(body.id, body.text, { may: body.may, fresh: body.fresh === true }),
+  'POST /api/chat/may': ({ body }) => { go.allow(body.id, body.may); emit('chats'); return {}; },
+  'POST /api/chat/stop': ({ body }) => { go.stop(body.id); return {}; },
+  'POST /api/chat/retry': async ({ body }) => { await go.retry(body.id, body.turn); return {}; },
+  'POST /api/chat/go-on': async ({ body }) => { await go.goOn(String(body.id)); return {}; },
+  'POST /api/chat/drop': ({ body }) => { go.drop(body.id, body.turn); return {}; },
+  'POST /api/chat/answer': ({ body }) => { go.answer(body.id, body.ask, body.yes === true); return {}; },
+  'POST /api/chat/mark': ({ body }) => { markChat(body.id, body); if (body.done === true) again.cancel('chat', body.id); emit('chats'); return {}; },
+  'GET /api/rooms': () => rooms.listRooms(),
+  'GET /api/room': ({ query }) => room(query.id),
+  'POST /api/rooms': ({ body }) => ({ id: rooms.createRoom(body) }),
+  'POST /api/room/say': ({ body }) => { rooms.say(body.id, body.text); return {}; },
+  'POST /api/room/stop': ({ body }) => { rooms.stop(body.id); return {}; },
+  'POST /api/room/retry': ({ body }) => { rooms.retry(body.id, body.messageId); return {}; },
+  'POST /api/room/apply': ({ body }) => { rooms.apply(body.id, provider(body.provider)); return {}; },
+  'POST /api/room/update': ({ body }) => { rooms.updateRoom(body.id, body); return {}; },
+  'POST /api/room/delete': ({ body }) => { rooms.deleteRoom(body.id); return {}; },
+  // “Continue now” and “Don't continue”, for a group or a chat that stopped at a limit.
+  'POST /api/again/now': ({ body }) => { again.goOn(String(body.kind), String(body.id)); return {}; },
+  'POST /api/again/stop': ({ body }) => { again.cancel(String(body.kind), String(body.id)); return {}; },
+  'GET /api/usage': ({ query }) => usage(Math.max(7, Math.min(90, +query.days || 14))),
+  'GET /api/browse': ({ query }) => { try { return places.browse(query.path); } catch (e) { throw new Bad(e.code === 'EACCES' || e.code === 'EPERM' ? 'This computer doesn’t let the app open that folder.' : 'That folder can’t be opened.'); } },
+  'POST /api/projects': ({ body }) => projects.save(body, need),
+  'POST /api/project/delete': ({ body }) => { projects.remove(body.id); return {}; },
+  'POST /api/project/reload': async ({ body }) => { await projects.reload(body.id); return {}; },
+  'GET /api/project': async ({ query }) => need(await projects.view(query.id), 'This project no longer exists.'),
+  'GET /api/github/repos': async () => { try { return await places.repos(); } catch (e) { throw new Bad(e.message); } },
+  'GET /api/github': ({ query }) => places.githubStatus(!!query.fresh),
+  'GET /api/cloudflare': ({ query }) => places.cloudflare(!!query.fresh),
+  'POST /api/settings': ({ body }) => { applySettings(body); return publicSettings(); },
+  'POST /api/limits/check': async ({ body }) => limits.checkProvider(provider(body.provider)),
+  'POST /api/limits/claude-now': async () => { try { return await limits.checkClaudeNow(); } catch (e) { throw new Bad(e.message); } },
+  'GET /api/mailbox': () => mail.mailbox(),
+  'POST /api/mailbox/setup': async ({ body }) => {
+    need(typeof body.token === 'string' && body.token.trim() && !/\s/.test(body.token.trim()), 'Paste the token first. It has no spaces in it.');
+    need(!body.subdomain || /^[a-z0-9][a-z0-9-]{1,48}[a-z0-9]$/.test(body.subdomain), 'Use 3 to 50 small letters, numbers or hyphens.');
+    try { return await mail.setUp({ token: body.token.trim(), account: body.account, subdomain: body.subdomain }); } catch (e) { throw new Bad(e.message); } finally { emit('settings'); }
+  },
+  'GET /api/updates': () => ({ auto: publicSettings().updates.auto, app: appUpdate.appUpdate(), tools: tools(Object.fromEntries(Object.values(limits.overview()).map((p) => [p.id, p.status.version]))) }),
+  // Both take a while. What happens shows up on the page by itself.
+  'POST /api/updates/check': () => { appUpdate.checkApp(); updateTools({ all: true, changed: toolChanged }); return {}; },
+  'POST /api/updates/download': () => { appUpdate.checkApp({ fetchIt: true }); return {}; },
+  'POST /api/updates/restart': ({ body }) => { need(appUpdate.pendingInstall(), 'No new version is ready.'); restartToUpdate(body.on !== false); return {}; },
+  'POST /api/mailbox/off': () => { mail.turnOff(); emit('settings'); return {}; },
+  'POST /api/statusline': ({ body }) => { limits.setStatusLine(!!body.on); emit('settings'); return {}; },
+};
+
+const TYPES = { '.html': 'text/html; charset=utf-8', '.css': 'text/css; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.mjs': 'text/javascript; charset=utf-8', '.svg': 'image/svg+xml', '.png': 'image/png', '.woff2': 'font/woff2' };
+const LIBS = { '/lib/preact.js': 'htm/preact/standalone.module.js', '/lib/marked.js': 'marked/lib/marked.esm.js', '/lib/purify.js': 'dompurify/dist/purify.es.mjs', '/lib/inter.woff2': '@fontsource-variable/inter/files/inter-latin-opsz-normal.woff2' };
+
+function serveFile(res, pathname) {
+  const file = LIBS[pathname] ? path.join(ROOT, 'node_modules', LIBS[pathname]) : path.join(ROOT, 'web', path.normalize(pathname === '/' ? 'index.html' : pathname));
+  const type = TYPES[path.extname(file)];
+  if (!type || (!LIBS[pathname] && !file.startsWith(path.join(ROOT, 'web') + path.sep)) || !fs.existsSync(file)) { res.writeHead(404); return res.end('Not found'); }
+  res.writeHead(200, { 'content-type': type, 'cache-control': 'no-cache', 'x-content-type-options': 'nosniff', 'referrer-policy': 'no-referrer', 'x-frame-options': 'DENY',
+    // Chat text can hold anything, so nothing on the page may load from or send to other sites.
+    'content-security-policy': "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src 'self'; form-action 'none'; base-uri 'none'; frame-ancestors 'none'" });
+  fs.createReadStream(file).pipe(res);
+}
+
+async function readBody(req) {
+  const chunks = [];
+  let size = 0;
+  for await (const c of req) { size += c.length; if (size > 5_000_000) throw new Bad('That’s too long to send.'); chunks.push(c); }
+  try { return chunks.length ? JSON.parse(Buffer.concat(chunks).toString('utf8')) : {}; } catch { throw new Bad('Unreadable request.'); }
+}
+
+export function createServer(port) {
+  const hosts = new Set([`localhost:${port}`, `127.0.0.1:${port}`]);
+  return http.createServer(async (req, res) => {
+    const json = (code, data) => { res.writeHead(code, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store', 'x-content-type-options': 'nosniff' }); res.end(JSON.stringify(data)); };
+    try {
+      // This server can read your chats and start tools, so only this app's own page may talk to it.
+      if (!hosts.has(req.headers.host)) return json(403, { error: 'Not allowed' });
+      const url = new URL(req.url, `http://${req.headers.host}`);
+      if (!url.pathname.startsWith('/api/')) return req.method === 'GET' ? serveFile(res, url.pathname) : json(405, { error: 'Not allowed' });
+      const origin = req.headers.origin;
+      if ((origin && !hosts.has(origin.replace(/^http:\/\//, ''))) || !['same-origin', 'none', undefined].includes(req.headers['sec-fetch-site'])) return json(403, { error: 'Not allowed' });
+      if (req.method !== 'GET' && req.headers['x-command-center'] !== '1') return json(403, { error: 'Not allowed' });
+      if (url.pathname === '/api/events') { res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-store', connection: 'keep-alive' }); res.write(': hello\n\n'); return subscribe(res, url.searchParams.get('view') === 'widget' ? 'widget' : 'main'); }
+      if (req.method === 'POST' && url.pathname === '/api/import') return json(200, await receiveImport(req));
+      const handler = routes[`${req.method} ${url.pathname}`];
+      if (!handler) return json(404, { error: 'Not found' });
+      const body = req.method === 'POST' ? await readBody(req) : {};
+      json(200, await handler({ query: Object.fromEntries(url.searchParams), body }) ?? {});
+    } catch (e) {
+      if (!(e instanceof Bad) && e.constructor !== Error) console.error(e);
+      if (!res.headersSent) json(400, { error: e.message }); else res.end();
+    }
+  });
+}
+
+export { applySettings };
+
+/** The limit checks remember each tool's version, so they look again. */
+const toolChanged = (id) => { limits.checkProvider(id).catch(() => {}); };
+/** A tool that's too old for this app is updated right away. If that didn't help, it gets another try half an hour later. */
+const hurried = {};
+limits.whenOutdated((id) => {
+  if (!settings().updates.auto) return false;
+  const now = hurried[id] ??= { at: 0, busy: false };
+  if (!now.busy && Date.now() - now.at > 30 * 60_000) { Object.assign(now, { at: Date.now(), busy: true }); updateTool(id).catch(() => {}).finally(() => { now.busy = false; toolChanged(id); }); }
+  return now.busy;
+});
+/** A reply that's being written is never cut off. */
+const busy = () => go.working() || rooms.listRooms().some((r) => r.status === 'running') || Object.keys(PROVIDERS).some((id) => inUse(providerBin(id)));
+export const restartToUpdate = (on) => appUpdate.restart(busy, on).catch((e) => console.error(e));
+export const { pendingInstall } = appUpdate;
+
+export function startBackground() {
+  startLive(); again.startAgain(); mail.startMailbox(); startToolUpdates(toolChanged); appUpdate.startAppUpdates();
+  // Leaving properly also stops the tools that are still working.
+  for (const s of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.on(s, () => process.exit(0));
+}
+export const wake = mail.wake;

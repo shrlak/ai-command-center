@@ -1,0 +1,71 @@
+// Settings live in one file on this computer, readable only by the user.
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+
+export const HOME = os.homedir();
+export const VERSION = JSON.parse(fs.readFileSync(path.join(import.meta.dirname, '..', 'package.json'), 'utf8')).version;
+export const DATA_DIR = process.env.ACC_HOME || path.join(HOME, '.ai-command-center');
+export const IMPORT_DIR = path.join(DATA_DIR, 'import');
+export const SCRATCH_DIR = path.join(DATA_DIR, 'scratch');
+const FILE = path.join(DATA_DIR, 'settings.json');
+
+for (const d of [DATA_DIR, IMPORT_DIR, SCRATCH_DIR]) fs.mkdirSync(d, { recursive: true, mode: 0o700 });
+
+/** oldest: the first version that knows everything this app asks of it. */
+export const PROVIDERS = {
+  claude: { id: 'claude', name: 'Claude', company: 'Anthropic', plan: 'Claude Pro', tool: 'Claude Code', bin: 'claude' },
+  chatgpt: { id: 'chatgpt', name: 'ChatGPT', company: 'OpenAI', plan: 'ChatGPT Plus', tool: 'Codex', bin: 'codex' },
+  gemini: { id: 'gemini', name: 'Gemini', company: 'Google', plan: 'Google AI Pro', tool: 'Antigravity CLI', bin: 'agy', oldest: '1.5.22', update: 'agy update' },
+};
+
+const DEFAULTS = {
+  name: '',
+  githubToken: '',
+  cloudflareToken: '',
+  mailbox: null, // where the websites' notes arrive: { url, keys, account, at }
+  // widget: the floating one on the desktop. widgetTitles, widgetMac: whether it shows chat titles, and memory and network.
+  ui: { appearance: 'auto', widget: true, widgetTitles: true, widgetMac: true, menuBar: true },
+  autoContinue: true, // what stopped at a plan's limit goes on by itself when the limit resets
+  updates: { auto: true }, // new versions of this app and of the three tools, by themselves
+  binPaths: { claude: '', chatgpt: '', gemini: '' },
+  models: { claude: '', chatgpt: '', gemini: '' },
+  plans: {
+    claude: { name: PROVIDERS.claude.plan, price: null, renewsOn: null },
+    chatgpt: { name: PROVIDERS.chatgpt.plan, price: null, renewsOn: null },
+    gemini: { name: PROVIDERS.gemini.plan, price: null, renewsOn: null },
+  },
+};
+
+const GROUPS = ['ui', 'updates', 'binPaths', 'models', 'plans']; // a change to one of these keeps the rest of it
+
+let cache;
+export function settings() {
+  if (cache) return cache;
+  let saved = {};
+  try {
+    saved = JSON.parse(fs.readFileSync(FILE, 'utf8'));
+  } catch (e) {
+    // A damaged file must not be silently overwritten with defaults.
+    if (e.code !== 'ENOENT') throw new Error(`Can't read ${FILE}: ${e.message}. Fix or remove that file, then start again.`);
+  }
+  cache = { ...DEFAULTS, ...saved };
+  for (const k of GROUPS) cache[k] = { ...DEFAULTS[k], ...(saved[k] || {}) };
+  return cache;
+}
+
+export function saveSettings(patch) {
+  const next = { ...settings(), ...patch };
+  for (const k of GROUPS) if (patch[k]) next[k] = { ...settings()[k], ...patch[k] };
+  const tmp = `${FILE}.tmp`;
+  fs.writeFileSync(tmp, JSON.stringify(next, null, 2), { mode: 0o600 });
+  fs.renameSync(tmp, FILE);
+  cache = next;
+  return next;
+}
+
+/** What the browser may see: tokens and keys are reported as set or not set, never returned. */
+export function publicSettings() {
+  const { githubToken, cloudflareToken, mailbox, ...rest } = settings();
+  return { ...rest, hasGithubToken: !!githubToken, hasCloudflareToken: !!cloudflareToken, hasMailbox: !!mailbox, importDir: IMPORT_DIR, dataDir: DATA_DIR };
+}

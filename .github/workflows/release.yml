@@ -1,0 +1,26 @@
+# Pushing a tag such as v1.2.0 tests the app, packs it and publishes it as a release.
+# The app finds that release by itself and offers the update.
+name: Release
+on:
+  push:
+    tags: ['v[0-9]+.[0-9]+.[0-9]+']
+permissions: {}
+jobs:
+  release:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+      - run: npm ci --omit=dev --ignore-scripts
+      - run: npm test
+      - run: SOURCE_DATE_EPOCH="$(git log -1 --format=%ct)" node tools/pack.mjs --tag "$GITHUB_REF_NAME"
+      - run: gh release create "$GITHUB_REF_NAME" dist/*.zip --verify-tag --title "$GITHUB_REF_NAME" --notes-file dist/notes.md
+        env:
+          GH_TOKEN: ${{ github.token }}

@@ -1,0 +1,154 @@
+// What the sample AIs say. Used by the demo and by the tests, never by the real app.
+import fs from 'node:fs';
+
+const REPLIES = {
+  claude: {
+    opening: `Before we fix it, let’s agree on what fixed means: **one hour at 1 kHz with zero missing samples.**
+
+1. Confirm the cause. Compare timer ticks with samples written.
+2. Separate sampling from writing, so a slow card can’t block the sensor.
+3. Repeat the test with the slowest card we have.
+
+\`logger.c\` calls the card write inside the timer interrupt. That’s my main suspect.`,
+    discussion: [
+      `Gemini’s number settles the size. 512 samples per buffer is 512 ms of slack, about twice the worst stall.
+
+ChatGPT, what happens if the second buffer fills while the first is still being written?`,
+      `Good, that covers it. I’ll write this up as one change with a test at the end.`,
+    ],
+    reply: `I’d flash it to one board first and run the one-hour test there. If the overrun counter stays at 0, do the rest.`,
+    final: `**The cause:** \`logger.c\` writes to the SD card inside the timer interrupt. When the card stalls, the next samples are never taken. Average speed is fine: 1,000 samples a second at 8 bytes is only 8 kB/s.
+
+**The fix**
+
+1. Fill two buffers of 512 samples in turn. That’s 4 kB each and 512 ms of slack. A card may stay busy for up to 250 ms.
+2. Write full buffers from the main loop, never from the interrupt.
+3. Count overruns and save the count in the file footer.
+4. Sync every 10 seconds instead of after every block.
+
+\`\`\`c
+void TIM2_IRQHandler(void) {
+  buf[active][n++] = read_pressure();
+  if (n == 512) { n = 0; if (full[!active]) overruns++; full[active] = 1; active ^= 1; }
+}
+\`\`\`
+
+**The test:** log for one hour with the slowest card. It passes with 3,600,000 samples and 0 overruns.
+
+**For you to decide:** a power cut can now cost up to 10 seconds of data. If that’s too much, sync every 2 seconds.`,
+    apply: `Done. I changed one file, \`src/logger.c\`:
+
+- the interrupt now only fills buffers
+- the main loop writes them to the card
+- overruns are counted
+
+Next, run the one-hour test. I haven’t compiled this.`,
+  },
+  chatgpt: {
+    opening: `I’d take the write out of the interrupt and use two buffers:
+
+\`\`\`c
+static sample_t buf[2][512];
+static volatile uint8_t full[2];
+\`\`\`
+
+The interrupt fills one buffer while the main loop writes the other to the card. It’s about 30 lines in \`logger.c\`, with no new hardware.`,
+    discussion: [
+      `As written, it would overwrite data without telling anyone. I’ll add an overrun counter and save it in the file footer. If it’s ever above 0, you know the file has gaps.`,
+      `Agreed. I’ll keep the sync interval as a constant at the top of the file, so it’s easy to change.`,
+    ],
+    reply: `Yes. Buffers of 1,024 samples also fit in memory. That’s 16 kB in total for just over 2 seconds of slack.`,
+    final: `Here’s the group’s answer: move the card write out of the interrupt, use two 512-sample buffers, and count overruns.`,
+    apply: `I moved the card write into the main loop and added the two buffers in \`src/logger.c\`.`,
+  },
+  gemini: {
+    opening: `Let’s check the numbers first. 1,000 samples a second at 8 bytes is 8 kB/s, and any card can do that. So it isn’t average speed.
+
+It’s the stalls. A card may stay busy for up to **250 ms** on a single write. That’s 250 samples, so any buffer under 2 kB still drops data.`,
+    discussion: [
+      `The counter is right. One more risk: the code calls \`f_sync\` after every block, and that’s what sets off the longest stalls. Sync every 10 seconds instead. A power cut would then cost 10 seconds of data at most.`,
+      'PASS',
+    ],
+    reply: `One thing to watch: test with the card nearly full. Cards get slower when there’s little free space.`,
+    final: `The group agrees: two buffers of 512 samples, writes in the main loop, and a sync every 10 seconds.`,
+    apply: `I updated \`src/logger.c\` as agreed.`,
+  },
+};
+const NAME = { claude: 'Claude', chatgpt: 'ChatGPT', gemini: 'Gemini' };
+
+export function stepOf(prompt) {
+  const ask = prompt.trim().split('\n\n').pop();
+  if (/^Give your own first view/.test(ask)) return 'opening';
+  if (/^Reply to the group/.test(ask)) return 'discussion';
+  if (/^The discussion is over/.test(ask)) return 'final';
+  if (/^The human approved/.test(ask)) return 'apply';
+  return 'reply';
+}
+
+/** Chats from the websites that go on in the app. Each gets the last message you wrote. */
+const WEB = [
+  ['claude', /entropy/i, (last) => (/500/.test(last) ? 'Right, 500 J. No engine between those two temperatures can turn more than half of the heat into work.\n\n**Question 2:** The real engine only does 400 J of work. How much entropy does it create?' : '**Question 1:** A heat engine takes in 1,000 J at 600 K and gives off its waste heat at 300 K. What’s the most work it can do?\n\nTake your time, and tell me how you got there.')],
+  ['claude', /abstract/i, () => 'Paste the current version here, please. I only see the messages that were synced, and the abstract itself isn’t in them.'],
+  ['chatgpt', /second moment of area/i, () => 'For a square steel tube in bending, keep the flat width of each side under about 35 times the wall thickness. Beyond that, the side under compression buckles before the steel reaches its full strength.\n\nSo a 50 mm tube needs a wall of about 1.5 mm.'],
+  ['gemini', /sweat/i, () => 'I’d start with the patch. It has the largest test group of the three, so its numbers tell you the most.'],
+];
+
+export function answer(id, prompt) {
+  if (/Reply with exactly: ok/.test(prompt)) return 'ok';
+  const step = stepOf(prompt);
+  const talk = prompt.split('<conversation>')[1] || '';
+  if (!/pressure logger/i.test(talk)) {
+    const web = /^Answer the latest message/.test(prompt.trim().split('\n\n').pop()) && WEB.find(([ai, about]) => ai === id && about.test(talk));
+    if (web) return web[2](talk.split('\n[You]\n').pop());
+    if (step === 'discussion') return 'PASS';
+    return `This is the sample version, so I’m not connected to ${NAME[id]}. Once you start the app normally and sign in, my real answer appears here.`;
+  }
+  const r = REPLIES[id][step];
+  // The opening is the first message, so the number of earlier messages tells which round this is.
+  return Array.isArray(r) ? r[Math.min(r.length - 1, Math.max(0, talk.split(`\n[${NAME[id]}]\n`).length - 2))] : r;
+}
+
+/** What the stand-ins report right now. Tests and the sample change this file while the app runs. */
+export const world = () => { try { return JSON.parse(fs.readFileSync(process.env.ACC_FAKE_WORLD, 'utf8')); } catch { return {}; } };
+
+export const readAll = async () => { let s = ''; process.stdin.setEncoding('utf8'); for await (const d of process.stdin) s += d; return s; };
+const speed = Number(process.env.ACC_FAKE_SPEED ?? 1);
+export const wait = (ms) => new Promise((r) => setTimeout(r, ms * speed));
+export async function stream(text, onPiece) {
+  await wait(700 + text.length * 1.2);
+  for (const piece of text.match(/\s*\S+/g) || []) { onPiece(piece); await wait(18); }
+}
+export const print = (o) => process.stdout.write(`${typeof o === 'string' ? o : JSON.stringify(o)}\n`);
+/** Out of plan: always with ACC_FAKE_FAIL, or until the moment the world file names. */
+export const backAt = (id) => world()[id]?.out || Date.now() + 2.4 * 3600_000;
+export const broken = (id) => (process.env.ACC_FAKE_FAIL || '').split(',').includes(id) || world()[id]?.out > Date.now();
+export const clock = (t) => new Date(t).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' }).replace('\u202f', ' ');
+export const signedOut = (id) => (process.env.ACC_FAKE_SIGNED_OUT || '').split(',').includes(id);
+/** A stand-in updates itself to the version the world file names, or fails the way that file says. */
+export const versionOf = (id, v) => world()[id]?.version || v;
+export async function update(id, v) {
+  const { to, fail, says } = world()[id]?.update || {};
+  await wait(2500);
+  if (fail) { process.stderr.write(`${fail}\n`); process.exit(1); }
+  if (to) { const all = world(); fs.writeFileSync(process.env.ACC_FAKE_WORLD, JSON.stringify({ ...all, [id]: { ...all[id], version: to, update: undefined } })); }
+  print(says || (to ? `Successfully updated to ${to}` : `Already up to date (${versionOf(id, v)})`));
+}
+/** The tests check which options and which prompt each tool was given. */
+export async function record(id, args, prompt) {
+  if (!process.env.ACC_FAKE_LOG) return;
+  fs.appendFileSync(process.env.ACC_FAKE_LOG, `${JSON.stringify({ id, args, prompt, cwd: process.cwd(), keys: Object.keys(process.env).filter((k) => /API_KEY$/.test(k)) })}\n`);
+}
+
+const BEFORE = '  sample_t s = read_pressure();\n  f_write(&file, &s, sizeof s, &written);\n  f_sync(&file);\n';
+const AFTER = '  buf[active][n++] = read_pressure();\n  if (n == 512) {\n    n = 0;\n    if (full[!active]) overruns++;\n    full[active] = 1;\n    active ^= 1;\n  }\n';
+export async function edit() {
+  if (!fs.existsSync('src/logger.c')) return;
+  fs.writeFileSync('src/logger.c', fs.readFileSync('src/logger.c', 'utf8').replace(BEFORE, AFTER));
+}
+export const LOGGER = `// Logs pressure at 1 kHz to the SD card.\n#include "ff.h"\n#include "sensor.h"\n\nstatic FIL file;\nstatic UINT written;\n\nvoid TIM2_IRQHandler(void) {\n${BEFORE}}\n`;
+/** What each tool says when the plan is used up. */
+export const outOf = (id) => world()[id]?.says || {
+  claude: `You've hit your 5-hour limit · resets ${clock(backAt('claude')).replace(/ (AM|PM)/, (_, h) => h.toLowerCase())} (${Intl.DateTimeFormat().resolvedOptions().timeZone})`,
+  chatgpt: `You’ve hit your usage limit. Upgrade to Pro (https://chatgpt.com/explore/pro), visit https://chatgpt.com/settings/usage to purchase more credits or try again at ${clock(backAt('chatgpt'))}.`,
+  gemini: `You've reached your quota limit. Resets ${clock(backAt('gemini'))}.`,
+}[id];
