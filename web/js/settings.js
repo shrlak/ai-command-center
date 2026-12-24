@@ -1,5 +1,5 @@
 import { useLayoutEffect, useRef, useState } from '/lib/preact.js';
-import { AIS, NAME, call, desktop, go, plural, useApi } from './data.js';
+import { AIS, MAY, NAME, call, desktop, go, plural, useApi } from './data.js';
 import { Sync } from './sync.js';
 import { Updates } from './updates.js';
 import { Avatar, Icon, Logo, Segments, Skeleton, Switch, Tool, attempt, center, copy, html, toast } from './ui.js';
@@ -50,8 +50,17 @@ const SETUP = {
   chatgpt: { install: 'curl -fsSL https://chatgpt.com/codex/install.sh | sh', start: 'codex', then: 'Choose “Sign in with ChatGPT”.' },
   gemini: { install: 'curl -fsSL https://antigravity.google/cli/install.sh | bash', start: 'agy', then: 'Sign in with the Google account that has Google AI Pro.' },
 };
+/** What each choice means, in one line. */
+const MEANS = {
+  read: 'They look at files in the chat’s folder and change nothing',
+  edit: 'They change files in the chat’s folder. ChatGPT may also run commands there, without internet',
+  run: 'They also run commands. Claude asks before most of them, the other two are kept to the chat’s folder',
+  all: 'They change and delete files, run commands and use the web, anywhere on this computer. You don’t see a command before it runs',
+};
 function Ais({ state }) {
-  return html`<section class="inset"><div><${Line} name="Continue by itself" hint="When a limit stops a chat, it goes on as soon as the limit resets"><${Switch} label="Continue by itself when a limit resets" on=${state.settings.autoContinue} onChange=${(autoContinue) => save({ autoContinue })} /><//></div></section>
+  const { may } = state.settings;
+  return html`<section class="inset"><div><${Line} name="What the AIs may do" hint=${MEANS[may]}><select class="field small" aria-label="What the AIs may do" value=${may} onChange=${(e) => save({ may: e.target.value })}>${Object.entries(MAY).map(([k, v]) => html`<option key=${k} value=${k}>${v}</option>`)}</select><//>
+      <${Line} name="Continue by itself" hint="When a limit stops a chat, it goes on as soon as the limit resets"><${Switch} label="Continue by itself when a limit resets" on=${state.settings.autoContinue} onChange=${(autoContinue) => save({ autoContinue })} /><//></div></section>
     ${AIS.map((a) => { const p = state.providers[a], st = p.status, plan = state.settings.plans[a], ok = st.state === 'ready';
     const set = (patch) => save({ plans: { [a]: { ...plan, ...patch } } });
     return html`<section class="inset" key=${a}><h2><${Avatar} ai=${a} size=${26} />${NAME[a]}</h2><div>

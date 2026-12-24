@@ -29,6 +29,14 @@ export function limitsFor(provider) {
   })).sort((a, b) => ORDER(a) - ORDER(b) || a.label.localeCompare(b.label));
 }
 
+const LOW = 15;
+/** The one number for small places, such as the widget: what's left right now. That's the short limit, unless the week is about to stop you first. */
+export function limitNow(short, long) {
+  if (!short || !long) return short || long || null;
+  if (short.left <= 0 && long.left <= 0) return (long.resetsAt || 0) >= (short.resetsAt || 0) ? long : short;
+  return long.left < LOW && long.left < short.left ? long : short;
+}
+
 const pick = (o, ...keys) => { for (const k of keys) if (o?.[k] != null) return o[k]; return null; };
 
 /** Codex reports the same windows in snake_case (session files) and camelCase (app server). */

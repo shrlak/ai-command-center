@@ -1,6 +1,6 @@
 // Settings, Updates: this app and the three tools, what version each one has and whether something new is waiting.
 import { useState } from '/lib/preact.js';
-import { AIS, call, go, since, useApi } from './data.js';
+import { AIS, call, desktop, go, since, useApi } from './data.js';
 import { Icon, Markdown, Skeleton, Switch, Tool, attempt, copy, html, toast } from './ui.js';
 
 const today = (at) => at && new Date(at).toDateString() === new Date().toDateString();
@@ -15,7 +15,7 @@ export function Updates({ state }) {
   const { app, tools } = d, busy = app.checking || AIS.some((a) => tools[a].state === 'updating' || tools[a].state === 'waiting');
   const last = Math.max(app.checkedAt || 0, ...AIS.map((a) => tools[a].at || 0));
   return html`<section class="inset"><div><${App} app=${app} />
-      <div class="line tall"><span><b>Update automatically</b><small>${app.self ? 'Updates the three tools about once a day, and this app when you quit it' : 'Updates the three tools about once a day, and tells you about new versions of this app'}</small></span><${Switch} label="Update automatically" on=${d.auto} onChange=${(auto) => attempt(() => call('settings', { updates: { auto } }))} /></div></div>
+      <div class="line tall"><span><b>Update automatically</b><small>${app.self ? 'Updates the three tools about once a day, and this app while you’re away from the Mac' : 'Updates the three tools about once a day, and tells you about new versions of this app'}</small></span><${Switch} label="Update automatically" on=${d.auto} onChange=${(auto) => attempt(() => call('settings', { updates: { auto } }))} /></div></div>
       ${app.repo && !app.missing && html`<p>New versions of this app come from the releases of ${app.repo} on GitHub.</p>`}</section>
     <section class="inset"><h2>AI tools</h2><div>${AIS.map((a) => html`<${ToolLine} key=${a} ai=${a} name=${state.providers[a].tool} t=${tools[a]} />`)}</div>
       <p>Each one is updated with its own official command, never while it’s writing a reply here.</p></section>
@@ -28,13 +28,13 @@ function App({ app }) {
   const face = (title, hint, end) => html`<div class="line tall"><span class="with-face"><img class="app-face" src="/icon.png" alt="" width="44" height="44" /><span><b>${title}</b><small>${hint}</small></span></span>${end}</div>`;
   const mine = `Version ${app.version}`;
   const news = next?.notes && html`<div class="news"><h2>What’s new in ${next.version}</h2><${Markdown} text=${next.notes} /></div>`;
-  if (app.state === 'ready') return html`${face(`Version ${next.version} is ready`, app.restarting ? 'Restarts as soon as the reply that’s being written is done' : app.error ? `You still have ${app.version}` : `You have ${app.version}${app.onQuit ? '. It’s also installed when you quit.' : ''}`, app.restarting ? html`<button type="button" class="button" onClick=${() => restart(false)}>Not now</button>` : html`<button type="button" class="button primary" disabled=${sent && !app.error} onClick=${() => restart(true)}>${app.error ? 'Try again' : 'Restart to update'}</button>`)}
+  if (app.state === 'ready') return html`${face(`Version ${next.version} is ready`, app.restarting ? 'Restarts as soon as the reply that’s being written is done' : app.error ? `You still have ${app.version}` : `You have ${app.version}${app.alone ? '. It goes in by itself while you’re away.' : app.onQuit ? '. It’s also installed when you quit.' : ''}`, app.restarting ? html`<button type="button" class="button" onClick=${() => restart(false)}>Not now</button>` : html`<button type="button" class="button primary" disabled=${sent && !app.error} onClick=${() => restart(true)}>${app.error ? 'Try again' : 'Restart to update'}</button>`)}
     ${app.error && html`<p class="line error-text" role="alert">${app.error}</p>`}${news}`;
   if (app.state === 'available') return html`${face(`Version ${next.version} is available`, `You have ${app.version}`, app.self ? html`<button type="button" class="button primary" onClick=${() => attempt(() => call('updates/download', {}))}>Download</button>` : html`<a class="out" href=${next.url} target="_blank" rel="noopener noreferrer">Open on GitHub<${Icon} name="out" size=${15} /></a>`)}
     ${app.command && html`<div class="setup">Get it in Terminal, then start the app again:<${Command} text=${app.command} /></div>`}${news}`;
   if (app.state === 'downloading' || app.state === 'preparing') return face('AI Command Center', mine, html`<${Busy}>${app.state === 'preparing' ? `Preparing ${next.version}` : `Downloading ${next.version}`}<//>`);
   if (app.state === 'checking') return face('AI Command Center', mine, html`<${Busy}>Checking<//>`);
-  if (app.state === 'missing') return html`${face('AI Command Center', mine, app.missing === 'github' && html`<button type="button" class="button" onClick=${() => go('#/settings/github')}>Connect GitHub</button>`)}<p class="line quiet">${app.error}</p>`;
+  if (app.state === 'missing') return html`${face('AI Command Center', mine, app.missing === 'github' ? html`<button type="button" class="button" onClick=${() => go('#/settings/github')}>Connect GitHub</button>` : app.missing === 'place' && html`<button type="button" class="button" onClick=${() => desktop?.moveHome()}>Move to Applications…</button>`)}<p class="line quiet">${app.error}</p>`;
   if (app.state === 'failed') return html`${face('AI Command Center', mine, html`<${Bad}>Not updated<//>`)}<p class="line quiet">${app.error} It’s tried again later.</p>`;
   return face('AI Command Center', mine, app.state === 'current' && html`<${Good}>${today(app.updatedAt) ? 'Updated today' : 'Up to date'}<//>`);
 }

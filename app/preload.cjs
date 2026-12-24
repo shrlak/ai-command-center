@@ -7,6 +7,7 @@ contextBridge.exposeInMainWorld('desktop', {
   pickFolder: () => ipcRenderer.invoke('pick-folder'),
   getLogin: () => ipcRenderer.invoke('get-login'),
   setLogin: (on) => ipcRenderer.invoke('set-login', !!on),
+  moveHome: () => ipcRenderer.send('move-home'),
   widgetHit: (on) => ipcRenderer.send('widget-hit', !!on),
   widgetDrag: (on) => ipcRenderer.send('widget-drag', !!on),
   onWidgetPlace: (fn) => { ipcRenderer.on('widget-place', (_e, at) => fn(at)); },

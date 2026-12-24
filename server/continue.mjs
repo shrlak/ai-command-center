@@ -8,7 +8,7 @@ import { place } from '../web/js/turns.js';
 import { cancel, later, limitStop, passing, stoppedAtLimit, waitingFor, whenDue } from './again.mjs';
 import { askAgent } from './agents.mjs';
 import { CliError } from './cli.mjs';
-import { PROVIDERS, settings } from './config.mjs';
+import { MAY, PROVIDERS, settings } from './config.mjs';
 import { kvGet, kvSet, q, tx } from './db.mjs';
 import { emit } from './events.mjs';
 import { readyOrWhy } from './limits.mjs';
@@ -17,12 +17,12 @@ import { syncAntigravity } from './sources/antigravity.mjs';
 import { claudeCodeRoot, syncClaudeCode } from './sources/claude-code.mjs';
 import { codexRoot, syncCodex } from './sources/codex.mjs';
 import { walk } from './sources/jsonl.mjs';
-import { addMessages, addUsage, statusOf, summarize, titleFrom, upsertChat } from './store.mjs';
+import { addMessages, addUsage, arrived, asking, statusOf, summarize, titleFrom, upsertChat } from './store.mjs';
 
 /** The chats that can be written back to, and how to read what the tool saved. */
 const SAME = { 'claude-code': (f) => syncClaudeCode(f), codex: (f) => syncCodex(f), antigravity: () => syncAntigravity() };
-/** What you allow, and what that means to the tools. */
-const MAY = { read: 'read', edit: 'write', run: 'run' };
+/** What the AI may do in this chat: your choice for it, or the one in Settings. */
+const mayOf = (id) => kvGet(`may:${id}`) || settings().may;
 
 const live = new Map(); // chat id → the turn in progress
 /** Is an answer being written right now? */
@@ -42,7 +42,7 @@ const forget = (turnId) => q('DELETE FROM turns WHERE id = ?').run(turnId);
 function view(r) {
   const now = live.get(r.chat_id), t = now?.id === r.id ? now : null;
   const ask = t?.asks[0];
-  return { id: r.id, state: r.state, text: r.text, afterSeq: r.after_seq, at: r.created_at, error: r.error, gone: !!r.gone, parts: t ? t.parts : JSON.parse(r.parts), activity: t?.activity || null, ask: ask ? { id: ask.id, verb: ask.verb, what: ask.what, why: ask.why } : null };
+  return { id: r.id, state: r.state, text: r.text, afterSeq: r.after_seq, at: r.created_at, error: r.error, gone: !!r.gone, parts: t ? t.parts : JSON.parse(r.parts), read: t ? t.read : r.parts !== '[]', activity: t?.activity || null, ask: ask ? { id: ask.id, verb: ask.verb, what: ask.what, why: ask.why } : null };
 }
 const show = (id, turnId) => { const r = q('SELECT * FROM turns WHERE id = ?').get(turnId); if (r) emit('chat-delta', { id, turn: view(r) }); };
 
@@ -59,7 +59,7 @@ export function continued(id) {
   const next = kvGet(`next:${id}`), again = waitingFor('chat', id);
   const from = c.source === 'app' ? kvGet(`from:${id}`) : null;
   return {
-    same: !!SAME[c.source], archived: c.source === 'codex' && walk(path.join(codexRoot(), 'archived_sessions'), 0, (n) => n.includes(c.native_id)).length > 0, turns, may: kvGet(`may:${id}`) || 'edit', elsewhere: live.has(id) ? null : openElsewhere(c),
+    same: !!SAME[c.source], archived: c.source === 'codex' && walk(path.join(codexRoot(), 'archived_sessions'), 0, (n) => n.includes(c.native_id)).length > 0, turns, may: mayOf(id), elsewhere: live.has(id) ? null : openElsewhere(c),
     next: next && q('SELECT 1 FROM chats WHERE id = ?').get(next.id) ? next.id : null,
     from: from && { ...from, gone: !q('SELECT 1 FROM chats WHERE id = ?').get(from.id), clipped: tooLong(id) },
     again, stopped: again || turns.length ? null : stoppedAtLimit(c.source, c.native_id),
@@ -112,7 +112,8 @@ const busyHere = (c) => { if (live.has(c.id)) throw new Error(`${PROVIDERS[c.pro
 export function allow(id, may) {
   if (!Object.hasOwn(MAY, may)) throw new Error('Pick what it may do.');
   chatOf(id);
-  kvSet(`may:${id}`, may);
+  // The same as in Settings isn't a choice of its own, so the chat keeps following Settings.
+  kvSet(`may:${id}`, may === settings().may ? null : may);
 }
 export const stop = (id) => live.get(id)?.ctl.abort();
 /** Your answer to “Claude wants to run …”. */
@@ -121,7 +122,7 @@ export function answer(id, ask, yes) {
   if (i < 0) throw new Error('That question is no longer open.');
   const [a] = t.asks.splice(i, 1);
   a.done(!!yes);
-  if (!t.asks.length) setTurn(id, 'working');
+  if (!t.asks.length) { asking.delete(id); setTurn(id, 'working'); }
   show(id, t.id);
 }
 
@@ -188,7 +189,7 @@ function begin(c, text, afterSeq = lastSeq(c.id), self = false) {
   for (const r of rows(c.id)) { const p = place(view(r), since(c.id, r.after_seq)); if (p.you && !p.left.length) forget(r.id); }
   const id = Number(q("INSERT INTO turns (chat_id, state, text, after_seq, created_at) VALUES (?, 'working', ?, ?, ?)").run(c.id, text, afterSeq, Date.now()).lastInsertRowid);
   if (c.source === 'app' && afterSeq === lastSeq(c.id)) { addMessages(c.id, [{ mid: `u${id}`, role: 'user', text, ts: Date.now() }]); summarize(c.id); }
-  const t = { id, text, afterSeq, parts: [], activity: null, asks: [], ctl: new AbortController(), self };
+  const t = { id, text, afterSeq, parts: [], read: false, activity: null, asks: [], ctl: new AbortController(), self };
   live.set(c.id, t);
   setTurn(c.id, 'working');
   t.over = work(c, t).catch((e) => console.error('Chat:', e));
@@ -211,10 +212,11 @@ async function work(c, t) {
     if (why) throw new Error(why);
     if (!own && c.cwd && !isDir(c.cwd)) throw Object.assign(new Error(`The folder of this chat can’t be found: ${c.cwd}`), { gone: true });
     const r = await askAgent(c.provider, {
-      prompt: own ? conversation(c.id) : t.text, cwd: own ? null : c.cwd, access: MAY[kvGet(`may:${c.id}`) || 'edit'], resume: own ? null : c.native_id, signal: t.ctl.signal,
-      onText: (s, part = 0) => { if (!s.trim()) return; t.parts[part] = s; t.activity = null; push(); },
+      prompt: own ? conversation(c.id) : t.text, cwd: own ? null : c.cwd, access: MAY[mayOf(c.id)], resume: own ? null : c.native_id, signal: t.ctl.signal,
+      onRead: () => { if (!t.read) { t.read = true; push(); } },
+      onText: (s, part = 0) => { if (!s.trim()) return; t.read = true; t.parts[part] = s; t.activity = null; push(); },
       onActivity: (a) => { t.activity = a; push(); },
-      onAsk: (a) => new Promise((done) => { t.asks.push({ ...a, id: ++questions, done }); t.activity = null; setTurn(c.id, 'waiting'); show(c.id, t.id); }),
+      onAsk: (a) => new Promise((done) => { t.asks.push({ ...a, id: ++questions, done }); asking.add(c.id); t.activity = null; setTurn(c.id, 'waiting'); show(c.id, t.id); }),
     });
     if (own) {
       if (!r.text.trim()) throw new Error('The answer was empty.');
@@ -231,8 +233,10 @@ async function work(c, t) {
   }
   clearTimeout(timer); clearInterval(beat);
   for (const a of t.asks) a.done(false);
+  asking.delete(c.id);
   live.delete(c.id);
   q('UPDATE turns SET state = ?, parts = ?, error = ?, gone = ? WHERE id = ?').run(end.state, JSON.stringify(t.parts), end.error || null, end.gone ? 1 : 0, t.id);
+  arrived(c.id);
   if (wait) later({ kind: 'chat', id: c.id, out: { [c.provider]: wait }, data: { turn: t.id }, progress: t.parts.length > 0 });
   setTurn(c.id, 'waiting');
 }

@@ -42,14 +42,14 @@ export function Chats({ state, id, query }) {
         ${total > rows.length && html`<button type="button" class="link more" onClick=${() => setLimit(Math.min(200, limit + 60))}>${limit >= 200 ? `Showing ${rows.length} of ${total}. Search to find older ones.` : `Show more (${rows.length} of ${total})`}</button>`}</div>`
         : filtered ? html`<div class="quiet pad"><p>${find ? `No chat contains “${find}”.` : { waiting: 'No chat is waiting for you.', working: 'Nothing is running right now.', done: 'Chats you mark as done show up here.', '': kind === 'regular' ? 'No regular chats yet. They come in with an export.' : 'No chats here yet.' }[show]}</p>${kind === 'regular' && !show && !find && html`<a class="link" href="#/settings/sync">Bring them in</a>`}<button type="button" class="link" onClick=${() => { setSearch(''); setAi(''); setKind(''); setShow(''); }}>Show all chats</button></div>`
         : html`<div class="quiet pad"><p>Chats from Claude Code, Claude Cowork, Codex and Antigravity appear by themselves. You can connect the websites and your phone too.</p><a class="link" href="#/settings/sync">Connect the websites</a></div>`}</aside>
-    <section class="detail">${id ? html`<${Chat} key=${id} id=${id} />` : html`<${Empty} icon="chats" title="Pick a chat" text="Every chat with every AI, in one list. Blue means it’s your turn." />`}</section></div>`;
+    <section class="detail">${id ? html`<${Chat} key=${id} id=${id} />` : html`<${Empty} icon="chats" title="Pick a chat" text="Every chat with every AI, in one list. A blue dot marks what you haven’t read yet." />`}</section></div>`;
 }
 
 function Row({ c, on }) {
   const ref = useRef();
   useLit(ref, c.updatedAt);
-  return html`<li data-key=${c.id}><a class="row" ref=${ref} data-ai=${c.provider} href=${`#/chats/${encodeURIComponent(c.id)}`} aria-current=${on ? 'true' : null}><span class="row-dot" data-status=${c.status} /><${Avatar} ai=${c.provider} size=${42} />
+  return html`<li data-key=${c.id}><a class="row" ref=${ref} data-ai=${c.provider} href=${`#/chats/${encodeURIComponent(c.id)}`} aria-current=${on ? 'true' : null}><span class="row-dot" data-new=${c.unread} /><${Avatar} ai=${c.provider} size=${42} />
     <span class="row-main"><span class="row-top"><b>${c.title}</b><time>${ago(c.updatedAt)}</time></span>
       <span class="row-from"><b>${SOURCE[c.source] || NAME[c.provider]}</b>${(folder(c.cwd) || c.project) && `, ${folder(c.cwd) || c.project}`}</span>
-      <span class="row-text">${c.status === 'waiting' && html`<span class="sr">Waiting for you. </span>`}${c.status === 'done' && html`<${Icon} name="check" size=${14} />`}${c.status === 'working' ? html`<${Dots} ai=${c.provider} /> ${c.tasks ? `${c.tasks.done} of ${c.tasks.total} steps done` : 'Working'}` : c.again ? againLine(c.again) : `${c.lastRole === 'user' ? 'You: ' : ''}${plain(c.lastText)}`}</span></span></a></li>`;
+      <span class="row-text">${c.unread && html`<span class="sr">New. </span>`}${c.status === 'done' && html`<${Icon} name="check" size=${14} />`}${c.status === 'working' ? html`<${Dots} ai=${c.provider} /> ${c.tasks ? `${c.tasks.done} of ${c.tasks.total} steps done` : 'Working'}` : c.again ? againLine(c.again) : `${c.lastRole === 'user' ? 'You: ' : ''}${plain(c.lastText)}`}</span></span></a></li>`;
 }

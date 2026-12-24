@@ -16,7 +16,7 @@ const room = (id) => a.get(`room?id=${id}`), order = (r, from = 0) => r.messages
 const group = async (o = {}) => { const { id } = await a.post('rooms', { seats: SEATS, rounds: 1, lead: 'claude', text: WORK, ...o }); return a.idle(id); };
 /** The clock of the waiting list moves ahead; the stand-ins look at the world file. */
 const later = async (h) => { await Promise.all(['claude', 'chatgpt', 'gemini'].map((p) => checkProvider(p, { full: false }))); await again.look(Date.now() + h * HOUR); }; // a check that is still on its way may have seen the plan as it was
-beforeEach(async () => { world(); await a.post('settings', { autoContinue: true }); for (const w of again.waiting()) again.cancel(w.kind, w.id); });
+beforeEach(async () => { world(); await a.post('settings', { autoContinue: true, may: 'edit' }); for (const w of again.waiting()) again.cancel(w.kind, w.id); });
 after(() => { delete process.env.ACC_FAKE_WORLD; });
 
 test('the words of the three tools: a used-up plan, and when it is back', () => {
@@ -147,10 +147,10 @@ test('three tries in a row without getting anywhere, then it waits for you', asy
     const r = await group({ seats: [SEATS[0]], rounds: 0 });
     assert.equal(r.again.at, null, 'nobody said when');
     for (const [hours, held] of [[1, false], [2, false], [3, true], [9, true]]) { await later(hours); assert.equal((await room(r.id)).again.held, held, `after ${hours} h`); }
-    assert.deepEqual(order(await room(r.id)), ['you::done', 'claude:opening:failed']);
+    assert.deepEqual(order(await room(r.id)), ['you::done', 'claude:reply:failed']);
     delete process.env.ACC_FAKE_FAIL;
     await a.post('room/retry', { id: r.id, messageId: (await room(r.id)).messages.at(-1).id });
-    assert.deepEqual(order(await until(async () => { const x = await room(r.id); return x.again === null && x.status === 'idle' && x; })), ['you::done', 'claude:opening:done']);
+    assert.deepEqual(order(await until(async () => { const x = await room(r.id); return x.again === null && x.status === 'idle' && x; })), ['you::done', 'claude:reply:done']);
   } finally { delete process.env.ACC_FAKE_FAIL; }
 });
 
@@ -182,6 +182,26 @@ test('files are only changed by itself if that very step was cut off', async () 
   const m = (await room(r.id)).messages.at(-1);
   assert.equal(`${m.stage}:${m.status}`, 'apply:done');
   assert.deepEqual(m.detail.after.map((f) => f.file), ['src/logger.c']);
+});
+
+test('you allow everything: the work a limit cut off goes on at the reset, and nothing is missing from the list of changed files', async () => {
+  await a.post('settings', { may: 'all' });
+  const project = (await a.get('state')).projects.find((p) => p.name === 'Sensor logger').id, dir = path.join(a.dir, 'projects', 'sensor-logger'), file = path.join(dir, 'src', 'logger.c');
+  fs.writeFileSync(file, (await import('../demo/fakes/script.mjs')).LOGGER);
+  // Gemini's plan runs out after its first thought, while Claude is still writing. So it stops right at the start of the work.
+  process.env.ACC_FAKE_SPEED = '0.6';
+  let id;
+  try {
+    ({ id } = await a.post('rooms', { seats: SEATS, rounds: 0, lead: 'gemini', projectId: project, text: WORK }));
+    await until(async () => (await room(id)).messages.some((m) => m.author === 'gemini' && m.status === 'done')); world({ gemini: { out: Date.now() + HOUR } });
+    const cut = (await a.idle(id)).messages.at(-1); assert.deepEqual([cut.author, cut.stage, cut.status, cut.detail.limit], ['gemini', 'final', 'failed', true]);
+    fs.writeFileSync(path.join(dir, 'half-done.txt'), 'x\n'); // what it had made until then
+  } finally { process.env.ACC_FAKE_SPEED = '0.01'; }
+  assert.equal(fs.readFileSync(file, 'utf8').includes('overruns'), false);
+  world(); await later(2);
+  const m = (await room(id)).messages.at(-1); assert.deepEqual([m.author, m.stage, m.status, m.detail.free], ['gemini', 'final', 'done', true]);
+  assert.ok(!m.detail.before.some((f) => f.file === 'half-done.txt')); assert.ok(['half-done.txt', 'src/logger.c'].every((n) => m.detail.after.some((f) => f.file === n)));
+  assert.match(fs.readFileSync(file, 'utf8'), /overruns/); fs.rmSync(path.join(dir, 'half-done.txt'));
 });
 
 test('a group with one AI answers every message', async () => {

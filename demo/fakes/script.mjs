@@ -36,6 +36,15 @@ void TIM2_IRQHandler(void) {
 **The test:** log for one hour with the slowest card. It passes with 3,600,000 samples and 0 overruns.
 
 **For you to decide:** a power cut can now cost up to 10 seconds of data. If that’s too much, sync every 2 seconds.`,
+    work: `It’s done. The cause was the card write inside the timer interrupt: when the card stalls, the next samples are never taken.
+
+**What I changed** in \`src/logger.c\`
+
+- The interrupt now only fills two buffers of 512 samples in turn. That’s 512 ms of slack, and a card may stay busy for up to 250 ms.
+- The main loop writes full buffers to the card.
+- Overruns are counted.
+
+**What’s left for you:** log for one hour with the slowest card. It passes with 3,600,000 samples and 0 overruns. I couldn’t compile it here, because the board’s tools aren’t installed.`,
     apply: `Done. I changed one file, \`src/logger.c\`:
 
 - the interrupt now only fills buffers
@@ -59,6 +68,7 @@ The interrupt fills one buffer while the main loop writes the other to the card.
     ],
     reply: `Yes. Buffers of 1,024 samples also fit in memory. That’s 16 kB in total for just over 2 seconds of slack.`,
     final: `Here’s the group’s answer: move the card write out of the interrupt, use two 512-sample buffers, and count overruns.`,
+    work: `I moved the card write into the main loop, added two buffers of 512 samples and count overruns now. It’s all in \`src/logger.c\`.`,
     apply: `I moved the card write into the main loop and added the two buffers in \`src/logger.c\`.`,
   },
   gemini: {
@@ -71,6 +81,7 @@ It’s the stalls. A card may stay busy for up to **250 ms** on a single write. 
     ],
     reply: `One thing to watch: test with the card nearly full. Cards get slower when there’s little free space.`,
     final: `The group agrees: two buffers of 512 samples, writes in the main loop, and a sync every 10 seconds.`,
+    work: `I updated \`src/logger.c\` as the group agreed: two buffers of 512 samples, and the card write is in the main loop.`,
     apply: `I updated \`src/logger.c\` as agreed.`,
   },
 };
@@ -80,6 +91,7 @@ export function stepOf(prompt) {
   const ask = prompt.trim().split('\n\n').pop();
   if (/^Give your own first view/.test(ask)) return 'opening';
   if (/^Reply to the group/.test(ask)) return 'discussion';
+  if (/^The discussion is over, and/.test(ask)) return 'work';
   if (/^The discussion is over/.test(ask)) return 'final';
   if (/^The human approved/.test(ask)) return 'apply';
   return 'reply';
@@ -92,6 +104,9 @@ const WEB = [
   ['chatgpt', /second moment of area/i, () => 'For a square steel tube in bending, keep the flat width of each side under about 35 times the wall thickness. Beyond that, the side under compression buckles before the steel reaches its full strength.\n\nSo a 50 mm tube needs a wall of about 1.5 mm.'],
   ['gemini', /sweat/i, () => 'I’d start with the patch. It has the largest test group of the three, so its numbers tell you the most.'],
 ];
+
+/** In these steps the stand-ins change the sample file. */
+export const works = (prompt) => ['work', 'apply'].includes(stepOf(prompt));
 
 export function answer(id, prompt) {
   if (/Reply with exactly: ok/.test(prompt)) return 'ok';

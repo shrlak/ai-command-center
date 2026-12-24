@@ -50,9 +50,9 @@ CREATE INDEX IF NOT EXISTS turns_chat ON turns(chat_id, id);
 CREATE TABLE IF NOT EXISTS replaced (chat_id TEXT NOT NULL, mid TEXT NOT NULL, PRIMARY KEY (chat_id, mid)) WITHOUT ROWID;
 CREATE TABLE IF NOT EXISTS kv (key TEXT PRIMARY KEY, value TEXT);
 `);
-// Columns that came later, for a database an older version made. project: its project at claude.ai. exported_at: how new the export was that a chat came from. archived: what that export said.
+// Columns that came later, for a database an older version made. project: its project at claude.ai. exported_at: how new the export was that a chat came from. archived: what that export said. read_to: what stood at its end when you last saw it.
 const has = new Set(db.prepare('PRAGMA table_info(chats)').all().map((c) => c.name));
-for (const [name, type] of [['project', 'TEXT'], ['exported_at', 'INTEGER'], ['archived', 'INTEGER']]) if (!has.has(name)) db.exec(`ALTER TABLE chats ADD COLUMN ${name} ${type}`);
+for (const [name, type] of [['project', 'TEXT'], ['exported_at', 'INTEGER'], ['archived', 'INTEGER'], ['read_to', 'TEXT']]) if (!has.has(name)) db.exec(`ALTER TABLE chats ADD COLUMN ${name} ${type}`);
 
 const cache = new Map();
 /** Prepared statement, cached by its SQL. */

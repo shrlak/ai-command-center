@@ -27,7 +27,7 @@ function TabBar({ tab, waiting, update }) {
     return () => o.disconnect();
   }, [tab, waiting]);
   return html`<nav class="tabbar" aria-label="Sections" ref=${ref}><span class="tab-lens" style=${box ? `transform:translateX(${box.x}px);width:${box.w}px` : 'opacity:0'} />
-    ${TABS.map(([id, name]) => html`<a key=${id} href=${`#/${id === tab ? id : place[id] || id}`} aria-current=${id === tab ? 'page' : null}><${Icon} name=${id} /><span>${name}</span>${id === 'chats' && waiting > 0 && html`<b class="badge num" aria-label=${`${waiting} waiting for you`}>${waiting}</b>`}${id === 'settings' && update && html`<i class="mark"><span class="sr">, new version</span></i>`}</a>`)}</nav>`;
+    ${TABS.map(([id, name]) => html`<a key=${id} href=${`#/${id === tab ? id : place[id] || id}`} aria-current=${id === tab ? 'page' : null}><${Icon} name=${id} /><span>${name}</span>${id === 'chats' && waiting > 0 && html`<b class="badge num" aria-label=${`${waiting} new`}>${waiting}</b>`}${id === 'settings' && update && html`<i class="mark"><span class="sr">, new version</span></i>`}</a>`)}</nav>`;
 }
 
 function App() {

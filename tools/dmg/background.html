@@ -1,0 +1,23 @@
+<!doctype html>
+<!-- The picture behind the icons in the disk image's window. background.png and background@2x.png are screenshots of this page,
+     660 x 440 at 1x and 2x. The window is a little lower than the picture, and nothing important is near its lower edge. -->
+<meta charset="utf-8">
+<title>Disk image background</title>
+<style>
+  @font-face { font-family: Inter; src: url("../../node_modules/@fontsource-variable/inter/files/inter-latin-opsz-normal.woff2"); font-weight: 100 900; }
+  html, body { margin: 0; }
+  body { position: relative; width: 660px; height: 440px; overflow: hidden; background: #ececed; font: 500 13px/1 Inter, sans-serif; letter-spacing: -.003em; color: #626267; }
+  svg { position: absolute; left: 270px; top: 156px; }
+  p { position: absolute; left: 0; right: 0; top: 306px; margin: 0; text-align: center; }
+</style>
+<svg width="120" height="32" fill="none" stroke-linecap="round" stroke-linejoin="round" stroke-width="2">
+  <defs><linearGradient id="ink" gradientUnits="userSpaceOnUse" x1="10" y1="0" x2="110" y2="0"><stop stop-color="#1b1b1d" stop-opacity="0" /><stop offset=".55" stop-color="#1b1b1d" stop-opacity=".34" /><stop offset="1" stop-color="#1b1b1d" stop-opacity=".62" /></linearGradient></defs>
+  <path stroke="url(#ink)" d="M10 16.01 110 16M100 6l10 10-10 10" />
+</svg>
+<p>Drag the app to Applications</p>
+<script>
+  // Light from above, from white to #ececed. One ring for each grey in between: a normal gradient is dithered, which makes the files five times as large.
+  const at = (k) => (24 + 76 * (k / 19) ** .8).toFixed(2);
+  const rings = Array.from({ length: 19 }, (_, i) => `rgb(${254 - i} ${254 - i} ${255 - i}) ${at(i)}% ${at(i + 1)}%`);
+  document.body.style.backgroundImage = `radial-gradient(120% 95% at 50% -12%, #fff 24%, ${rings.join(', ')})`;
+</script>

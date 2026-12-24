@@ -87,7 +87,9 @@ function Bubble({ item, room, roles, fresh, onRetry, onApply, running }) {
   // What's waiting for a limit is asked again together, from the note at the end.
   const covered = room.again && m.id > room.again.from && m.detail?.limit;
   const face = !you && last && html`<${Avatar} ai=${m.author} size=${30} />`;
+  // Whoever may do everything has already done the work. Without Git nobody can tell what changed, so take its word.
   const changed = m.detail?.after?.filter((a) => !m.detail.before?.some((b) => b.file === a.file && b.state === a.state)) || [];
+  const did = m.detail?.free && (changed.length > 0 || !m.detail.after);
   return html`<div class="msg" data-you=${you} data-first=${first} data-last=${last} data-kind=${m.kind} data-ai=${you ? null : m.author}>
     ${!you && html`<span class="msg-face" />`}
     <div class="msg-body">${!you && first && html`<span class="msg-name"><b>${NAME[m.author]}</b> ${roleName(seat, roles)}</span>`}
@@ -102,7 +104,7 @@ function Bubble({ item, room, roles, fresh, onRetry, onApply, running }) {
       ${stopped && html`<small class="msg-note">Stopped. ${!running && html`<button type="button" class="link" onClick=${() => onRetry(m)}>Ask again</button>`}</small>`}
       ${changed.length > 0 && html`<div class="files"><b>${plural(changed.length, 'file')} changed</b>${changed.slice(0, 8).map((f) => html`<code key=${f.file}>${f.file}</code>`)}${changed.length > 8 && html`<small>and ${changed.length - 8} more</small>`}</div>`}
       ${m.kind === 'final' && m.status === 'done' && html`<div class="msg-actions"><button type="button" class="button" onClick=${async () => { await copy(m.text); toast('Answer copied.'); }}><${Icon} name="copy" size=${17} />Copy</button>
-        ${room.project?.path && !running && html`<button type="button" class="button" onClick=${() => onApply(m)}><${Icon} name="projects" size=${17} />Make these changes in ${folder(room.project.path)}</button>`}</div>`}
+        ${room.project?.path && !running && !did && html`<button type="button" class="button" onClick=${() => onApply(m)}><${Icon} name="projects" size=${17} />Make these changes in ${folder(room.project.path)}</button>`}</div>`}
     </div></div>`;
 }
 
@@ -137,13 +139,13 @@ function Thread({ id, state }) {
     ${away && html`<button type="button" class="to-end" aria-label="Go to the newest message" onClick=${() => scroller.current.scrollTo({ top: scroller.current.scrollHeight, behavior: calm() ? 'auto' : 'smooth' })}><${Icon} name="down" /></button>`}
     ${room && html`<${Composer} key=${id} placeholder=${running ? 'Add something while they talk' : 'Message the group'} label="Message the group" ais=${room.seats.map((s) => s.provider)} running=${running} onStop=${() => attempt(() => call('room/stop', { id }))} onSend=${say} draft=${`group-${id}`} />`}
     ${info && room && html`<${Details} room=${room} state=${state} onClose=${() => setInfo(false)} />`}
-    ${applying && html`<${Apply} room=${room} onClose=${() => setApplying(false)} />`}</div>`;
+    ${applying && html`<${Apply} room=${room} free=${state?.settings.may === 'all'} onClose=${() => setApplying(false)} />`}</div>`;
 }
 
-function Apply({ room, onClose }) {
+function Apply({ room, free, onClose }) {
   const [who, setWho] = useState(room.lead);
   return html`<${Sheet} title="Who makes the changes?" onClose=${onClose} footer=${html`<button type="button" class="button" onClick=${onClose}>Cancel</button><button type="button" class="button primary" onClick=${async () => { if (await attempt(() => call('room/apply', { id: room.id, provider: who }))) onClose(); }}>Change files</button>`}>
-    <p>${NAME[who]} edits files in <code class="path">${room.project.path}</code>, following the final answer. It can’t run commands. You see the list of changed files afterwards.</p>
+    <p>${NAME[who]} edits files in <code class="path">${room.project.path}</code>, following the final answer. ${free ? 'It can also run commands, and it doesn’t ask first.' : who === 'chatgpt' ? 'It can also run commands there, without internet.' : 'It can’t run commands.'} You see the list of changed files afterwards.</p>
     <div class="gap"><${Segments} label="AI that edits the files" value=${who} onChange=${setWho} options=${room.seats.map((s) => ({ value: s.provider, label: NAME[s.provider], ai: s.provider }))} /></div><//>`;
 }
 
@@ -200,7 +202,7 @@ function NewGroup({ state, query }) {
         ${missing.map((a) => html`<button type="button" class="token add" key=${a} onClick=${() => set({ seats: [...s.seats, blank(a)] })}><${Icon} name="plus" size=${15} />${NAME[a]}</button>`)}</div></div>
       ${seat && html`<div class="seat-pop"><${Seat} key=${seat.provider} plain seat=${seat} state=${state} onChange=${(x) => set({ seats: s.seats.map((y) => (y.provider === x.provider ? x : y)) })} /></div>`}
       <div class="options">
-        <label class="option"><span>Folder<small>They can read it. Nothing changes without your say.</small></span><select class="field" value=${projectId} onChange=${(e) => setProject(e.target.value)}><option value="">None</option>${state.projects.filter((p) => p.path).map((p) => html`<option value=${p.id} key=${p.id}>${p.name}</option>`)}</select></label>
+        <label class="option"><span>Folder<small>${state.settings.may === 'all' ? 'They work in it and change files without asking' : 'They can read it. Nothing changes without your say.'}</small></span><select class="field" value=${projectId} onChange=${(e) => setProject(e.target.value)}><option value="">None</option>${state.projects.filter((p) => p.path).map((p) => html`<option value=${p.id} key=${p.id}>${p.name}</option>`)}</select></label>
         ${n > 1 && html`<div class="option"><span>Discussion<small>How often each one replies to the others</small></span><${Segments} label="Discussion" value=${s.rounds} onChange=${(rounds) => set({ rounds })} options=${[0, 1, 2, 3].map((v) => ({ value: v, label: v ? plural(v, 'round') : 'None' }))} /></div>
         <div class="option"><span>Final answer by</span><${Segments} label="Final answer by" value=${lead} onChange=${(l) => set({ lead: l })} options=${s.seats.map((x) => ({ value: x.provider, label: NAME[x.provider] }))} /></div>`}
         <div class="option"><span>Earlier chats<small>${context.length ? 'They read these first' : 'Let them read a chat you already had'}</small></span><div class="chips">${context.map((c) => html`<span class="token" key=${c.id}><button type="button" tabindex="-1"><${Avatar} ai=${c.provider} size=${22} />${c.title}</button><button type="button" class="token-x" aria-label=${`Remove ${c.title}`} onClick=${() => setContext(context.filter((x) => x !== c))}><${Icon} name="close" size=${13} stroke-width="2.4" /></button></span>`)}${context.length < 5 && html`<button type="button" class="button" onClick=${() => setPicking(true)}>Choose</button>`}</div></div>

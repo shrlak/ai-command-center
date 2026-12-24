@@ -11,6 +11,10 @@ const { startBackground } = await import('../server/index.mjs');
 startBackground();
 await until(async () => (await a.get('chats')).counts.all >= 9 && Object.values((await a.get('state')).providers).every((p) => p.status.state === 'ready'));
 
+// At first the AIs may do everything. Most tests here look at a chat with less than that; the last ones at everything.
+const atFirst = (await a.get('state')).settings.may;
+await a.post('settings', { may: 'edit' });
+
 const find = async (title) => (await a.get('chats?limit=200')).chats.find((c) => c.title === title);
 const open = (id) => a.get(`chat?id=${encodeURIComponent(id)}`);
 /** The texts on the page, in order. */
@@ -113,6 +117,49 @@ test('“Only read” takes the tools for changes away', async () => {
   assert.equal(cl[cl.indexOf('--tools') + 1], 'Read,Glob,Grep'); assert.ok(!cl.includes('acceptEdits'));
   assert.equal(cx[cx.indexOf('-s') + 1], 'read-only'); assert.ok(!ag.includes('accept-edits'));
   await assert.rejects(a.post('chat/say', { id: (await find('Photo page for the club')).id, text: 'x', may: 'everything' }), /Pick what/);
+});
+
+test('“Everything, without asking” is how the app starts: all three work without a question, and a chat follows Settings', async () => {
+  assert.equal(atFirst, 'all'); await a.post('settings', { may: 'all' });
+  const [cl, cx, ag] = await Promise.all(['Tests for the CSV importer', 'Add retry to the sensor upload', 'Photo page for the club'].map(find)), n = calls().length;
+  try {
+    await a.post('chat/may', { id: cl.id, may: 'read' }); assert.equal((await open(cl.id)).may, 'read', 'your choice for one chat stays');
+    for (const c of [cl, cx, ag]) await a.post('chat/may', { id: c.id, may: 'all' });
+    const said = await Promise.all([cl, cx, ag].map(async (c) => { await a.post('chat/say', { id: c.id, text: `Do it all in ${c.title}` }); const asked = await until(async () => { const d = await open(c.id); return d.turns[0]?.ask ? 'asked' : !d.turns.length && 'no'; }); return [asked, page(await idle(c.id)).at(-1)]; }));
+    assert.deepEqual(said.map((x) => x[0]), ['no', 'no', 'no']); assert.match(said[0][1], /all 14 tests pass/); assert.match(said[1][1], /tests pass/);
+    const args = (id) => calls(n).findLast((x) => x.id === id && /Do it all/.test(x.prompt)).args, after = (list, k) => list[list.indexOf(k) + 1];
+    const one = args('claude'), two = args('chatgpt'), three = args('gemini');
+    assert.equal(after(one, '--permission-mode'), 'bypassPermissions'); assert.equal(after(one, '--tools'), 'Read,Glob,Grep,Edit,Write,NotebookEdit,Bash,WebFetch,WebSearch'); assert.ok(one.includes('--strict-mcp-config'), 'connected services like your mail stay out');
+    assert.equal(after(two, '-s'), 'danger-full-access'); assert.ok(two.includes('approval_policy=never')); assert.ok(!two.some((x) => /network_access/.test(x)));
+    assert.ok(three.includes('--dangerously-skip-permissions')); assert.ok(!three.includes('--sandbox')); assert.deepEqual(JSON.parse(fs.readFileSync(after(three, '--settings'), 'utf8')), { agentMode: 'accept-edits', permissions: {} });
+    // The same as in Settings isn't a choice of its own.
+    await a.post('settings', { may: 'read' }); assert.deepEqual(await Promise.all([cl, cx, ag].map(async (c) => (await open(c.id)).may)), ['read', 'read', 'read']);
+    await assert.rejects(a.post('settings', { may: 'more' }), /Pick what the AIs may do/);
+  } finally { await a.post('settings', { may: 'edit' }); }
+});
+test('Delivered, then Read, once the AI has your message', async () => {
+  const c = await find('Tests for the CSV importer');
+  await slowly(1, async () => {
+    await a.post('chat/say', { id: c.id, text: 'Did you get this?' });
+    const first = (await open(c.id)).turns[0]; assert.deepEqual([first.read, first.parts], [false, []]);
+    const got = await until(async () => { const t = (await open(c.id)).turns[0]; return t?.read && t; }); assert.deepEqual(got.parts, [], 'before the first word');
+    await a.post('chat/stop', { id: c.id });
+  });
+  const d = await idle(c.id); await a.post('chat/drop', { id: c.id, turn: d.turns.at(-1).id });
+});
+test('a question makes the chat new until you’ve answered, also while you look at it', async () => {
+  const c = await find('Tests for the CSV importer'), row = async () => (await find(c.title)).unread;
+  await a.post('chat/read', { id: c.id, on: true }); assert.equal(await row(), false);
+  await a.post('chat/say', { id: c.id, text: 'Run them again', may: 'run' });
+  const d = await until(async () => { const x = await open(c.id); return x.turns[0]?.ask && x; }); await until(row);
+  await a.post('chat/answer', { id: c.id, ask: d.turns[0].ask.id, yes: true }); await idle(c.id); assert.equal(await row(), false, 'the reply came while you were looking');
+  await a.post('chat/read', { id: c.id, on: false }); await a.post('chat/say', { id: c.id, text: 'And once more', may: 'edit' }); await idle(c.id); assert.equal(await row(), true);
+  process.env.ACC_FAKE_FAIL = 'claude'; await a.post('settings', { autoContinue: false });
+  try {
+    await a.post('chat/read', { id: c.id, on: false }); await a.post('chat/say', { id: c.id, text: 'Will this fail?' }); const e = await idle(c.id);
+    assert.equal(e.turns.at(-1).state, 'failed'); assert.equal(await row(), true, 'that there’s no answer is news, too');
+    await a.post('chat/read', { id: c.id, on: false }); assert.equal(await row(), false); await a.post('chat/drop', { id: c.id, turn: e.turns.at(-1).id });
+  } finally { process.env.ACC_FAKE_FAIL = ''; await a.post('settings', { autoContinue: true }); }
 });
 
 test('a chat from a website carries on as a new chat in the app', async () => {

@@ -75,7 +75,9 @@ p { text-wrap: pretty; }
 .gauge > svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; transform: rotate(-90deg); }
 .gauge circle { fill: none; stroke-linecap: round; }
 .gauge .cut { stroke: rgba(0, 0, 0, .55); } .gauge .groove { stroke: rgba(255, 255, 255, .1); }
-.tube circle { stroke: var(--ai); transition: stroke-dasharray .95s var(--spring-soft); animation: strike 1.15s var(--spring-soft) both; }
+.tube circle { stroke: var(--ai); transition: stroke-dasharray .95s var(--spring-soft); animation: strike 1.15s var(--spring-soft); }
+/* What runs out shrinks to a dot first, and then the dot goes. */
+.tube { transition: opacity .3s; } .tube[data-out="true"] { opacity: 0; transition-delay: .7s; }
 .tube .far { opacity: .1; } .tube .near { opacity: .2; } .tube .warm, .tube .core { stroke: color-mix(in srgb, var(--ai) 38%, #fff); } .tube .warm { opacity: .42; } .tube .core { stroke: color-mix(in srgb, var(--ai) 14%, #fff); }
 @keyframes strike { from { stroke-dasharray: 0 var(--c); } }
 .orbit { position: absolute; inset: 0; border-radius: 50%; background: conic-gradient(transparent 0 58%, #fff 96%, transparent); mask: radial-gradient(farthest-side, transparent calc(100% - var(--w)), #000 calc(100% - var(--w) + .7px) calc(100% - .7px), transparent); animation: orbit 2.4s linear infinite; } @keyframes orbit { to { transform: rotate(1turn); } }
@@ -113,6 +115,7 @@ p { text-wrap: pretty; }
 .switch[aria-checked="true"] { background: #2f9e4c; } .switch[aria-checked="true"] i { transform: translateX(18px); } .switch:active i { width: 26px; } .switch[aria-checked="true"]:active i { transform: translateX(14px); }
 .field { width: 100%; min-height: 36px; padding: 7px 12px; border: 0; border-radius: 10px; background: var(--fill); }
 .field::placeholder, textarea::placeholder, input::placeholder { color: var(--ink-2); opacity: 1; } textarea::placeholder { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+input[type="search"]::-webkit-search-decoration { display: none; } /* Safari's own magnifying glass */
 select.field { appearance: none; padding-right: 32px; background-image: var(--chevrons); background-repeat: no-repeat; background-position: right 8px center; background-size: 16px; }
 select.field option { background: var(--card); color: var(--ink); }
 .error-text { color: var(--red); font-size: 13px; }

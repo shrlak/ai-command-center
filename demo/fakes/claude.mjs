@@ -1,5 +1,5 @@
 // Stands in for Claude Code in the demo and the tests. Same output format as the real tool.
-import { answer, backAt, broken, edit, outOf, print, readAll, record, signedOut, stepOf, stream, update, versionOf, wait, world } from './script.mjs';
+import { answer, backAt, broken, edit, outOf, print, readAll, record, signedOut, stepOf, stream, update, versionOf, wait, world, works } from './script.mjs';
 import * as resume from './resume.mjs';
 const args = process.argv.slice(2);
 if (args[0] === '--version') print(`${versionOf('claude', '2.1.357')} (Claude Code)`);
@@ -22,7 +22,7 @@ else {
     if (!world().claude?.says) print({ type: 'rate_limit_event', rate_limit_info: { status: 'rejected', resetsAt, rateLimitType: 'five_hour', unifiedWindows: { five_hour: { utilization: 1, resetsAt, status: 'rejected' } } } });
     print({ type: 'result', subtype: 'success', is_error: true, api_error_status: 429, api_error: 'usage_limit_reached', result }); process.exit(1);
   }
-  if (stepOf(prompt) === 'apply') { print({ type: 'assistant', message: { content: [{ type: 'tool_use', name: 'Edit', input: { file_path: 'src/logger.c' } }] } }); await wait(1200); await edit(); }
+  if (works(prompt)) { print({ type: 'assistant', message: { content: [{ type: 'tool_use', name: 'Edit', input: { file_path: 'src/logger.c' } }] } }); await wait(1200); await edit(); }
   print({ type: 'stream_event', event: { type: 'message_start' } });
   await stream(text, (t) => print({ type: 'stream_event', event: { type: 'content_block_delta', delta: { type: 'text_delta', text: t } } }));
   const now = Math.floor(Date.now() / 1000);

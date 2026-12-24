@@ -20,6 +20,8 @@ const NAME = PKG.name, APP = `${PKG.productName}.app`;
 const DIR = path.join(DATA_DIR, 'updates');
 /** Where the running Mac app is. In the browser version there's nothing to replace, so it only says what's new. */
 const BUNDLE = process.env.ACC_BUNDLE || null;
+/** An app on a disk image, or one that macOS runs from a hidden place because it was never moved, can't be exchanged. */
+const fixed = () => { try { fs.accessSync(path.dirname(BUNDLE), fs.constants.W_OK); return false; } catch { return true; } };
 
 const PACE = Number(process.env.ACC_PACE) || 1;
 const SEC = 1000, MIN = 60 * SEC, HOUR = 60 * MIN, MB = 2 ** 20;
@@ -139,7 +141,7 @@ async function get(next) {
 let ready = null, restarting = false;
 function findReady() {
   ready = null;
-  if (!BUNDLE) return;
+  if (!BUNDLE || fixed()) return;
   let names = [];
   try { names = fs.readdirSync(DIR); } catch { return; }
   for (const n of names) {
@@ -168,8 +170,8 @@ export const pendingInstall = () => ready && {
   // After a failed try only the button tries again.
   onQuit: (settings().updates.auto || !!ready.asked) && !failure(),
 };
-/** Restarts as soon as no reply is being written. on: false takes that back. */
-export async function restart(busy, on = true) {
+/** Restarts as soon as no reply is being written. on: false takes that back. quiet: nobody is watching, so nothing comes to the front. */
+export async function restart(busy, on = true, quiet = false) {
   if (!on) { restarting = false; return emit('updates'); }
   if (!ready) throw new Error('No new version is ready.');
   if (restarting) return;
@@ -177,7 +179,18 @@ export async function restart(busy, on = true) {
   kvSet('app-update-failed', null);
   emit('updates');
   while (restarting && busy()) await new Promise((r) => setTimeout(r, 500));
-  if (restarting) emit('restart');
+  if (restarting) emit('restart', { quiet });
+}
+/** Whether a finished version goes in by itself now: updates are automatic, nobody has touched the Mac for ten minutes or its screen
+ *  is locked, and nothing is going on here. Each version gets one such try. If it fails, the button is left. */
+export const goesIn = ({ auto, version, failed, tried, idle, locked, busy }) => !!(auto && version && !failed && tried !== version && (locked || idle >= 600) && !busy);
+/** The Mac app calls this about once a minute. idle: seconds since the last key or movement. */
+export async function whileAway({ idle, locked }, busy) {
+  findReady();
+  if (!ready) { due = 0; return set({ state: 'idle', next: null }); } // deleted by hand, so it's fetched again
+  if (!goesIn({ auto: settings().updates.auto, version: ready?.version, failed: failure(), tried: kvGet('app-update-tried'), idle, locked, busy: !!job || busy() })) return;
+  kvSet('app-update-tried', ready.version);
+  await restart(busy, true, true);
 }
 
 // ---- State ----
@@ -191,6 +204,7 @@ export function checkApp({ fetchIt } = {}) {
   return (job ??= (async () => {
     set({ state: now.state === 'available' ? 'available' : 'checking', error: null, missing: null });
     try {
+      if (BUNDLE && fixed()) throw new Missing('place', 'The app can’t update itself from where it is now. Move it to your Applications folder.');
       const found = await newest();
       kvSet('app-update-checked', Date.now());
       if (!found) set({ state: 'current', next: null });
@@ -221,7 +235,7 @@ export function appUpdate() {
   return {
     state, version: VERSION, self: !!BUNDLE, checking: !!job, checkedAt: kvGet('app-update-checked') || null, repo: kvGet('app-update-repo') || null,
     next: n ? { version: n.version, notes: n.notes, url: n.url } : null, command: state === 'available' && !BUNDLE ? command(n) : null,
-    error: ready ? failure() : now.error, missing: ready ? null : now.missing, restarting, onQuit: !!pendingInstall()?.onQuit,
+    error: ready ? failure() : now.error, missing: ready ? null : now.missing, restarting, onQuit: !!pendingInstall()?.onQuit, alone: !!ready && settings().updates.auto && !failure(),
     updatedAt: last?.version === VERSION ? last.at : null,
   };
 }

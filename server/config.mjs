@@ -19,6 +19,9 @@ export const PROVIDERS = {
   gemini: { id: 'gemini', name: 'Gemini', company: 'Google', plan: 'Google AI Pro', tool: 'Antigravity CLI', bin: 'agy', oldest: '1.5.22', update: 'agy update' },
 };
 
+/** What you allow, and what that means to the tools. With 'all' nobody asks first; with 'run' Claude does. */
+export const MAY = { read: 'read', edit: 'write', run: 'run', all: 'all' };
+
 const DEFAULTS = {
   name: '',
   githubToken: '',
@@ -26,6 +29,7 @@ const DEFAULTS = {
   mailbox: null, // where the websites' notes arrive: { url, keys, account, at }
   // widget: the floating one on the desktop. widgetTitles, widgetMac: whether it shows chat titles, and memory and network.
   ui: { appearance: 'auto', widget: true, widgetTitles: true, widgetMac: true, menuBar: true },
+  may: 'all', // what the AIs may do in a folder, unless a chat has a choice of its own
   autoContinue: true, // what stopped at a plan's limit goes on by itself when the limit resets
   updates: { auto: true }, // new versions of this app and of the three tools, by themselves
   binPaths: { claude: '', chatgpt: '', gemini: '' },

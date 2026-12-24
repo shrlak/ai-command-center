@@ -90,6 +90,8 @@ export const gb = (n) => (n == null ? '–' : (n / 2 ** 30).toFixed(1));
 export const speed = (n) => (n == null ? '–' : n < 999_500 ? `${Math.round(n / 1000)} KB/s` : `${(n / 1e6).toFixed(n < 9.95e6 ? 1 : 0)} MB/s`);
 
 export const AIS = ['claude', 'chatgpt', 'gemini'];
+/** What an AI may do in a folder. */
+export const MAY = { read: 'Only read', edit: 'Edit files', run: 'Edit files and run commands', all: 'Everything, without asking' };
 export const NAME = { claude: 'Claude', chatgpt: 'ChatGPT', gemini: 'Gemini' };
 export const SITE = { claude: 'https://claude.ai', chatgpt: 'https://chatgpt.com', gemini: 'https://gemini.google.com' };
 export const SOURCE = { 'claude-code': 'Claude Code', cowork: 'Claude Cowork', codex: 'Codex', antigravity: 'Antigravity', 'chatgpt-export': 'ChatGPT', 'claude-export': 'Claude', 'gemini-export': 'Gemini', 'claude-live': 'Claude', 'chatgpt-live': 'ChatGPT', 'gemini-live': 'Gemini', app: 'AI Command Center' };

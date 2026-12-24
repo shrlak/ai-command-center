@@ -29,6 +29,7 @@ export function summarize(chatId) {
   const first = q("SELECT text FROM messages WHERE chat_id = ? AND role = 'user' ORDER BY seq LIMIT 1").get(chatId);
   q('UPDATE chats SET message_count = ?, last_role = ?, last_text = ?, first_text = ? WHERE id = ?')
     .run(n, last?.role ?? null, last ? clip(last.text, 220) : null, first ? clip(first.text, 220) : null, chatId);
+  arrived(chatId);
 }
 
 export function addUsage(u) {
@@ -48,6 +49,31 @@ export function statusOf(c, now = Date.now()) {
   if (c.turn === 'working' && age < 10 * 60_000) return 'working';
   if (onItsOwn('chat').includes(c.id)) return 'quiet';
   return age < 2 * DAY ? 'waiting' : 'quiet';
+}
+
+/** What stands at the end of a chat: its newest message, how long that one is by now, and a message of yours that got no answer. */
+const endOf = (id) => {
+  const m = q('SELECT seq, LENGTH(text) n FROM messages WHERE chat_id = ? ORDER BY seq DESC LIMIT 1').get(id);
+  return [m?.seq, m?.n, q("SELECT MAX(id) n FROM turns WHERE chat_id = ? AND state = 'failed'").get(id).n].join();
+};
+const seen = (id) => { const end = endOf(id); return q('UPDATE chats SET read_to = ? WHERE id = ? AND read_to IS NOT ?').run(end, id, end).changes > 0; };
+/** The chat in front of you. The page renews this while you look at it, so a window that's gone can't hold on to it. */
+let inFront = null; // { id, until }
+export function readChat(id, on) {
+  if (on) inFront = { id, until: Date.now() + 45_000 };
+  else if (inFront?.id === id) inFront = null;
+  return seen(id);
+}
+/** Something new is in this chat. If you're looking at it, you've read it. */
+export const arrived = (id) => { if (inFront?.id === id && inFront.until > Date.now()) seen(id); };
+/** Chats in which an AI asks whether it may do something. They count as new until you've answered. */
+export const asking = new Set();
+/** Is there a reply you haven't seen, or the reason why there is none? */
+function isUnread(c, status) {
+  if (status !== 'waiting') return false;
+  if (asking.has(c.id)) return true;
+  const end = endOf(c.id);
+  return c.read_to !== end && (c.last_role === 'assistant' || !end.endsWith(','));
 }
 
 const like = (s) => `%${s.replace(/[\\%_]/g, (m) => `\\${m}`)}%`;
@@ -73,9 +99,10 @@ export function listChats({ provider, kind, status, search, cwd, limit = 60, off
     WHEN id IN (${onItsOwn('chat').map((id) => `'${id.replaceAll("'", "''")}'`).join()}) THEN 'quiet'
     WHEN ${now} - COALESCE(updated_at, 0) < ${2 * DAY} THEN 'waiting' ELSE 'quiet' END`;
   const base = `FROM (SELECT *, ${st} AS status FROM chats) WHERE ${where.join(' AND ')}`;
-  const counts = { all: 0, working: 0, waiting: 0, quiet: 0, done: 0 };
+  const counts = { all: 0, working: 0, waiting: 0, quiet: 0, done: 0, unread: 0 };
   // SQL text changes with the clock here, so it is not cached as a prepared statement.
   for (const r of raw(`SELECT status, COUNT(*) n ${base} GROUP BY status`).all(...args)) { counts[r.status] = r.n; counts.all += r.n; }
+  for (const c of raw(`SELECT id, last_role, read_to ${base} AND status = 'waiting'`).all(...args)) if (isUnread(c, 'waiting')) counts.unread += 1;
   const only = status ? ' AND status = ?' : '';
   const chats = raw(`SELECT * ${base}${only} ORDER BY pinned DESC, updated_at DESC LIMIT ? OFFSET ?`).all(...args, ...(status ? [status] : []), limit, offset);
   return { chats: chats.map(present), counts };
@@ -93,11 +120,12 @@ export const projectName = (c) => (c.project && !c.project.startsWith(UNNAMED) ?
 const RESUME = { 'claude-code': (id) => `claude --resume ${id}`, codex: (id) => `codex resume ${id}`, antigravity: (id) => `agy --conversation ${id}` };
 
 export function present(c) {
+  const status = c.status || statusOf(c);
   return {
     id: c.id, provider: c.provider, source: c.source, title: c.title || c.first_text || 'Untitled chat', lastText: c.last_text, lastRole: c.last_role,
     cwd: c.cwd, project: projectName(c), branch: c.branch, model: c.model, url: c.url, createdAt: c.created_at, updatedAt: c.updated_at, messages: c.message_count,
     tasks: c.tasks_total ? { done: c.tasks_done || 0, total: c.tasks_total } : null,
-    pinned: !!c.pinned, note: c.note || '', status: c.status || statusOf(c), resume: /^[\w-]+$/.test(c.native_id) ? RESUME[c.source]?.(c.native_id) ?? null : null,
+    pinned: !!c.pinned, note: c.note || '', status, unread: isUnread(c, status), resume: /^[\w-]+$/.test(c.native_id) ? RESUME[c.source]?.(c.native_id) ?? null : null,
   };
 }
 

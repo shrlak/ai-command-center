@@ -14,7 +14,7 @@ const COUNT = ['', 'One', 'Two', 'Three', 'Four', 'Five', 'Six', 'Seven', 'Eight
 function headline(live, chats) {
   if (!live) return null;
   const n = live.waiting, w = live.working;
-  const title = n ? (n === 1 ? 'One chat is waiting for you' : `${COUNT[n] || n} chats are waiting for you`) : w ? 'Everyone’s working' : chats === 0 ? 'Let’s connect your AIs' : 'You’re all caught up';
+  const title = n ? `${COUNT[n] || n} new ${n === 1 ? 'reply' : 'replies'}` : w ? 'Everyone’s working' : chats === 0 ? 'Let’s connect your AIs' : 'You’re all caught up';
   const parts = [];
   if (w) parts.push(w === 1 ? `${live.sessions[0]?.kind === 'group' ? 'Your group is' : `${NAME[live.sessions[0]?.providers[0]] || 'One'} is`} working on ${n ? 'one more' : 'something'}.` : `${COUNT[w] || w} ${n ? 'more ' : ''}are in progress.`);
   const low = AIS.flatMap((a) => ['short', 'long'].map((k) => ({ a, w: live.limits[a][k] }))).filter((x) => x.w).sort((x, y) => x.w.left - y.w.left)[0];
@@ -47,7 +47,7 @@ function Message({ c }) {
   const ref = useRef();
   useLit(ref, c.updatedAt);
   return html`<a href=${chatLink(c)} class="inbox-item pressable" data-ai=${c.provider} ref=${ref}>
-    <${Avatar} ai=${c.provider} size=${34} /><span class="inbox-main"><span class="inbox-title"><b>${c.title}</b><time>${ago(c.updatedAt)}</time></span><span class="mini-bubble">${plain(c.lastText)}</span></span></a>`;
+    <${Avatar} ai=${c.provider} size=${34} /><span class="inbox-main"><span class="inbox-title">${c.unread && html`<i class="new-dot"><span class="sr">New. </span></i>`}<b>${c.title}</b><time>${ago(c.updatedAt)}</time></span><span class="mini-bubble">${plain(c.lastText)}</span></span></a>`;
 }
 
 export function Home({ state, live }) {

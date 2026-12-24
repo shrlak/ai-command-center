@@ -3,6 +3,7 @@ import { app, BrowserWindow, Menu, Tray, dialog, ipcMain, nativeImage, nativeThe
 import { execFile, spawn } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
+import { installed, question, sameApp, welcome } from './home.mjs';
 import { moved, point, range, settled } from './place.mjs';
 
 const MAC = process.platform === 'darwin';
@@ -11,7 +12,9 @@ const PRELOAD = path.join(DIR, 'preload.cjs');
 const DEMO = process.argv.includes('--demo');
 if (process.env.ACC_USER_DATA) app.setPath('userData', process.env.ACC_USER_DATA);
 if (DEMO) app.setPath('userData', `${app.getPath('userData')} Sample`);
-if (!app.requestSingleInstanceLock()) app.exit(0);
+/** Only a copy in an Applications folder can update itself. Any other one first offers to move, even while an older version is open. */
+const ASTRAY = MAC && app.isPackaged && !DEMO && !app.isInApplicationsFolder();
+if (!ASTRAY && !app.requestSingleInstanceLock()) app.exit(0);
 /** The app itself, as a new version would replace it. The sample never replaces anything. */
 const BUNDLE = DEMO ? '' : process.env.ACC_BUNDLE || (MAC && /^(\/.+\.app)\/Contents\/MacOS\/[^/]+$/.exec(process.execPath)?.[1]) || '';
 
@@ -20,6 +23,8 @@ const widgets = new Map();
 const STATE = path.join(app.getPath('userData'), 'windows.json');
 const saved = (() => { try { return JSON.parse(fs.readFileSync(STATE, 'utf8')); } catch { return {}; } })();
 const remember = (patch) => { Object.assign(saved, patch); try { fs.mkdirSync(path.dirname(STATE), { recursive: true }); fs.writeFileSync(STATE, JSON.stringify(saved)); } catch { /* only window positions */ } };
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const PACE = Number(process.env.ACC_PACE) || 1, MIN = 60_000;
 
 // ---- The local server ----
 /** Apps opened from Finder don't get the Terminal's PATH, so ask the login shell for it. */
@@ -35,7 +40,7 @@ function startServer(PATH) {
     server.on('message', (m) => {
       if (m.port) { origin = `http://localhost:${m.port}`; ready(); PATH.then((p) => server?.postMessage({ path: p })); }
       if (m.live) { live = m.live; update = m.update; show(); }
-      if (m.restart && startInstaller(true)) app.quit();
+      if (m.restart) restart(m.restart.quiet);
     });
     server.on('exit', (code) => {
       if (quitting) return;
@@ -50,14 +55,72 @@ function startServer(PATH) {
 
 // ---- A new version of the app ----
 let installing = false, shutdown = false;
-/** Starts the new version's installer. It waits until this app has quit, swaps the two, and opens the new one if asked to. */
-function startInstaller(reopen) {
+/** Starts the new version's installer. It waits until this app has quit, swaps the two, and opens the new one if asked to: 'open', or 'quiet' for behind everything else. */
+function startInstaller(reopen = '') {
   if (!update || installing) return false;
   const keep = Object.fromEntries(['HOME', 'USER', 'LOGNAME', 'SHELL', 'TMPDIR', 'LANG', 'PATH'].filter((k) => process.env[k]).map((k) => [k, process.env[k]]));
-  const child = spawn('/bin/bash', [update.script, '--swap'], { cwd: '/', detached: true, stdio: 'ignore', env: { ...keep, ...update.env, ACC_PID: String(process.pid), ACC_REOPEN: reopen ? '1' : '' } });
+  const child = spawn('/bin/bash', [update.script, '--swap'], { cwd: '/', detached: true, stdio: 'ignore', env: { ...keep, ...update.env, ACC_PID: String(process.pid), ACC_REOPEN: reopen } });
   child.on('error', () => { installing = false; });
   child.unref();
   return (installing = true);
+}
+/** quiet: nobody is at the Mac. The new version finds a note with what was open, so it comes back the same way. */
+function restart(quiet) {
+  if (!startInstaller(quiet ? 'quiet' : 'open')) return;
+  const open = main && !main.isDestroyed() && main.isVisible();
+  if (quiet) remember({ back: { at: Date.now(), ...(open && { page: /#.*|$/.exec(main.webContents.getURL())[0], full: main.isFullScreen() }) } });
+  app.quit();
+}
+let picking = false;
+/** While a new version waits, the server hears once a minute how long nobody has touched the Mac. */
+function watchForAway() {
+  let locked = false, back = Date.now();
+  const here = () => { back = Date.now(); };
+  powerMonitor.on('lock-screen', () => { locked = true; });
+  powerMonitor.on('unlock-screen', () => { locked = false; here(); });
+  powerMonitor.on('resume', here);
+  setInterval(() => { if (update?.onQuit && !picking && !quitting) server?.postMessage({ away: { locked, idle: Math.min(powerMonitor.getSystemIdleTime(), (Date.now() - back) / 1000 / PACE) } }); }, MIN * PACE);
+}
+
+// ---- The right place ----
+const found = () => installed(['/Applications', path.join(app.getPath('home'), 'Applications')]);
+/** Says whether one of the Mac's own tools did its job. */
+const tool = (name, ...args) => new Promise((done) => execFile(`/usr/bin/${name}`, args, (e) => done(!e)));
+/** Ends the version in Applications. It may have an update of its own waiting, which goes in when it quits. */
+async function closeOld(at) {
+  await tool('pkill', '-f', `${at}/Contents/MacOS/`);
+  for (let i = 0; i < 100 && await tool('pgrep', '-f', `${at}/Contents/MacOS/|install\\.sh --swap`); i++) await sleep(200);
+}
+/** What macOS reads in an app's signature. It doesn't check whether the files still match. */
+const signature = (at) => new Promise((done) => execFile('/usr/bin/codesign', ['-dvvv', at], (_e, _out, said) => done(said)));
+/** The version in Applications takes over. macOS would run a downloaded one from a hidden place, so it loses that mark, as it does when it's moved.
+ *  But only if it's the very same app as this one, which was allowed to open. About any other version, macOS asks as usual. */
+async function handOver(at) {
+  remember({ handed: Date.now() });
+  if (sameApp(await signature(BUNDLE), await signature(at)) && await tool('codesign', '--verify', '--deep', at)) await tool('xattr', '-d', '-r', 'com.apple.quarantine', at);
+  spawn('/usr/bin/open', [at], { detached: true, stdio: 'ignore' }).unref();
+  app.quit();
+  return false;
+}
+/** Offers to move this copy to Applications. stay: the version that was told not to. Returns true if this copy goes on where it is. */
+async function settle(stay) {
+  const here = app.getVersion(), plan = () => { there = found(); return welcome({ here, there: there?.version, stay, handed: Date.now() - saved.handed < MIN }); };
+  let there, what = plan(), why = 'The older version is still open.';
+  if (what === 'open') return handOver(there.path);
+  if (what === 'stay') return true;
+  const { response } = await dialog.showMessageBox(question({ here, there: there?.version }));
+  if (response !== 0) { remember({ stay: here }); return true; }
+  if (there) {
+    await closeOld(there.path);
+    what = plan();
+    if (what === 'open') return handOver(there.path);
+    // Electron only replaces what's in the Applications folder for everyone.
+    if (there?.path.startsWith(app.getPath('home'))) await shell.trashItem(there.path).catch(() => {});
+  }
+  // The copy in Applications opens as soon as this one has quit.
+  try { if (app.moveToApplicationsFolder({ conflictHandler: (conflict) => conflict === 'exists' })) return false; } catch (e) { why = `${e.message}.`; }
+  dialog.showErrorBox('The app couldn’t be moved', `${why} Quit AI Command Center everywhere, then drag it to Applications in the Finder.`);
+  return true;
 }
 const setUi = (patch) => server?.postMessage({ settings: { ui: patch } });
 
@@ -70,7 +133,8 @@ function lockDown(win) {
   wc.on('will-navigate', (e, url) => { if (new URL(url).origin !== origin) { e.preventDefault(); outside(url); } });
   wc.on('did-fail-load', (_e, code, _d, _u, isMain) => { if (isMain && code !== -3 && !quitting) setTimeout(() => { if (!win.isDestroyed()) win.reload(); }, 1000); });
 }
-function openMain(to) {
+/** quiet: shows it without coming to the front. */
+function openMain(to, quiet) {
   if (main && !main.isDestroyed()) {
     if (main.isMinimized()) main.restore();
     main.show(); main.focus();
@@ -80,7 +144,7 @@ function openMain(to) {
   const b = saved.main, seen = b && screen.getAllDisplays().some(({ workArea: w }) => b.x < w.x + w.width - 80 && b.x + b.width > w.x + 80 && b.y >= w.y - 10 && b.y < w.y + w.height - 80);
   main = new BrowserWindow({ width: 1280, height: 820, ...(seen ? b : {}), minWidth: 480, minHeight: 560, show: false, title: 'AI Command Center', backgroundColor: nativeTheme.shouldUseDarkColors ? '#0d0d0f' : '#ececed', ...(MAC ? { titleBarStyle: 'hiddenInset', trafficLightPosition: { x: 22, y: 23 } } : { icon: path.join(DIR, '..', 'web', 'icon.png') }), webPreferences: WEB });
   lockDown(main);
-  main.once('ready-to-show', () => { main.show(); placeWidgets(); });
+  main.once('ready-to-show', () => { if (quiet) main.showInactive(); else main.show(); if (quiet?.full) main.setFullScreen(true); placeWidgets(); });
   main.on('close', (e) => { remember({ main: main.getNormalBounds() }); if (MAC && !quitting) { e.preventDefault(); if (main.isFullScreen()) { main.once('leave-full-screen', () => main.hide()); main.setFullScreen(false); } else main.hide(); } });
   main.on('closed', () => { main = null; placeWidgets(); });
   for (const ev of ['focus', 'blur', 'hide', 'show', 'minimize', 'restore']) main.on(ev, () => setTimeout(placeWidgets, 60));
@@ -97,7 +161,7 @@ function newWidget(id) {
   if (MAC) w.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true, skipTransformProcessType: true });
   w.setIgnoreMouseEvents(true, { forward: true });
   lockDown(w);
-  w.strip = { width: 26, height: 150 };
+  w.strip = { width: 26, height: 174 };
   w.displayId = id;
   w.spot = saved.strips?.[id] || { x: 1, y: .5 };
   w.webContents.on('did-finish-load', () => { w.ready = true; w.told = ''; placeWidgets(); });
@@ -156,7 +220,8 @@ function drag(w, on) {
 }
 
 // ---- Menu bar and Dock ----
-const left = (l) => l?.short ?? l?.long;
+const left = (l) => l?.now;
+const other = (l) => (l.short && l.long ? (l.now.label === l.long.label ? `, ${l.short.label} ${l.short.left}%` : `, week ${l.long.left}%`) : '');
 const time = (at) => new Intl.DateTimeFormat(undefined, new Date(at).toDateString() === new Date().toDateString() ? { hour: 'numeric', minute: '2-digit' } : { weekday: 'short', hour: 'numeric', minute: '2-digit' }).format(at);
 const GB = 2 ** 30, speed = (n) => (n < 999_500 ? `${Math.round(n / 1000)} KB/s` : `${(n / 1e6).toFixed(1)} MB/s`);
 /** This computer's two lines in the menu. */
@@ -197,12 +262,12 @@ function showTray() {
   const three = Object.entries(live.limits);
   if (MAC) tray.setTitle(live.ui.menuBar ? ` ${three.map(([, l]) => (left(l) ? `${left(l).left}%` : '–')).join('  ')}` : '', { fontType: 'monospacedDigit' });
   const menu = Menu.buildFromTemplate([
-    ...three.map(([id, l]) => ({ label: `${l.name}: ${left(l) ? `${left(l).left}% left${left(l).resetsAt ? ` until ${time(left(l).resetsAt)}` : ''}${l.short && l.long ? `, week ${l.long.left}%` : ''}` : 'not known yet'}`, click: () => openMain(`#/usage/${id}`) })),
+    ...three.map(([id, l]) => ({ label: `${l.name}: ${left(l) ? `${left(l).left}% left${left(l).resetsAt ? ` until ${time(left(l).resetsAt)}` : ''}${other(l)}` : 'not known yet'}`, click: () => openMain(`#/usage/${id}`) })),
     { type: 'separator' },
     ...lines.map((label) => ({ label, click: () => openMain('#/usage/mac') })),
     ...(lines.length ? [{ type: 'separator' }] : []),
     ...live.sessions.slice(0, 5).map((s) => ({ label: `${s.title.length > 48 ? `${s.title.slice(0, 47).trimEnd()}…` : s.title}${s.tasks ? ` (${s.tasks.done} of ${s.tasks.total})` : ''}`, click: () => openMain(s.kind === 'group' ? `#/groups/${s.id}` : `#/chats/${encodeURIComponent(s.id)}`) })),
-    ...(live.waiting ? [{ label: live.waiting === 1 ? '1 chat is waiting for you' : `${live.waiting} chats are waiting for you`, click: () => openMain('#/chats?show=waiting') }] : []),
+    ...(live.waiting ? [{ label: live.waiting === 1 ? '1 new reply' : `${live.waiting} new replies`, click: () => openMain('#/chats?show=waiting') }] : []),
     ...(live.sessions.length || live.waiting ? [{ type: 'separator' }] : []),
     { label: 'Open AI Command Center', click: () => openMain() },
     { label: 'New Group', click: () => openMain('#/groups/new') },
@@ -234,17 +299,19 @@ ipcMain.on('open-main', (e, to) => { if (ours(e) && /^#\/[\w/?=&%.:-]*$/.test(to
 ipcMain.on('widget-hit', (e, on) => { widgetOf(e)?.setIgnoreMouseEvents(!on, { forward: true }); });
 ipcMain.on('widget-drag', (e, on) => { const w = widgetOf(e); if (w) drag(w, on === true); });
 ipcMain.on('widget-size', (e, s) => { const w = widgetOf(e); if (!w || !(s.width > 0 && s.width <= STAGE.width && s.height > 0 && s.height <= STAGE.height)) return; w.strip = s; const d = screen.getAllDisplays().find((x) => x.id === w.displayId); if (d && !w.moving) place(w, d); });
-ipcMain.handle('pick-folder', async (e) => { if (!ours(e)) return null; const r = await dialog.showOpenDialog(main, { title: 'Choose folder', buttonLabel: 'Choose', properties: ['openDirectory', 'createDirectory'] }); return r.canceled ? null : r.filePaths[0]; });
+ipcMain.handle('pick-folder', async (e) => { if (!ours(e)) return null; picking = true; try { const r = await dialog.showOpenDialog(main, { title: 'Choose folder', buttonLabel: 'Choose', properties: ['openDirectory', 'createDirectory'] }); return r.canceled ? null : r.filePaths[0]; } finally { picking = false; } });
+ipcMain.on('move-home', (e) => { if (ours(e) && ASTRAY) settle(); });
 ipcMain.handle('get-login', (e) => ours(e) && app.getLoginItemSettings().openAtLogin);
 ipcMain.handle('set-login', (e, on) => { if (!ours(e)) return false; app.setLoginItemSettings({ openAtLogin: on === true }); return app.getLoginItemSettings().openAtLogin; });
 
 app.on('second-instance', () => { if (origin) openMain(); });
 app.on('activate', () => { if (origin) openMain(); });
 app.on('before-quit', () => { quitting = true; if (main && !main.isDestroyed()) remember({ main: main.getNormalBounds() }); });
-app.on('will-quit', () => { server?.kill(); if (update?.onQuit && !shutdown) startInstaller(false); });
+app.on('will-quit', () => { server?.kill(); if (update?.onQuit && !shutdown) startInstaller(); });
 app.on('window-all-closed', () => { if (!MAC) app.quit(); });
 
 app.whenReady().then(async () => {
+  if (ASTRAY && (!(await settle(saved.stay)) || !app.requestSingleInstanceLock())) return app.quit();
   session.defaultSession.setPermissionRequestHandler((_wc, what, done) => done(what === 'clipboard-sanitized-write'));
   session.defaultSession.setPermissionCheckHandler((_wc, what) => what === 'clipboard-sanitized-write');
   buildMenu();
@@ -258,7 +325,12 @@ app.whenReady().then(async () => {
   powerMonitor.on('shutdown', () => { shutdown = true; });
   // While the Mac slept, the connection to the mailbox went stale without anyone noticing.
   powerMonitor.on('resume', () => server?.postMessage({ wake: true }));
-  // Opened by the login item: only the widget and the menu bar item, no window in the way.
-  if (!app.getLoginItemSettings().wasOpenedAtLogin) openMain();
+  if (!DEMO) watchForAway();
+  // Opened by the login item: only the widget and the menu bar item, no window in the way. After an update that went in by itself
+  // it's the same, unless the window was open.
+  const { back } = saved;
+  if (back) remember({ back: undefined });
+  if (Date.now() - back?.at < 10 * MIN) { if (back.page !== undefined) openMain(back.page, back); }
+  else if (!app.getLoginItemSettings().wasOpenedAtLogin) openMain();
   placeWidgets();
 });

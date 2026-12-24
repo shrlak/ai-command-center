@@ -70,10 +70,13 @@ export async function claude(args) {
     } else if (s.file) { const id = await use('Edit', { file_path: path.resolve(s.file) }); save(s); result(id, 'ok'); }
     else {
       const given = { command: s.run, description: s.why }, id = await use('Bash', given);
-      print({ type: 'control_request', request_id: id, request: { subtype: 'can_use_tool', tool_name: 'Bash', display_name: 'Bash', input: given, description: s.why, tool_use_id: id } });
-      const a = await hear();
-      if (!a) process.exit(1);
-      yes = a.response.response.behavior === 'allow';
+      let a = null;
+      if (!args.includes('bypassPermissions')) {
+        print({ type: 'control_request', request_id: id, request: { subtype: 'can_use_tool', tool_name: 'Bash', display_name: 'Bash', input: given, description: s.why, tool_use_id: id } });
+        a = await hear();
+        if (!a) process.exit(1);
+        yes = a.response.response.behavior === 'allow';
+      }
       if (yes) await wait(1500);
       result(id, yes ? '14 passed' : a.response.response.message);
     }
@@ -101,7 +104,7 @@ export async function codex(args) {
   print({ type: 'thread.started', thread_id: sid }); print({ type: 'turn.started' });
   line('event_msg', { type: 'task_started' }); line('response_item', { type: 'message', role: 'user', content: [{ type: 'input_text', text: prompt }] });
   if (broken('chatgpt')) { await wait(700); const message = outOf('chatgpt'); line('event_msg', { type: 'task_complete', last_agent_message: null, error: { message, codex_error_info: 'usage_limit_exceeded' } }); print({ type: 'turn.failed', error: { message } }); process.exit(1); }
-  const access = args.includes('read-only') ? 'read' : args.includes('sandbox_workspace_write.network_access=true') ? 'run' : 'write';
+  const access = args.includes('read-only') ? 'read' : args.includes('danger-full-access') || args.includes('sandbox_workspace_write.network_access=true') ? 'run' : 'write';
   for (const s of plan('chatgpt', access)) {
     if (s.say !== undefined) {
       await wait(1200 + s.say.length * 8);
@@ -133,7 +136,7 @@ export async function agy(args, prompt) {
   if (broken('gemini')) { await wait(700); mark(0); say('ERROR', { error: outOf('gemini') }); process.exit(1); }
   const usage = { input_tokens: 700, cache_read_tokens: 5000, output_tokens: 90 };
   let said = '';
-  for (const s of plan('gemini', args.includes('--sandbox') ? 'run' : args.includes('accept-edits') ? 'write' : 'read')) {
+  for (const s of plan('gemini', args.includes('--sandbox') || args.includes('--dangerously-skip-permissions') ? 'run' : args.includes('accept-edits') ? 'write' : 'read')) {
     if (s.say !== undefined) { said = s.say; await speak(said, (t) => update({ state: 'ACTIVE', step_type: 'agent_response', text_delta: t })); update({ state: 'DONE', step_type: 'agent_response', text_delta: '\n', usage }); write('PLANNER_RESPONSE', `${said}\n`); }
     else { update({ state: 'ACTIVE', step_type: 'tool', tool_name: s.file ? 'edit_file' : 'run_command' }); await wait(1500); if (s.file) save(s); update({ state: 'DONE', step_type: 'tool', tool_name: 'edit_file' }); step++; }
   }

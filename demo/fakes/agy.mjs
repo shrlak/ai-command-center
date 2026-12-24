@@ -1,5 +1,5 @@
 // Stands in for the Antigravity CLI in the demo and the tests. Output follows Google's documentation.
-import { answer, broken, edit, outOf, print, readAll, record, signedOut, stepOf, stream, update, versionOf, world } from './script.mjs';
+import { answer, broken, edit, outOf, print, readAll, record, signedOut, stream, update, versionOf, world, works } from './script.mjs';
 import * as resume from './resume.mjs';
 const args = process.argv.slice(2);
 if (args[0] === '--version') print(versionOf('gemini', '1.6.3'));
@@ -21,7 +21,7 @@ else {
   const text = answer('gemini', prompt);
   print({ event: 'init', conversation_id: 'sample-room' });
   if (broken('gemini')) { print({ event: 'result', result: { conversation_id: 'sample-room', status: 'ERROR', error: outOf('gemini') } }); process.exit(1); }
-  if (stepOf(prompt) === 'apply') await edit();
+  if (works(prompt)) await edit();
   await stream(text, (t) => print({ event: 'step_update', step_update: { conversation_id: 'sample-room', step_index: 1, state: 'ACTIVE', step_type: 'agent_response', text_delta: t } }));
   const usage = { input_tokens: Math.round(prompt.length / 4), output_tokens: Math.round(text.length / 4), thinking_tokens: 0, cache_read_tokens: 0 };
   print({ event: 'step_update', step_update: { conversation_id: 'sample-room', step_index: 1, state: 'DONE', step_type: 'agent_response', text_delta: '\n', usage } });

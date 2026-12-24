@@ -14,12 +14,13 @@ export function fly(el) {
 
 export function Composer({ placeholder, onSend, onStop, running, ais = [], autofocus, label = 'Message', draft, stopLabel = 'Stop the group', hold }) {
   // hold: why you can't send right now. Your text stays in the box.
-  const [text, setText] = useState(() => (draft && sessionStorage[draft]) || '');
+  // Drafts are kept on the disk, so they also survive an update.
+  const kept = draft && `draft-${draft}`, [text, setText] = useState(() => (kept && localStorage[kept]) || '');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(null);
   const [at, setAt] = useState(null); // open mention menu
   const area = useRef();
-  useEffect(() => { if (draft) { if (text) sessionStorage[draft] = text; else delete sessionStorage[draft]; } }, [text]);
+  useEffect(() => { if (kept) { if (text) localStorage[kept] = text; else delete localStorage[kept]; } }, [text]);
   useLayoutEffect(() => { const a = area.current; a.style.height = '0'; a.style.height = `${Math.min(200, a.scrollHeight)}px`; }, [text]);
   useEffect(() => { if (!hold) setError(null); }, [hold]);
   useEffect(() => { if (autofocus) area.current.focus(); }, []);
@@ -43,12 +44,13 @@ export function Composer({ placeholder, onSend, onStop, running, ais = [], autof
     area.current?.focus();
   };
   const key = (e) => {
+    if (e.keyCode === 229) return; // This Enter only finishes a word in an input method. Safari doesn't say isComposing for it.
     if (matches.length) {
       if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); setAt({ ...at, pick: (at.pick + (e.key === 'ArrowDown' ? 1 : -1) + matches.length) % matches.length }); return; }
       if (e.key === 'Enter' || e.key === 'Tab') { e.preventDefault(); mention(matches[at.pick] || matches[0]); return; }
       if (e.key === 'Escape') { e.stopPropagation(); setAt(null); return; }
     }
-    if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); send(); }
+    if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); send(); }
   };
   return html`<div class="composer">
     ${error && html`<p class="error-text" role="alert">${error}</p>`}

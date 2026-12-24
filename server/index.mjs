@@ -6,11 +6,11 @@ import { MODEL_NAME } from './agents.mjs';
 import * as again from './again.mjs';
 import * as appUpdate from './app-update.mjs';
 import { inUse, providerBin } from './cli.mjs';
-import { DATA_DIR, IMPORT_DIR, PROVIDERS, publicSettings, saveSettings, settings } from './config.mjs';
+import { DATA_DIR, IMPORT_DIR, MAY, PROVIDERS, publicSettings, saveSettings, settings } from './config.mjs';
 import { q } from './db.mjs';
 import { emit, subscribe } from './events.mjs';
 import * as go from './continue.mjs';
-import { limitsFor } from './limit-store.mjs';
+import { limitNow, limitsFor, mayRun } from './limit-store.mjs';
 import * as limits from './limits.mjs';
 import { lookAgain, startLive, syncState } from './live.mjs';
 import * as mail from './mailbox.mjs';
@@ -18,8 +18,8 @@ import * as places from './places.mjs';
 import * as projects from './projects.mjs';
 import * as rooms from './rooms.mjs';
 import { downloads, lookingState, setLooking } from './sources/downloads.mjs';
-import { have, importFile, importHistory, openLinks, remember, result } from './sources/imports.mjs';
-import { folderName, getChat, listChats, markChat } from './store.mjs';
+import { have, importFile, importHistory, importing, openLinks, remember, result } from './sources/imports.mjs';
+import { folderName, getChat, listChats, markChat, readChat } from './store.mjs';
 import { systemHistory, systemName, systemNow } from './system.mjs';
 import { startToolUpdates, tools, updateTool, updateTools } from './updates.mjs';
 
@@ -70,6 +70,7 @@ function applySettings(b) {
     need(b.ui.appearance === undefined || ['auto', 'light', 'dark'].includes(b.ui.appearance), 'Unknown appearance.');
     patch.ui = Object.fromEntries(['appearance', 'widget', 'widgetTitles', 'widgetMac', 'menuBar'].filter((k) => b.ui[k] !== undefined).map((k) => [k, k === 'appearance' ? b.ui[k] : !!b.ui[k]]));
   }
+  if (b.may !== undefined) { need(Object.hasOwn(MAY, b.may), 'Pick what the AIs may do.'); patch.may = b.may; }
   if (b.autoContinue !== undefined) patch.autoContinue = !!b.autoContinue;
   if (b.updates?.auto !== undefined) patch.updates = { auto: !!b.updates.auto };
   saveSettings(patch);
@@ -85,9 +86,10 @@ export function live() {
   const limitsNow = Object.fromEntries(Object.keys(PROVIDERS).map((id) => {
     const l = limitsFor(id).filter((w) => !w.expired && w.left != null);
     const view = (w) => w && { label: w.label, left: w.left, resetsAt: w.resetsAt, checkedAt: w.checkedAt };
-    return [id, { name: PROVIDERS[id].name, short: view(l.find((w) => /hour|minute|daily/i.test(w.label))) || null, long: view(l.find((w) => /week|month/i.test(w.label))) || null }];
+    const short = view(l.find((w) => /hour|minute|daily/i.test(w.label))) || null, long = view(l.find((w) => /week|month/i.test(w.label))) || null;
+    return [id, { name: PROVIDERS[id].name, short, long, now: limitNow(short, long) }];
   }));
-  return { sessions: [...groups, ...chats.chats.map((c) => ({ kind: 'chat', id: c.id, title: c.title, detail: folderName(c.cwd) || c.project || '', providers: [c.provider], tasks: c.tasks }))], working: groups.length + chats.counts.working, waiting: chats.counts.waiting, limits: limitsNow, system: systemNow(), update: appUpdate.announced(), ui: publicSettings().ui };
+  return { sessions: [...groups, ...chats.chats.map((c) => ({ kind: 'chat', id: c.id, title: c.title, detail: folderName(c.cwd) || c.project || '', providers: [c.provider], tasks: c.tasks }))], working: groups.length + chats.counts.working, waiting: chats.counts.unread, limits: limitsNow, system: systemNow(), update: appUpdate.announced(), ui: publicSettings().ui };
 }
 
 const provider = (id) => need(PROVIDERS[id] && id, 'Unknown AI.');
@@ -102,7 +104,7 @@ const routes = {
   'POST /api/downloads': async ({ body }) => { try { await setLooking(!!body.on); } catch (e) { throw new Bad(e.message); } lookAgain('downloads'); return lookingState(); },
   'GET /api/chats': ({ query: s }) => {
     const dir = s.project ? projects.folderOf(s.project) : null;
-    if (s.project && !dir) return { chats: [], counts: { all: 0, working: 0, waiting: 0, quiet: 0, done: 0 } };
+    if (s.project && !dir) return { chats: [], counts: { all: 0, working: 0, waiting: 0, quiet: 0, done: 0, unread: 0 } };
     const r = listChats({ provider: s.provider, kind: s.kind, status: s.status, search: s.search?.trim(), cwd: dir, limit: Math.min(200, +s.limit || 60), offset: +s.offset || 0 });
     for (const c of r.chats) c.again = again.waitingFor('chat', c.id);
     return r;
@@ -115,6 +117,7 @@ const routes = {
   'POST /api/chat/go-on': async ({ body }) => { await go.goOn(String(body.id)); return {}; },
   'POST /api/chat/drop': ({ body }) => { go.drop(body.id, body.turn); return {}; },
   'POST /api/chat/answer': ({ body }) => { go.answer(body.id, body.ask, body.yes === true); return {}; },
+  'POST /api/chat/read': ({ body }) => { if (readChat(String(body.id), body.on === true)) emit('chats'); return {}; },
   'POST /api/chat/mark': ({ body }) => { markChat(body.id, body); if (body.done === true) again.cancel('chat', body.id); emit('chats'); return {}; },
   'GET /api/rooms': () => rooms.listRooms(),
   'GET /api/room': ({ query }) => room(query.id),
@@ -215,10 +218,13 @@ limits.whenOutdated((id) => {
 /** A reply that's being written is never cut off. */
 const busy = () => go.working() || rooms.listRooms().some((r) => r.status === 'running') || Object.keys(PROVIDERS).some((id) => inUse(providerBin(id)));
 export const restartToUpdate = (on) => appUpdate.restart(busy, on).catch((e) => console.error(e));
+/** Nobody is asked first, so an import isn't cut off either. And what goes on by itself once a limit has reset comes first: after an
+ *  update macOS may ask for folder access again, and with nobody there to answer, that would hold it up. */
+export const updateWhileAway = (who) => appUpdate.whileAway(who, () => busy() || importing() || again.waiting().some(mayRun)).catch((e) => console.error(e));
 export const { pendingInstall } = appUpdate;
 
 export function startBackground() {
-  startLive(); again.startAgain(); mail.startMailbox(); startToolUpdates(toolChanged); appUpdate.startAppUpdates();
+  limits.mendStatusLine(); startLive(); again.startAgain(); mail.startMailbox(); startToolUpdates(toolChanged); appUpdate.startAppUpdates();
   // Leaving properly also stops the tools that are still working.
   for (const s of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.on(s, () => process.exit(0));
 }

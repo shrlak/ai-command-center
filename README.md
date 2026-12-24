@@ -4,17 +4,34 @@ A Mac app that shows your Claude, ChatGPT and Gemini work in one place: every ch
 
 ## Install
 
-You need macOS 13 or newer. Double-click the zip in Downloads to unpack it, then run this in Terminal:
+You need macOS 13 or newer.
+
+1. Download `AI-Command-Center-1.3.0.dmg` from the newest release of this repository and open it.
+2. Drag **AI Command Center** to Applications and open it there.
+
+You can also just open the app in the disk image's window. It then offers to move itself to Applications, and replaces an older version that is there, even one that is open. Your chats and settings stay. The app can only update itself from Applications.
+
+**The first time, macOS warns you** that Apple could not verify the app, because it has no paid Apple certificate. Close the warning, open **System Settings → Privacy & Security**, scroll down, click **Open Anyway** and confirm. That's needed once, and updates don't ask again. A disk image that you get with GitHub's own tool opens without the warning:
 
 ```bash
-bash ~/Downloads/ai-command-center-1.2.0/install.sh
+gh release download --repo YOUR-NAME/ai-command-center --pattern '*.dmg' --dir ~/Downloads
+```
+
+### With Terminal instead
+
+This builds the app on your own Mac. Download `ai-command-center-1.3.0.zip`, double-click it in Downloads to unpack it, then run this:
+
+```bash
+bash ~/Downloads/ai-command-center-1.3.0/install.sh
 ```
 
 If macOS asks whether Terminal may open your Downloads folder, choose Allow.
 
 The script downloads the app frame ([Electron](https://github.com/electron/electron/releases), about 120 MB), checks it against its published checksum, builds **AI Command Center.app** with its icon, puts it in Applications and opens it.
 
-To look around with sample data first:
+### Look around first
+
+This opens the app with sample data:
 
 ```bash
 open -n -a "AI Command Center" --args --demo
@@ -25,7 +42,10 @@ open -n -a "AI Command Center" --args --demo
 **Settings → Updates** shows every version and has the switch. By itself, the app
 
 - keeps Claude Code, Codex and Antigravity CLI current with each company's own update command, about once a day and never while one of them is writing a reply here. Tools that Homebrew installed show the command to run instead.
-- looks every few hours for a new version of itself. It downloads and builds it quietly, then shows **Restart to update**. If you do nothing, it's installed the next time you quit. Your chats and settings stay.
+- looks every few hours for a new version of itself, downloads it and builds it next to the running one. That's a few MB, because the app frame is taken from the installed app as long as it's the same.
+- puts the new version in place while you're away: when nobody has touched the Mac for ten minutes, or its screen is locked. It waits for a reply that's being written, for a question that's open, for an import, and for a chat or group that goes on by itself once a limit has reset. What was open comes back without coming to the front, and messages you haven't sent are still there. **Restart to update** does it right away, and so does quitting.
+
+If macOS doesn't let the app replace itself, allow it once in **System Settings → Privacy & Security → App Management**, then press **Try again**.
 
 New versions of the app come from the releases of a repository named `ai-command-center` in your own GitHub account, private or public, so GitHub has to be connected. A download is used only if it matches the checksum GitHub publishes and holds this app in a higher version. To name another repository, set `updates.repo` in `package.json`.
 
@@ -35,7 +55,7 @@ If a new version causes trouble, this puts the one before it back:
 bash "/Applications/AI Command Center.app/Contents/Resources/app/install.sh" --back
 ```
 
-To publish a version: raise `version` in `package.json`, say what's new in `CHANGELOG.md`, commit, and push a tag such as `v1.2.0`. The workflow in `.github/workflows/release.yml` tests, packs and publishes it. `npm run pack` builds the same zip here.
+To publish a version: raise `version` in `package.json`, say what's new in `CHANGELOG.md`, commit and push. Then press **Run workflow** on GitHub under **Actions → Release**, or push a tag such as `v1.3.0`. The workflow in `.github/workflows/release.yml` tests the app, packs the zip, makes the disk image out of it on one of GitHub's Macs, and publishes both. `npm run pack` builds the same zip here, and `npm run dmg` the disk image, on a Mac.
 
 ## Connect your three plans
 
@@ -92,18 +112,31 @@ An AI can forget to send a note, and each note uses a little of its plan. When a
 
 Every chat has a message box. What happens when you write in it:
 
-- **Claude Code, Codex and Antigravity:** the same chat goes on, in its own folder and on your plan. Below the box you pick what the AI may do in this chat: only read, edit files (the usual choice), or also run commands. Claude asks before each command, right in the chat. ChatGPT's commands can only change the chat's folder and temporary files, and Gemini's run closed off from the rest of your Mac. A Codex chat in the archive comes back out of it.
+- **Claude Code, Codex and Antigravity:** the same chat goes on, in its own folder and on your plan. A Codex chat in the archive comes back out of it.
 - **Chats from the websites and Claude Cowork:** other apps can't write into those. Your message starts a new chat in this app that knows what was said before, and the two link to each other. The AI can't open files there.
 
 **Stop** ends a reply at once. If a reply fails, your message stays, and you can send it again. While a chat is being worked on in another window, the app waits with yours, so the two don't get in each other's way.
 
+A blue dot in the list marks a reply you haven't read, and opening the chat takes it away. The number on the Chats tab, on the widget, in the menu bar and on the app's icon in the Dock counts the same replies. Under your newest message it says **Delivered**, then **Read** once the AI has picked it up.
+
 If your plan runs out, your message waits and is answered by itself once the limit has reset. A chat from Terminal that stopped at the limit gets a button for this, **Continue at the reset**. Both work like in the groups, described below.
+
+### What the AIs may do
+
+The app starts with everything allowed. **Settings → AIs** changes that for all chats, and the menu below the message box for one chat.
+
+| Choice | What it means |
+|---|---|
+| **Everything, without asking** | They change and delete files, run commands and use the web, anywhere on your Mac. You don't see a command before it runs. The one exception is built into Claude Code: it still asks before it deletes your whole home folder or the whole folder it works in |
+| **Edit files and run commands** | Claude asks before most commands, right in the chat. ChatGPT's commands can only change the chat's folder and temporary files, and Gemini's run closed off from the rest of your Mac |
+| **Edit files** | They change files in the chat's folder. ChatGPT may also run commands there, without internet |
+| **Only read** | They look at files in the chat's folder and change nothing |
 
 ## Group chats
 
 Press **⌘N**, give each AI a role, and describe the work. They first write their own view at the same time, then reply to each other, then one of them writes the final answer. Write in between at any time. `@Claude`, `@ChatGPT` or `@Gemini` asks only that one.
 
-If you pick a folder, the AIs can read it. They change files only when you press **Make these changes**, and they can't run commands.
+If you pick a folder, they work in it. With **Everything, without asking**, the one that writes the final answer also does the work, and you see which files changed. The same goes for one AI you ask by name. While several write at once, they only read. With any other choice, files change only when you press **Make these changes**, and only in that folder.
 
 A group of three with one round of discussion is up to 7 replies, counted against your plans.
 
@@ -114,7 +147,10 @@ If a plan runs out in the middle, the others carry on. When the limit resets, th
 The widget shows the session in progress, what is left of each plan, and how full your Mac's memory is.
 
 - **In the app** it is the black capsule in the corner of every tab. It also shows how fast your Mac is downloading.
-- **Above your other apps** it is a tiny strip, 26 pixels wide, at the right edge of every display, on every Space. From top to bottom: the AI that is working, with a ring that fills as its steps get done, then Claude, ChatGPT and Gemini with the percentage that’s left, then memory with the percentage in use. A number on orange is running low. When nothing is running, the top shows how many chats wait for you, or a check mark.
+- **Above your other apps** it is a tiny strip, 26 pixels wide, at the right edge of every display, on every Space. From top to bottom:
+  - The icon of the AI that is working, in a white ring that fills as its steps get done. When nothing is running, you see how many new replies there are, or a check mark.
+  - Claude, ChatGPT and Gemini, each in a ring that gets shorter as you use the plan, with the percentage that's left beneath. A number on orange is running low. A number on red under a faded logo means that nothing is left until the limit resets. It's the limit of a few hours, unless less than 15% of the week is left and that's what stops you first.
+  - Memory, with a ring and the percentage in use.
 
 Click it to see the details. Drag the strip anywhere: it settles at the edge when you let go near one, and each display remembers its place. **Settings → Widget** turns the strip off, hides chat titles, hides memory and network, or hides the percentages in the menu bar.
 

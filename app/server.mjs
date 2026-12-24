@@ -4,7 +4,7 @@ const warn = process.emitWarning;
 process.emitWarning = (w, ...a) => { if (!/SQLite/i.test(String(w?.message || w))) warn.call(process, w, ...a); };
 
 if (process.env.ACC_DEMO_APP) await (await import('../demo/setup.mjs')).prepare();
-const { applySettings, createServer, live, pendingInstall, restartToUpdate, startBackground, wake } = await import('../server/index.mjs');
+const { applySettings, createServer, live, pendingInstall, restartToUpdate, startBackground, updateWhileAway, wake } = await import('../server/index.mjs');
 const { listen } = await import('../server/events.mjs');
 
 const first = Number(process.env.ACC_PORT) || 4820;
@@ -19,7 +19,7 @@ if (!at) throw new Error('No free port between 4820 and 4849');
 let timer = null;
 const send = () => { timer = null; port.postMessage({ live: live(), update: pendingInstall() }); };
 const soon = () => { timer ??= setTimeout(send, 250); };
-listen((type) => { if (type === 'restart') { send(); port.postMessage({ restart: true }); } else if (type !== 'room-delta' && type !== 'chat-delta') soon(); });
+listen((type, data) => { if (type === 'restart') { send(); port.postMessage({ restart: { quiet: !!data.quiet } }); } else if (type !== 'room-delta' && type !== 'chat-delta') soon(); });
 setInterval(soon, 30_000);
 
 let started = false;
@@ -30,6 +30,7 @@ port.on('message', ({ data }) => {
   if (data.settings) { applySettings(data.settings); soon(); }
   if (data.wake) wake();
   if (data.restart) restartToUpdate(true);
+  if (data.away) updateWhileAway(data.away);
 });
 port.postMessage({ port: at });
 send();

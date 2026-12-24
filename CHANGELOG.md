@@ -2,6 +2,18 @@
 
 The app shows the part for its next version under "What's new". Every version needs one.
 
+## 1.3.0
+
+- The AIs do everything without asking. **Settings → AIs** limits that for all chats, and the menu below the message box for one
+- A group with a folder does the work it agreed on by itself, and shows which files changed
+- The blue dot goes away once you've read a chat, and comes back with the next reply
+- Your messages say Delivered, then Read once the AI has picked them up
+- The floating widget has a ring around each logo, and shows the week when that's what runs out first
+- Comes as a disk image: open it and drag the app to Applications
+- Opened anywhere else, the app offers to move itself to Applications, and replaces an older version there
+- Updates go in by themselves while you're away from the Mac. What was open comes back, and unsent messages stay
+- An update is only a few MB, because it takes the app frame from the installed app
+
 ## 1.2.0
 
 - Keep writing in any chat right in the app, with ChatGPT, Claude and Gemini on your plans

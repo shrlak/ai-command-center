@@ -1,6 +1,6 @@
 // Stands in for Codex in the demo and the tests. Same output format as the real tool.
 import { createInterface } from 'node:readline';
-import { answer, broken, edit, outOf, print, readAll, record, signedOut, stepOf, update, versionOf, wait, world } from './script.mjs';
+import { answer, broken, edit, outOf, print, readAll, record, signedOut, update, versionOf, wait, world, works } from './script.mjs';
 import * as resume from './resume.mjs';
 const args = process.argv.slice(2);
 if (args[0] === '--version') print(`codex-cli ${versionOf('chatgpt', '0.180.0')}`);
@@ -32,7 +32,7 @@ else {
   print({ type: 'turn.started' });
   await wait(1400 + text.length * 4);
   if (broken('chatgpt')) { print({ type: 'turn.failed', error: { message: outOf('chatgpt') } }); process.exit(1); }
-  if (stepOf(prompt) === 'apply') await edit();
+  if (works(prompt)) await edit();
   print({ type: 'item.completed', item: { id: 'item_0', type: 'agent_message', text } });
   print({ type: 'turn.completed', usage: { input_tokens: Math.round(prompt.length / 4), cached_input_tokens: 0, output_tokens: Math.round(text.length / 4) } });
 }

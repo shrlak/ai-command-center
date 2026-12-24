@@ -173,7 +173,17 @@ export function setStatusLine(on) {
   if (on === statusLineOn()) return;
   if (on) { kvSet('statusline-previous', s.statusLine || null); fs.writeFileSync(path.join(DATA_DIR, 'statusline-previous.json'), JSON.stringify(s.statusLine || null)); s.statusLine = { type: 'command', command: command() }; }
   else { const prev = kvGet('statusline-previous'); if (prev) s.statusLine = prev; else delete s.statusLine; }
+  saveClaudeSettings(s);
+}
+function saveClaudeSettings(s) {
   fs.mkdirSync(CLAUDE_DIR(), { recursive: true });
   if (fs.existsSync(claudeSettings())) fs.copyFileSync(claudeSettings(), path.join(DATA_DIR, 'claude-settings-backup.json'));
   fs.writeFileSync(claudeSettings(), `${JSON.stringify(s, null, 2)}\n`);
+}
+/** After the app was moved, for example from the disk image to Applications, the status line has to name its new place. */
+export function mendStatusLine() {
+  try {
+    const s = loadClaudeSettings(), script = /"([^"]+statusline\.mjs)"/.exec(s.statusLine?.command || '')?.[1];
+    if (script && !fs.existsSync(script)) { s.statusLine.command = command(); saveClaudeSettings(s); }
+  } catch { /* left alone */ }
 }

@@ -3,10 +3,15 @@ import fs from 'node:fs';
 import path from 'node:path';
 
 export const ID = 'local.ai-command-center', APP = 'AI Command Center.app';
-/** A finished app as the installer leaves it. What a Mac keeps in its plist format is JSON here. */
-export function makeApp(at, version, id = ID) {
-  fs.mkdirSync(path.join(at, 'Contents', 'MacOS'), { recursive: true });
+export const ELECTRON = /^ELECTRON="([\d.]+)"/m.exec(fs.readFileSync(path.join(import.meta.dirname, '..', 'install.sh'), 'utf8'))[1];
+const FRAME = 'Contents/Frameworks/Electron Framework.framework/Versions/A/Resources';
+/** A finished app as the installer leaves it. What a Mac keeps in its plist format is JSON here. frame: the version of Electron in it. */
+export function makeApp(at, version, id = ID, { frame = ELECTRON, kind = 'arm64' } = {}) {
+  for (const d of ['Contents/MacOS', 'Contents/Resources/app', FRAME]) fs.mkdirSync(path.join(at, d), { recursive: true });
   fs.writeFileSync(path.join(at, 'Contents', 'Info.plist'), JSON.stringify({ CFBundleIdentifier: id, CFBundleShortVersionString: version }));
+  fs.writeFileSync(path.join(at, FRAME, 'Info.plist'), JSON.stringify({ CFBundleVersion: frame }));
+  fs.writeFileSync(path.join(at, 'Contents', 'MacOS', 'AI Command Center'), kind);
+  fs.writeFileSync(path.join(at, 'Contents', 'Resources', 'app', 'package.json'), JSON.stringify({ name: 'ai-command-center', version }));
   return at;
 }
 export const versionAt = (app) => { try { return JSON.parse(fs.readFileSync(path.join(app, 'Contents', 'Info.plist'), 'utf8')).CFBundleShortVersionString; } catch { return null; } };
@@ -21,10 +26,11 @@ export function fakeMac(dir) {
   put('sw_vers', sh('echo 15.6'));
   put('shasum', sh('exit 0'));
   put('xattr', sh('exit 0'));
+  put('file', sh('echo "Mach-O 64-bit executable $(cat "$2")"'));
   put('curl', sh(`echo "curl $*" >> "${log}"; while [ $# -gt 0 ]; do [ "$1" = -o ] && : > "$2"; shift; done`));
   put('open', sh(`echo "open $*" >> "${log}"`));
   put('codesign', sh(`echo "codesign $*" >> "${log}"; [ "$1" = --verify ] && [ -e "${broken}" ] && exit 1; exit 0`));
-  put('ditto', sh('E="$4/Electron.app/Contents"; mkdir -p "$E/MacOS" "$E/Resources"; echo app > "$E/MacOS/Electron"; echo "{}" > "$E/Info.plist"; echo license > "$4/LICENSE"'));
+  put('ditto', sh(`E="$4/Electron.app/Contents"; mkdir -p "$E/MacOS" "$E/Resources" "$4/Electron.app/${FRAME}"; echo arm64 > "$E/MacOS/Electron"; echo "{}" > "$E/Info.plist"; echo '{"CFBundleVersion":"${ELECTRON}"}' > "$4/Electron.app/${FRAME}/Info.plist"; echo license > "$4/LICENSE"`));
   put('mv', sh(`D="$(cat "${deny}" 2>/dev/null)"
 if [ "$D" = out ] && [[ "$1" == */Applications/AI* ]]; then exit 1; fi
 if [ "$D" = in ] && [[ "$2" == */Applications/AI* ]] && [[ "$1" != *.old ]]; then mkdir -p "$2/Contents"; exit 1; fi

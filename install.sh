@@ -7,7 +7,7 @@
 #   install.sh --back     puts the version from before the last update back
 #
 # The app itself uses two more when it updates: --prepare <folder> builds the new version there while the old one
-# keeps running, and --swap waits until the app has quit and then exchanges the two.
+# keeps running, and --swap waits until the app has quit and then exchanges the two. tools/build-dmg.sh uses the first one too.
 set -eu
 ELECTRON="45.8.2"
 NAME="AI Command Center"
@@ -38,18 +38,19 @@ exchange() {
   WHY=""
 }
 
-# Right after quitting, macOS sometimes still thinks the app is open.
-open_app() { local n; for n in 1 2 3; do if open "$1" 2>/dev/null; then return 0; fi; sleep 1; done; return 1; }
+# Right after quitting, macOS sometimes still thinks the app is open. With -g it opens without coming to the front.
+open_app() { local n; for n in 1 2 3; do if open "${@:2}" "$1" 2>/dev/null; then return 0; fi; sleep 1; done; return 1; }
 
 swap() {
   local n=0
   tell() { printf '%s\n' "$@" > "$ACC_RESULT"; }
+  reopen() { case "${ACC_REOPEN:-}" in "") ;; quiet) open_app "$ACC_TARGET" -g ;; *) open_app "$ACC_TARGET" ;; esac; }
   while kill -0 "$ACC_PID" 2>/dev/null; do n=$((n + 1)); [ "$n" -lt 300 ] || { tell failed "$ACC_VERSION" "The app didn't quit, so the old version stays."; exit 1; }; sleep 0.2; done
   # Opened again in the meantime: then it's for the next time. Claude Code's status line also runs from the app, but only for a moment.
   n=0
-  while pgrep -f "$ACC_TARGET/Contents/MacOS/" >/dev/null; do n=$((n + 1)); [ "$n" -lt 25 ] || exit 0; sleep 0.2; done
+  while pgrep -f "$ACC_TARGET/Contents/MacOS/" >/dev/null; do n=$((n + 1)); [ "$n" -lt 25 ] || { reopen; exit; }; sleep 0.2; done
   if exchange "$ACC_NEW" "$ACC_TARGET" "$ACC_KEEP"; then tell ok "$ACC_VERSION"; else tell failed "$ACC_VERSION" "$WHY"; fi
-  [ -z "${ACC_REOPEN:-}" ] || open_app "$ACC_TARGET"
+  reopen
 }
 
 back() {
@@ -94,11 +95,28 @@ fi
 
 WORK="$(mktemp -d)"
 trap 'rm -rf "$WORK"' EXIT
+APP="$WORK/$NAME.app"
+RES="$APP/Contents/Resources"
 CACHE="$HOME/Library/Caches/$NAME"
 ZIP="$CACHE/electron-v$ELECTRON-darwin-$ARCH.zip"
 good() { [ -f "$1" ] && printf '%s  %s\n' "$SUM" "$1" | shasum -a 256 -c - >/dev/null 2>&1; }
+# The app that asks for an update mostly has the same frame already: this app, the same Electron, made for this kind of Mac
+# and unchanged since it was signed. A copy of it saves the download.
+borrow() {
+  local app="${ACC_BUNDLE:-}"
+  [ -n "$OUT" ] && [ -n "$app" ] && [ "$(id_of "$app")" = "$ID" ] || return 1
+  [ "$(plutil -extract CFBundleVersion raw -o - "$app/Contents/Frameworks/Electron Framework.framework/Versions/A/Resources/Info.plist" 2>/dev/null)" = "$ELECTRON" ] || return 1
+  case "$ARCH $(file -b "$app/Contents/MacOS/$NAME" 2>/dev/null)" in "arm64 "*arm64* | "x64 "*x86_64*) ;; *) return 1 ;; esac
+  codesign --verify --deep "$app" 2>/dev/null || return 1
+  # Where the disk can do it, -c copies without using the space a second time.
+  cp -cR "$app" "$APP" 2>/dev/null || { rm -rf "$APP"; cp -R "$app" "$APP" 2>/dev/null; } || { rm -rf "$APP"; return 1; }
+  rm -rf "$RES/app"
+}
 mkdir -p "$CACHE"
-if ! good "$ZIP"; then
+FRAME=new
+if good "$ZIP"; then :
+elif borrow; then FRAME=borrowed
+else
   say "Downloading the app frame (about 120 MB)"
   curl -fL "$([ -n "$OUT" ] && echo --silent || echo --progress-bar)" --show-error --retry 3 -o "$WORK/electron.zip" "https://github.com/electron/electron/releases/download/v$ELECTRON/electron-v$ELECTRON-darwin-$ARCH.zip" || stop "The download failed. Check the internet connection and run this again."
   good "$WORK/electron.zip" || stop "The download doesn't match its published checksum, so nothing was installed. Run this again."
@@ -107,16 +125,16 @@ if ! good "$ZIP"; then
 fi
 
 say "Building the app"
-ditto -x -k "$ZIP" "$WORK/frame"
-APP="$WORK/$NAME.app"
-mv "$WORK/frame/Electron.app" "$APP"
-RES="$APP/Contents/Resources"
-rm -f "$RES/default_app.asar" "$RES/electron.icns"
+if [ "$FRAME" = new ]; then
+  ditto -x -k "$ZIP" "$WORK/frame"
+  mv "$WORK/frame/Electron.app" "$APP"
+  rm -f "$RES/default_app.asar" "$RES/electron.icns"
+  cp "$WORK/frame/LICENSE" "$RES/Electron LICENSE.txt" 2>/dev/null || true
+  mv "$APP/Contents/MacOS/Electron" "$APP/Contents/MacOS/$NAME"
+fi
 cp "$HERE/assets/icon.icns" "$RES/icon.icns"
 mkdir "$RES/app"
 for part in app server web connector bin demo assets node_modules package.json install.sh; do cp -R "$HERE/$part" "$RES/app/"; done
-cp "$WORK/frame/LICENSE" "$RES/Electron LICENSE.txt" 2>/dev/null || true
-mv "$APP/Contents/MacOS/Electron" "$APP/Contents/MacOS/$NAME"
 
 PLIST="$APP/Contents/Info.plist"
 put() { plutil -replace "$1" -string "$2" "$PLIST"; }

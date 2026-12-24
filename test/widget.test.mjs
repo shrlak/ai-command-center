@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { moved, point, range, settled } from '../app/place.mjs';
 
-const size = { width: 26, height: 166 }, screen = { x: 0, y: 25, width: 1440, height: 875 }, second = { x: 1440, y: 0, width: 1920, height: 1080 };
+const size = { width: 26, height: 174 }, screen = { x: 0, y: 25, width: 1440, height: 875 }, second = { x: 1440, y: 0, width: 1920, height: 1080 };
 const start = { x: 1, y: .5 };
 
 test('the strip starts at the right edge, halfway down, on every display', () => {
@@ -11,8 +11,8 @@ test('the strip starts at the right edge, halfway down, on every display', () =>
 });
 test('it can’t be dragged off the screen', () => {
   const r = range(size, screen);
-  assert.deepEqual(point(moved(start, r, 900, -5000), r), { x: 1421, y: 25 + 6 + 83 });
-  assert.deepEqual(point(moved(start, r, -5000, 5000), r), { x: 19, y: 900 - 6 - 83 });
+  assert.deepEqual(point(moved(start, r, 900, -5000), r), { x: 1421, y: 25 + 6 + 87 });
+  assert.deepEqual(point(moved(start, r, -5000, 5000), r), { x: 19, y: 900 - 6 - 87 });
   const tiny = range(size, { x: 0, y: 0, width: 640, height: 300 });
   assert.ok(Number.isFinite(point(moved(start, tiny, 5, 5), tiny).y), 'a screen lower than the strip');
 });

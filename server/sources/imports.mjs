@@ -222,9 +222,13 @@ async function takeZip(all, name, open, at) {
     try { await takeParts(all, zip.names.filter((n) => !PART.test(n)), zip.open); } finally { zip.close(); }
   } finally { if (tmp) fs.rmSync(tmp, { recursive: true, force: true }); }
 }
+let reading = 0;
+/** Is an export being read right now? */
+export const importing = () => reading > 0;
 async function readParts(names, open, at) {
   const all = collector();
-  await takeParts(all, names, open, at);
+  reading++;
+  try { await takeParts(all, names, open, at); } finally { reading--; }
   const { n, links, projects } = all.finish();
   if (n.chatgpt || n.claude || n.gemini) return n;
   if (links) return { ...n, links };

@@ -33,17 +33,18 @@ export const Avatar = ({ ai, size = 32 }) => html`<span class="avatar" data-ai=$
 export const GroupAvatar = ({ ais, size = 44 }) => (ais.length === 1 ? html`<${Avatar} ai=${ais[0]} size=${size} />` : html`<span class="group-avatar" data-n=${Math.min(3, ais.length)} style=${`--s:${size}px`} aria-hidden="true">${ais.slice(0, 3).map((a) => html`<${Avatar} ai=${a} size=${size} key=${a} />`)}</span>`);
 
 /** A light tube bent into a ring: it gets shorter as the plan is used, and light runs around it while that AI works. */
-export function Gauge({ ai, left, size = 76, stroke, label, busy, children }) {
+export function Gauge({ ai, left, size = 76, stroke, label, busy, steady, children }) {
   const w = stroke ?? Math.max(2.5, size * 0.082), W = (w / size) * 100, r = 50 - W / 2, c = 2 * Math.PI * r;
   const tube = useRef(), was = useRef(left);
-  // A change flares up for a moment, so you notice what moved.
-  useEffect(() => { if (was.current != null && left != null && was.current !== left && !calm()) tube.current?.animate([{ opacity: 1 }, { opacity: 0.35, offset: 0.12 }, { opacity: 1 }], { duration: 700, easing: 'ease-out' }); was.current = left; }, [left]);
-  // Round ends reach half a stroke past the line, so the line itself is that much shorter.
-  const lit = left > 0 && { 'stroke-dasharray': `${Math.max(0.01, (left / 100) * c - W).toFixed(2)} ${c.toFixed(2)}`, 'stroke-dashoffset': (-W / 2).toFixed(2), style: `--c:${c}` };
+  // A change flares up for a moment, so you notice what moved. What changes all the time stays steady.
+  useEffect(() => { if (was.current != null && left != null && was.current !== left && !steady && !calm()) tube.current?.animate([{ opacity: 1 }, { opacity: 0.35, offset: 0.12 }, { opacity: 1 }], { duration: 700, easing: 'ease-out' }); was.current = left; }, [left]);
+  // Round ends reach half a stroke past the line, so the line itself is that much shorter. A full ring has no ends.
+  const full = left >= 100, line = full ? c : Math.max(0.01, (left / 100) * c - W);
+  const lit = left != null && { 'stroke-dasharray': `${line.toFixed(2)} ${c.toFixed(2)}`, 'stroke-dashoffset': full ? 0 : (-W / 2).toFixed(2), style: `--c:${c}` };
   const ring = (cls, width, more) => html`<circle class=${cls} cx="50" cy="50" r=${r} stroke-width=${width} ...${more} />`;
   return html`<span class="gauge" data-ai=${ai} style=${`--s:${size}px`} role=${label ? 'img' : null} aria-label=${label} aria-hidden=${label ? null : 'true'}>
     <svg viewBox="0 0 100 100">${ring('cut', W + 1.4)}${ring('groove', W)}
-      ${lit && html`<g class="tube" ref=${tube}>${size > 40 && html`${ring('far', W * 3.6, lit)}${ring('near', W * 2, lit)}`}${ring('', W, lit)}${ring('warm', W * 0.62, lit)}${ring('core', W * 0.26, lit)}</g>`}</svg>
+      ${lit && html`<g class="tube" data-out=${left <= 0} ref=${tube}>${size > 40 && html`${ring('far', W * 3.6, lit)}${ring('near', W * 2, lit)}`}${ring('', W, lit)}${ring('warm', W * 0.62, lit)}${ring('core', W * 0.26, lit)}</g>`}</svg>
     ${busy && html`<span class="orbit" style=${`--w:${w}px`} />`}
     ${children || html`<span class="gauge-in" />`}</span>`;
 }

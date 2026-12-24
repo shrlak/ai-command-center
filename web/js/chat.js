@@ -1,13 +1,12 @@
 // One chat: what was said so far, what's being written right now, and the box to go on with it.
 import { useEffect, useLayoutEffect, useRef, useState } from '/lib/preact.js';
-import { NAME, SOURCE, call, folder, go, on, stamp, useApi } from './data.js';
+import { MAY, NAME, SOURCE, call, folder, go, on, stamp, useApi } from './data.js';
 import { Again } from './again.js';
 import { Avatar, Bar, Dots, Empty, Icon, Markdown, Skeleton, attempt, calm, copy, html, spring, toast } from './ui.js';
 import { Composer, fly, takeOff } from './composer.js';
 import { compose } from './turns.js';
 
-const MAY = { read: 'Only read', edit: 'Edit files', run: 'Edit files and run commands' };
-const HOW = { claude: 'Claude asks before each command.', chatgpt: 'ChatGPT’s commands can only change this folder.', gemini: 'Gemini’s commands run closed off from the rest of your computer.' };
+const HOW = { claude: 'Claude asks before most commands.', chatgpt: 'ChatGPT’s commands can only change this folder.', gemini: 'Gemini’s commands run closed off from the rest of your computer.' };
 const WANTS = { run: 'run a command', change: 'change a file', read: 'read a file', use: 'use a tool' };
 const to = (id) => `#/chats/${encodeURIComponent(id)}`;
 const size = (t) => t.parts.reduce((n, p) => n + (p || '').length, 0);
@@ -35,6 +34,20 @@ function useChat(id) {
   const older = async (ready) => { const r = await call(`chat?id=${encodeURIComponent(id)}&before=${now.kept[0].seq}`); now.kept = [...r.messages, ...now.kept]; now.more = r.more; ready(r.messages); redraw((n) => n + 1); };
   const turns = (d?.turns || []).map((t) => { const n = now.news.get(t.id); return n && t.state === 'working' && size(n) >= size(t) ? n : t; });
   return { ...chat, d, turns, messages: now.kept, more: now.more, older, quiet: now.quiet };
+}
+
+/** While the chat is in front of you, what arrives in it is read. In a hidden window, or behind another one, it stays new. */
+function useReading(id, there) {
+  useEffect(() => {
+    if (!there) return undefined;
+    let on = false;
+    const tell = (now) => { on = now; call('chat/read', { id, on }).catch(() => {}); };
+    const look = () => { const now = document.visibilityState === 'visible' && document.hasFocus(); if (now !== on) tell(now); };
+    const events = [[window, 'focus'], [window, 'blur'], [document, 'visibilitychange']], timer = setInterval(() => { if (on) tell(true); else look(); }, 20_000);
+    for (const [t, e] of events) t.addEventListener(e, look);
+    look();
+    return () => { clearInterval(timer); for (const [t, e] of events) t.removeEventListener(e, look); if (on) tell(false); };
+  }, [id, there]);
 }
 
 const Face = ({ ai, show = true, children, ...p }) => html`<div class="msg" data-you="false" data-ai=${ai} ...${p}><span class="msg-face" /><div class="msg-body"><div class="bubble-wrap">${show && html`<${Avatar} ai=${ai} size=${30} />`}${children}</div></div></div>`;
@@ -80,6 +93,7 @@ export function Chat({ id }) {
   const chat = useChat(id), { d, turns, messages, more, quiet } = chat, c = d?.chat;
   const box = useRef(), stick = useRef(true), keep = useRef(null), keys = useRef(new Map()), seen = useRef(null);
   const [away, setAway] = useState(false);
+  useReading(id, !!d);
   const end = () => { const el = box.current; if (el && keep.current == null && stick.current) el.scrollTop = el.scrollHeight; };
   useLayoutEffect(() => { const el = box.current; if (el && keep.current != null) { el.scrollTop = el.scrollHeight - keep.current; keep.current = null; } else end(); });
   // The newest message also stays in view while the message box grows.
@@ -95,6 +109,9 @@ export function Chat({ id }) {
   const say = async (text) => { stick.current = true; const r = await call('chat/say', { id, text }); if (r.id === id) await chat.reload(); else { takeOff(); go(to(r.id)); } };
   const answer = (ask, yes) => { box.current.focus({ preventScroll: true }); attempt(() => call('chat/answer', { id, ask, yes })); };
   const about = d && note(d), dropIn = d?.from ? messages.findLast((m) => m.seq <= d.from.seq)?.seq : null;
+  // As in the groups: under your newest message, whether the AI has seen it. If it couldn't, the reason stands there instead.
+  const yours = items.findLast((i) => i.role === 'user'), after = yours ? items.slice(items.indexOf(yours) + 1) : [];
+  const got = after.some((i) => i.role === 'assistant') || (mine ? mine.read : working || after.some((i) => i.turn?.read)), lost = !got && after.some((i) => i.turn?.state === 'failed' && i.turn.id !== d.again?.turn);
   let lastAt = 0;
   const draw = (item, i) => {
     const prev = items[i - 1], next = items[i + 1], ours = (x) => (x ? x.role || 'assistant' : null), first = ours(prev) !== ours(item);
@@ -105,6 +122,7 @@ export function Chat({ id }) {
     if (item.ts) lastAt = item.ts;
     const follow = ours(next) || (working && !mine ? 'assistant' : null);
     return html`${time && html`<p class="stamp" key=${`s${item.key}`}>${stamp(item.ts)}</p>`}<${Said} key=${item.key} item=${item} ai=${ai} first=${first || time} last=${follow !== item.role} fresh=${!seen.current.has(item.key)} />
+      ${item === yours && !lost && html`<p class="receipt" key="receipt">${got ? 'Read' : 'Delivered'}</p>`}
       ${item.seq != null && item.seq === dropIn && html`<p class="stamp" key="from"><b>Continued here</b>${!d.from.gone && html`<a class="link" href=${to(d.from.id)}>See the original</a>`}</p>`}`;
   };
   return html`<div class="thread"><header class="thread-head"><a class="icon-button back" href="#/chats" aria-label="All chats"><${Icon} name="left" /></a>
@@ -120,7 +138,7 @@ export function Chat({ id }) {
     ${away && html`<button type="button" class="to-end" aria-label="Go to the newest message" onClick=${() => box.current.scrollTo({ top: box.current.scrollHeight, behavior: calm() ? 'auto' : 'smooth' })}><${Icon} name="down" /></button>`}
     ${d && html`<div class="foot">${about && html`<p class="chat-note">${about}</p>`}
       <${Composer} placeholder=${d.same || c.source === 'app' ? `Message ${NAME[ai]}` : `Continue with ${NAME[ai]}`} label=${`Message ${NAME[ai]}`} draft=${`chat-${id}`} onSend=${say} running=${!!mine} stopLabel=${`Stop ${NAME[ai]}`} hold=${mine ? `${NAME[ai]} is still answering. Send this when it’s done, or press Stop.` : null} onStop=${() => attempt(() => call('chat/stop', { id }))} />
-      <div class="chat-foot">${d.same && c.cwd && html`<label><span class="sr">What ${NAME[ai]} may do in this chat</span><select value=${d.may} onChange=${(e) => attempt(() => call('chat/may', { id, may: e.target.value }))}>${Object.entries(MAY).map(([k, v]) => html`<option key=${k} value=${k}>${v}</option>`)}</select></label>${d.may === 'run' && html`<small>${HOW[ai]}</small>`}`}
+      <div class="chat-foot">${d.same && c.cwd && html`<label><span class="sr">What ${NAME[ai]} may do in this chat</span><select value=${d.may} onChange=${(e) => attempt(() => call('chat/may', { id, may: e.target.value }))}>${Object.entries(MAY).map(([k, v]) => html`<option key=${k} value=${k}>${v}</option>`)}</select></label>${d.may === 'run' ? html`<small>${HOW[ai]}</small>` : d.may === 'all' && html`<small>Anywhere on this computer.</small>`}`}
         ${c.resume && html`<button type="button" class="link" onClick=${async () => { await copy(`${c.cwd ? `cd "${c.cwd}" && ` : ''}${c.resume}`); toast('Command copied. Paste it into Terminal.'); }}>Copy command for Terminal</button>`}
         ${c.url && html`<a class="link" href=${c.url} target="_blank" rel="noopener noreferrer">Open website</a>`}</div></div>`}</div>`;
 }
