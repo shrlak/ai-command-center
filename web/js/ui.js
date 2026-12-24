@@ -52,19 +52,33 @@ export const Bar = ({ ai, left }) => html`<span class="bar" data-ai=${ai} aria-h
 /** A number whose digits roll when they change. */
 export const Num = ({ value }) => html`<span class="roll">${[...String(value)].map((ch, i, all) => html`<span key=${`${all.length - i}${ch}`}>${ch}</span>`)}</span>`;
 
+/** Moves things from one place to another at a steady speed, a pixel at a time. The browser would draw 60 or 120 pictures a second for that, all day long.
+ *  moves: [[element, from, to]] as CSS transforms, pixels: how far the longest way is. Returns what stops it. */
+function creep(moves, ms, pixels) {
+  const steps = Math.max(1, Math.min(Math.round(ms / 33), Math.ceil(pixels * devicePixelRatio)));
+  const all = moves.map(([el, from, to]) => { const a = el.animate([{ transform: from }, { transform: to }], { duration: ms }); a.pause(); return a; });
+  let n = 0;
+  const stop = () => { clearInterval(t); for (const a of all) a.cancel(); };
+  const t = setInterval(() => { n += 1; if (n < steps) for (const a of all) a.currentTime = (ms * n) / steps; else stop(); }, ms / steps);
+  return stop;
+}
+
 /** A line that is being written while you watch. points: [{ at, v }], newest last. It flows to the left at the pace the readings arrive. */
 export function Trace({ points, max = 100, span = 300_000, height = 54, flip }) {
-  const flow = useRef(), tip = useRef(), was = useRef(null);
+  const flow = useRef(), tip = useRef(), was = useRef(null), stop = useRef();
   const seen = points.filter((p) => p.v != null), last = seen.at(-1), end = last?.at || 0;
   const shown = seen.filter((p) => p.at > end - span * 1.05);
   const x = (p) => 100 - ((end - p.at) / span) * 100, y = (v) => { const f = Math.min(1, v / max) * 0.9; return (flip ? f + 0.05 : 0.95 - f) * 100; };
   useLayoutEffect(() => {
-    const before = was.current; was.current = last;
-    if (!before || !last || before.at >= end || calm() || document.hidden) return;
-    const ms = Math.min(4000, end - before.at), how = { duration: ms, easing: 'linear' };
-    flow.current?.animate([{ transform: `translateX(${((end - before.at) / span) * 100}%)` }, { transform: 'none' }], how);
-    tip.current?.animate([{ transform: `translateY(${y(before.v)}%)` }, { transform: `translateY(${y(last.v)}%)` }], how);
+    const before = was.current, el = flow.current; was.current = last;
+    if (before?.at === end) return;
+    stop.current?.();
+    // In a closed card it would move for nobody.
+    if (!before || !last || !el || before.at > end || calm() || document.hidden || !el.checkVisibility({ visibilityProperty: true })) return;
+    const back = ((end - before.at) / span) * 100, [from, to] = [before, last].map((p) => y(p.v));
+    stop.current = creep([[el, `translateX(${back}%)`, 'none'], [tip.current, `translateY(${from}%)`, `translateY(${to}%)`]], Math.min(4000, end - before.at), Math.max(back * el.offsetWidth, Math.abs(to - from) * height) / 100);
   }, [end]);
+  useEffect(() => () => stop.current?.(), []);
   const d = shown.map((p, i) => `${i ? 'L' : 'M'}${x(p).toFixed(2)} ${y(p.v).toFixed(2)}`).join(''), floor = flip ? 0 : 100;
   return html`<span class="trace" style=${`height:${height}px`} aria-hidden="true">${shown.length > 1 && html`<span class="trace-clip"><span ref=${flow}><svg viewBox="0 0 100 100" preserveAspectRatio="none">
     <path class="area" d=${`${d}L100 ${floor}L${x(shown[0]).toFixed(2)} ${floor}Z`} /><path class="halo" d=${d} /><path class="line" d=${d} /></svg></span></span><i class="trace-tip" ref=${tip} style=${`transform:translateY(${y(last.v)}%)`} />`}</span>`;

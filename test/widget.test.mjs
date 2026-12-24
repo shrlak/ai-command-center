@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
 import { test } from 'node:test';
 import { moved, point, range, settled } from '../app/place.mjs';
 
@@ -23,4 +24,12 @@ test('near an edge it settles there, and anywhere else it stays', () => {
   const free = moved(start, r, -500, 90);
   assert.deepEqual(settled(free, r), free);
   assert.equal(settled(moved(start, r, 0, 9), r).y, .5, 'halfway down is easy to find again');
+});
+test('what moves for as long as an AI works does so in steps, or the app would keep the processor busy all day', () => {
+  const css = ['base', 'app', 'chat', 'widget'].map((f) => fs.readFileSync(new URL(`../web/css/${f}.css`, import.meta.url), 'utf8')).join('\n');
+  const endless = [...css.matchAll(/animation: ([\w-]+) ([^;}]*)infinite/g)], brief = ['spin', 'orbit .9s', 'breathe']; // shown for a moment, while something loads
+  assert.deepEqual(endless.filter(([, name, how]) => !how.includes('steps(') && !brief.some((b) => `${name} ${how}`.startsWith(b))).map((m) => m[0]), []);
+  assert.deepEqual(['orbit', 'dot', 'pulse'].filter((n) => !endless.some((m) => m[1] === n)), []);
+  // Hidden with opacity alone, the closed card would still be drawn.
+  for (const card of ['.island-large', '.strip-card']) assert.match(css, new RegExp(`\\n\\${card} \\{[^}]*visibility: hidden`));
 });

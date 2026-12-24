@@ -70,6 +70,7 @@ p { text-wrap: pretty; }
 .group-avatar[data-n="2"] .avatar:nth-child(1) { --k: .52; left: 9%; top: 11%; }
 .group-avatar[data-n="2"] .avatar:nth-child(2) { --k: .42; right: 9%; bottom: 11%; }
 
+/* What goes on for hours moves in steps, 30 a second or fewer. Without them it would be 60 or 120, and the battery would feel it. */
 /* ---- Light tubes: a groove in the glass, the lit part, and its glow. Drawn with plain strokes, so moving them stays cheap. ---- */
 .gauge { position: relative; display: grid; place-items: center; flex: none; width: var(--s); height: var(--s); }
 .gauge > svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; transform: rotate(-90deg); }
@@ -80,7 +81,7 @@ p { text-wrap: pretty; }
 .tube { transition: opacity .3s; } .tube[data-out="true"] { opacity: 0; transition-delay: .7s; }
 .tube .far { opacity: .1; } .tube .near { opacity: .2; } .tube .warm, .tube .core { stroke: color-mix(in srgb, var(--ai) 38%, #fff); } .tube .warm { opacity: .42; } .tube .core { stroke: color-mix(in srgb, var(--ai) 14%, #fff); }
 @keyframes strike { from { stroke-dasharray: 0 var(--c); } }
-.orbit { position: absolute; inset: 0; border-radius: 50%; background: conic-gradient(transparent 0 58%, #fff 96%, transparent); mask: radial-gradient(farthest-side, transparent calc(100% - var(--w)), #000 calc(100% - var(--w) + .7px) calc(100% - .7px), transparent); animation: orbit 2.4s linear infinite; } @keyframes orbit { to { transform: rotate(1turn); } }
+.orbit { position: absolute; inset: 0; border-radius: 50%; background: conic-gradient(transparent 0 58%, #fff 96%, transparent); mask: radial-gradient(farthest-side, transparent calc(100% - var(--w)), #000 calc(100% - var(--w) + .7px) calc(100% - .7px), transparent); animation: orbit 2.4s steps(72) infinite; } @keyframes orbit { to { transform: rotate(1turn); } }
 .gauge-in { width: 42%; height: 42%; background: center / contain no-repeat; }
 .gauge[data-ai="claude"] .gauge-in { background-image: url("/logos/claude-spark.svg"); } .gauge[data-ai="gemini"] .gauge-in { background-image: url("/logos/gemini.svg"); }
 .gauge[data-ai="chatgpt"] .gauge-in { width: 80%; height: 80%; background-image: var(--logo-openai); }
@@ -93,9 +94,12 @@ p { text-wrap: pretty; }
 .trace-tip { position: absolute; inset: 0 var(--in) 0 0; pointer-events: none; } .trace-tip::after { content: ""; position: absolute; right: -3px; top: -3px; width: 6px; height: 6px; border-radius: 50%; background: #fff; box-shadow: 0 0 0 3px color-mix(in srgb, var(--ai) 30%, transparent), 0 0 10px var(--ai); }
 .level { display: inline-flex; align-items: center; gap: 5px; font-size: 13px; color: var(--ink-2); white-space: nowrap; } [data-level="warning"] { --ai: #f5b14c; } [data-level="critical"] { --ai: #ff6b63; } .level:is([data-level="warning"], [data-level="critical"]) { color: var(--ai); font-weight: 600; }
 .dots { display: inline-flex; align-items: center; gap: 4px; }
-.dots i { width: 7px; height: 7px; border-radius: 50%; background: var(--ai, var(--ink-3)); animation: dot 1.25s ease-in-out infinite; } :is(:root[data-look="dark"], .slab) .dots i { box-shadow: 0 0 7px var(--ai, transparent); }
+.dots i { width: 7px; height: 7px; border-radius: 50%; background: var(--ai, var(--ink-3)); animation: dot 1.25s steps(4) infinite; } :is(:root[data-look="dark"], .slab) .dots i { box-shadow: 0 0 7px var(--ai, transparent); }
 .dots i:nth-child(2) { animation-delay: .16s; } .dots i:nth-child(3) { animation-delay: .32s; }
-@keyframes dot { 0%, 60%, 100% { transform: none; opacity: .45; } 28% { transform: translateY(-3px); opacity: 1; } }
+@keyframes dot { 0%, 60%, 100% { transform: none; opacity: .45; } 9%, 48% { transform: translateY(-.6px); opacity: .56; } 19%, 38% { transform: translateY(-2.4px); opacity: .89; } 28% { transform: translateY(-3px); opacity: 1; } }
+/* The small rings turn in fewer steps, and nothing moves in the half of the status card that isn't shown. */
+:is(.island, .strip) .orbit { animation-timing-function: steps(48); }
+:is(.island, .strip):not([data-open="true"]) > :last-child :is(.orbit, .dots i), :is(.island, .strip)[data-open="true"] > :first-child :is(.orbit, .dots i) { animation: none; }
 
 /* ---- Controls ---- */
 .button { display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-height: 34px; padding: 6px 15px; border-radius: 17px; background: var(--fill); box-shadow: inset 0 .5px 0 var(--glass-edge), inset 0 0 0 .5px var(--rim); font-weight: 500; white-space: nowrap; transition: transform .25s var(--spring-soft), background .15s; }

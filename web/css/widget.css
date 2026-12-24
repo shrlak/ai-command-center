@@ -37,10 +37,10 @@
 .strip-badge { display: grid; place-items: center; min-width: 18px; height: 18px; padding: 0 4px; border-radius: 9px; background: #0a4fc0; color: #fff; font-size: 10.5px; font-weight: 700; letter-spacing: -.01em; }
 .strip-badge[data-long="true"] { padding: 0; min-width: 22px; font-size: 10px; }
 
-.strip-card { width: 360px; padding: 18px; overflow-y: auto; scrollbar-width: none; opacity: 0; }
+.strip-card { width: 360px; padding: 18px; overflow-y: auto; scrollbar-width: none; opacity: 0; visibility: hidden; }
 /* What goes is out of the way before the other one appears. */
-.strip:not([data-open="true"]) .strip-card, .strip[data-open="true"] .strip-small { transition: opacity .1s; }
-.strip[data-open="true"] .strip-card { opacity: 1; } .strip[data-open="true"] .strip-small { opacity: 0; pointer-events: none; }
+.strip:not([data-open="true"]) .strip-card, .strip[data-open="true"] .strip-small { transition: opacity .1s, visibility 0s .1s; }
+.strip[data-open="true"] .strip-card { opacity: 1; visibility: visible; } .strip[data-open="true"] .strip-small { opacity: 0; pointer-events: none; }
 .strip-card[data-below="true"] { mask-image: linear-gradient(#000 calc(100% - 56px), rgba(0, 0, 0, .15)); }
 .strip-card h2 { margin: 0 0 6px 2px; font: 600 13px var(--font); color: var(--ink-2); }
 .island-badge[data-quiet] { background: var(--fill-2); }

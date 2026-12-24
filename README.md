@@ -6,7 +6,7 @@ A Mac app that shows your Claude, ChatGPT and Gemini work in one place: every ch
 
 You need macOS 13 or newer.
 
-1. Download `AI-Command-Center-1.3.0.dmg` from the newest release of this repository and open it.
+1. Download `AI-Command-Center-1.3.1.dmg` from the newest release of this repository and open it.
 2. Drag **AI Command Center** to Applications and open it there.
 
 You can also just open the app in the disk image's window. It then offers to move itself to Applications, and replaces an older version that is there, even one that is open. Your chats and settings stay. The app can only update itself from Applications.
@@ -19,10 +19,10 @@ gh release download --repo YOUR-NAME/ai-command-center --pattern '*.dmg' --dir ~
 
 ### With Terminal instead
 
-This builds the app on your own Mac. Download `ai-command-center-1.3.0.zip`, double-click it in Downloads to unpack it, then run this:
+This builds the app on your own Mac. Download `ai-command-center-1.3.1.zip`, double-click it in Downloads to unpack it, then run this:
 
 ```bash
-bash ~/Downloads/ai-command-center-1.3.0/install.sh
+bash ~/Downloads/ai-command-center-1.3.1/install.sh
 ```
 
 If macOS asks whether Terminal may open your Downloads folder, choose Allow.

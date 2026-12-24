@@ -2,6 +2,10 @@
 
 The app shows the part for its next version under "What's new". Every version needs one.
 
+## 1.3.1
+
+- Uses far less power: when nothing is going on, nothing moves, and what moves while an AI works takes a fraction of what it did
+
 ## 1.3.0
 
 - The AIs do everything without asking. **Settings → AIs** limits that for all chats, and the menu below the message box for one
