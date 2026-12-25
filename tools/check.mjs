@@ -20,6 +20,7 @@ const H = os.homedir(), E = process.env, START = Date.now(), options = (name) =>
 const DATA = E.ACC_HOME || path.join(H, '.ai-command-center'), PORT = Number(E.PORT) || 4820;
 const CLAUDE = E.CLAUDE_CONFIG_DIR || path.join(H, '.claude'), CLAUDE_APP = E.ACC_CLAUDE_APP_DIR || path.join(H, 'Library', 'Application Support', 'Claude');
 const CODEX = E.CODEX_HOME || path.join(H, '.codex'), ANTIGRAVITY = E.ACC_AGY_DIR || path.join(H, '.gemini', 'antigravity-cli');
+const GROK = E.GROK_HOME || path.join(H, '.grok'), HOSTED = path.join(GROK, 'agent-host', 'sessions');
 const own = path.join(DATA, 'scratch'); // where the app itself asks the tools something, and where a copy lies
 const folderOf = (p) => p.replace(/[^a-z\d]/gi, '-'), ours = (name) => [own, real(own)].some((p) => name.startsWith(folderOf(p))); // Claude Code names a folder after the place it ran in
 
@@ -83,6 +84,44 @@ function fromCodex(file) {
 const fromAntigravity = (id) => lines(path.join(ANTIGRAVITY, 'brain', id, '.system_generated', 'logs', 'transcript.jsonl'))
   .filter((d) => /^(USER_INPUT|PLANNER_RESPONSE)$/.test(d.type) && typeof d.content === 'string' && d.content.trim())
   .map((d) => ({ role: d.type === 'USER_INPUT' ? 'user' : 'assistant', ts: Date.parse(d.created_at) || null, text: /<USER_REQUEST>([\s\S]*?)<\/USER_REQUEST>/.exec(d.content)?.[1] ?? d.content }));
+/** The old Grok keeps what it was told in a second file, which the app doesn't read. Only what you wrote carries a number. */
+const fromGrok = (dir) => lines(path.join(dir, 'chat_history.jsonl')).filter((d) => (d.type === 'user' ? Number.isInteger(d.prompt_index) : d.type === 'assistant')).map((d) => {
+  const text = typeof d.content === 'string' ? d.content : (d.content || []).filter((c) => c.type === 'text').map((c) => c.text).join('\n\n');
+  return { role: d.type, ts: null, text: /<user_query>\n?([\s\S]*?)\n?<\/user_query>/.exec(text)?.[1] ?? text };
+}).filter((m) => m.text.trim());
+/** The new Grok says itself what was said in its chats. */
+async function fromNewGrok(each) {
+  const kept = inside(HOSTED).filter((e) => fs.existsSync(path.join(HOSTED, e.name, 'grok-last-active-at'))).map((e) => e.name);
+  if (!kept.length) return;
+  const bin = [json(path.join(DATA, 'settings.json'))?.binPaths?.grok, path.join(GROK, 'bin', 'grok'), path.join(H, '.local', 'bin', 'grok')].find((f) => f && fs.existsSync(f)) || 'grok';
+  const talk = spawn(bin, ['agent', '--no-leader', 'stdio'], { cwd: own, stdio: ['pipe', 'pipe', 'ignore'] }), open = new Map(); let rest = '', n = 0;
+  const over = () => { for (const { no } of open.values()) no(new Error('Grok stopped answering.')); open.clear(); };
+  talk.on('error', over).on('close', over); talk.stdin.on('error', over);
+  talk.stdout.setEncoding('utf8').on('data', (d) => {
+    const all = (rest + d).split('\n'); rest = all.pop();
+    for (const l of all) { let m; try { m = JSON.parse(l); } catch { continue; } const q = open.get(m.id); if (!q || m.method) continue; open.delete(m.id); if (m.error) q.no(new Error(m.error.message)); else q.ok(m.result?.result ?? m.result ?? {}); }
+  });
+  const say = (method, params) => new Promise((ok, no) => { open.set(++n, { ok, no }); talk.stdin.write(`${JSON.stringify({ jsonrpc: '2.0', id: n, method, params })}\n`); });
+  try {
+    await say('initialize', { protocolVersion: 1, clientCapabilities: { fs: { readTextFile: false, writeTextFile: false }, terminal: false } });
+    const listed = new Map(((await say('_x.ai/session/list', { limit: 100_000 })).sessions || []).map((c) => [c.sessionId, c]));
+    for (const sid of kept) {
+      const about = json(path.join(HOSTED, sid, 'meta.json')), cwd = listed.get(sid)?.cwd || about?.workspacePaths?.[0], said = [];
+      if (!cwd || /^subagent/.test(listed.get(sid)?.sessionKind)) continue;
+      let last = '';
+      for (let at = 0, p; !p || p.hasMore; at += p.updates.length) {
+        p = await say('_x.ai/session/updates', { sessionId: sid, cwd, offset: at, limit: 200 });
+        if (!p.updates?.length) break;
+        for (const { params } of p.updates) {
+          const u = params?.update, kind = u?.sessionUpdate, turn = `${kind}${kind === 'user_message_chunk' ? u._meta?.promptIndex : ''}`, text = u?.content?.type === 'text' ? u.content.text : '';
+          if (/^(user|agent)_message_chunk$/.test(kind) && !u._meta?.hideFromScrollback) { if (turn !== last) said.push({ role: kind.startsWith('user') ? 'user' : 'assistant', ts: params._meta?.agentTimestampMs || null, text: '' }); said.at(-1).text += text; }
+          last = turn;
+        }
+      }
+      await each(sid, said.filter((m) => m.text.trim()));
+    }
+  } finally { talk.kill(); }
+}
 
 // ---- One chat against the other ----
 const FRAME = /<\/?(image|audio|heartbeat|objective|system-reminder|task-notification|command-name|local-command-stdout)\b|^# Files mentioned by the user|^## My request/m, ATTACHED = /(^|\n\n)Attached: [^\n]*$/;
@@ -142,6 +181,17 @@ async function comparison(port) {
       if (!shown.has(`antigravity:${id}`)) forms.push({ source: 'Antigravity', what: 'not in the app', lengths: said.map((m) => m.text.length), first: new Date(said[0]?.ts || 0).toISOString(), inTheAppsFolder: String(at).includes('.ai-command-center'), folder: !!at });
     }
   } catch { /* not in use here */ }
+  if (inside(GROK).length) {
+    const { DatabaseSync } = await import('node:sqlite'), app = new DatabaseSync(path.join(DATA, 'data.db'), { readOnly: true }), mine = new Set(JSON.parse(app.prepare("SELECT value FROM kv WHERE key = 'grok-own'").get()?.value || '[]')); app.close();
+    const written = (f) => { try { return fs.statSync(f).mtimeMs; } catch { return 0; } };
+    for (const f of below(path.join(GROK, 'sessions'), 2, /^summary\.json$/)) {
+      const dir = path.dirname(f), sid = path.basename(dir), d = json(f);
+      if (mine.has(sid)) { count.asked += 1; continue; }
+      if (!d || d.hidden || /^subagent/.test(d.session_kind) || written(path.join(HOSTED, sid, 'meta.json')) >= written(path.join(dir, 'updates.jsonl'))) continue; // a helper's, or it went on in the new Grok
+      await compare('Grok', `grok:${sid}`, fromGrok(dir));
+    }
+    try { await fromNewGrok(async (sid, said) => { if (mine.has(sid)) count.asked += 1; else await compare('Grok', `grok:${sid}`, said); }); } catch (e) { odd.push({ source: 'Grok', what: `couldn’t be asked: ${e.message}` }); }
+  }
 
   // Names and the archive, as the tools have them
   const names = {}, called = (tool, id, title, done) => {
