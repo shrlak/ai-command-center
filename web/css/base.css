@@ -10,7 +10,7 @@
   --line: rgba(0, 0, 0, .09); --fill: rgba(0, 0, 0, .05); --fill-2: rgba(0, 0, 0, .11); --thumb: #fff; --edge: #fff; --rim: rgba(0, 0, 0, .055);
   --glass: rgba(253, 253, 254, .68); --glass-edge: rgba(255, 255, 255, .95); --glass-line: rgba(0, 0, 0, .07); --lens: #fff; --lens-shadow: 0 0 0 .5px rgba(0, 0, 0, .05), 0 1px 3px rgba(0, 0, 0, .1), 0 4px 12px rgba(0, 0, 0, .06);
   --blue: #1c70e6; --blue-2: #0b5ccf; --blue-text: #0062cc; --on-blue: #fff; --bubble: #e9e9eb; --bubble-low: #e4e4e7; --bubble-edge: rgba(255, 255, 255, .7); --bubble-2: #5b5b60; --code: rgba(0, 0, 0, .055);
-  --claude: #ec6420; --chatgpt: #00a383; --gemini: #6a4ce2; --grok: #b31e7d; --hot: 22%; --red: #cd001e; --green: #1c7c34; --amber: #8f5300;
+  --claude: #ec6420; --chatgpt: #00a383; --gemini: #6a4ce2; --grok: #b31e7d; --muse: #0b74b0; --hot: 22%; --red: #cd001e; --green: #1c7c34; --amber: #8f5300;
   --shadow: 0 1px 1px rgba(0, 0, 0, .03), 0 14px 34px -14px rgba(0, 0, 0, .14); --shadow-2: 0 2px 6px rgba(0, 0, 0, .06), 0 24px 60px -8px rgba(0, 0, 0, .24);
   --lit: inset 0 1px 0 var(--edge), inset 0 0 0 .5px var(--rim);
   --spring-soft: linear(0, .0301, .1035, .2002, .3063, .4124, .5126, .6034, .6832, .7515, .8088, .8558, .8937, .9237, .9469, .9647, .9779, .9875, .9943, .999, 1.002, 1.0038, 1.0047, 1.005, 1.0049, 1.0046, 1.0041, 1.0036, 1.0031, 1.0026, 1.0021, 1.0017, 1.0013, 1.001, 1);
@@ -25,12 +25,12 @@
   --shadow: 0 14px 34px -16px rgba(0, 0, 0, .8); --shadow-2: 0 0 0 .5px rgba(255, 255, 255, .1), 0 24px 60px rgba(0, 0, 0, .6);
 }
 /* Black glass: its own colors in both looks. */
-:root[data-look="dark"], .slab { --ink: #f5f5f7; --ink-2: #a6a6ad; --ink-3: #85858b; --line: rgba(255, 255, 255, .11); --fill: rgba(255, 255, 255, .08); --fill-2: rgba(255, 255, 255, .16); --claude: #f26a25; --chatgpt: #00ab8c; --gemini: #9181f0; --grok: #d43cba; --hot: 70%; --red: #ff7a75; --green: #4cd06f; --amber: #f5b14c; }
+:root[data-look="dark"], .slab { --ink: #f5f5f7; --ink-2: #a6a6ad; --ink-3: #85858b; --line: rgba(255, 255, 255, .11); --fill: rgba(255, 255, 255, .08); --fill-2: rgba(255, 255, 255, .16); --claude: #f26a25; --chatgpt: #00ab8c; --gemini: #9181f0; --grok: #d43cba; --muse: #0383be; --hot: 70%; --red: #ff7a75; --green: #4cd06f; --amber: #f5b14c; }
 .slab { --blue-text: #66b2ff; color: var(--ink); background: radial-gradient(120% 130% at 50% -50%, #45454b 0, #1d1d20 48%, #0a0a0c 100%) #0a0a0c; box-shadow: inset 0 1px 0 rgba(255, 255, 255, .24), inset 0 0 0 .5px rgba(255, 255, 255, .13), inset 0 -1px 0 rgba(255, 255, 255, .05), 0 28px 50px -26px rgba(0, 0, 0, .55); }
 /* Official logos, as their makers publish them. OpenAI, xAI, GitHub, Claude Code and Codex each have a version for dark backgrounds. */
 :root { --logo-openai: url("/logos/openai.svg"); --logo-grok: url("/logos/grok.svg"); --logo-github: url("/logos/github.svg"); --logo-claude-code: url("/logos/claude-code.svg"); --logo-codex: url("/logos/codex.svg"); --plate: #ffffff; --plate-line: rgba(0, 0, 0, .1); }
 :root[data-look="dark"], .slab { --logo-openai: url("/logos/openai-dark.svg"); --logo-grok: url("/logos/grok-dark.svg"); --logo-github: url("/logos/github-dark.svg"); --logo-claude-code: url("/logos/claude-code-dark.svg"); --logo-codex: url("/logos/codex-dark.svg"); --plate: #0d0d0f; --plate-line: rgba(255, 255, 255, .16); }
-[data-ai="claude"] { --ai: var(--claude); } [data-ai="chatgpt"] { --ai: var(--chatgpt); } [data-ai="gemini"] { --ai: var(--gemini); } [data-ai="grok"] { --ai: var(--grok); } [data-ai="mac"] { --ai: #d9d9df; }
+[data-ai="claude"] { --ai: var(--claude); } [data-ai="chatgpt"] { --ai: var(--chatgpt); } [data-ai="gemini"] { --ai: var(--gemini); } [data-ai="grok"] { --ai: var(--grok); } [data-ai="muse"] { --ai: var(--muse); } [data-ai="mac"] { --ai: #d9d9df; }
 *, ::before, ::after { box-sizing: border-box; }
 * { margin: 0; }
 html { font: 15px/1.42 var(--font); -webkit-font-smoothing: antialiased; -webkit-text-size-adjust: 100%; background: var(--bg); color: var(--ink); font-synthesis: none; }
@@ -53,12 +53,14 @@ p { text-wrap: pretty; }
 .avatar[data-ai="chatgpt"] { background-image: var(--logo-openai); }
 .avatar[data-ai="gemini"] { background-image: url("/logos/gemini.svg"); --fit: 58%; }
 .avatar[data-ai="grok"] { --plate: #050505; background-image: url("/logos/grok-dark.svg"); --fit: 60%; }
+.avatar[data-ai="muse"] { background-image: url("/logos/muse.webp"); --fit: 162%; }
 .logo { display: inline-block; flex: none; width: var(--s); height: var(--s); background: center / contain no-repeat; }
 .logo[data-logo="github"] { background-image: var(--logo-github); }
 .logo[data-logo="cloudflare"] { width: calc(var(--s) * 1.35); background-image: url("/logos/cloudflare.svg"); }
 .logo[data-logo="git"] { background-image: url("/logos/git.svg"); }
 .logo[data-logo="antigravity"] { background-image: url("/logos/antigravity.png"); }
 .logo[data-logo="grok"] { background-image: var(--logo-grok); }
+.logo[data-logo="muse"] { border-radius: 50%; background-image: url("/logos/muse.webp"); background-size: 162%; box-shadow: inset 0 0 0 .5px var(--plate-line); }
 .logo[data-logo="claude-code"] { width: calc(var(--s) * 7.276); background-image: var(--logo-claude-code); background-size: 100% auto; }
 .logo[data-logo="codex"] { width: calc(var(--s) * 2.681); background-image: var(--logo-codex); }
 /* Cloudflare publishes its product icons in one color, to be shown in the color of the text around them. */

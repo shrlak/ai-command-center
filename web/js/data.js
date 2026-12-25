@@ -96,7 +96,10 @@ export let AIS = (localStorage.ais || 'claude,chatgpt,gemini').split(',');
 function inUse({ providers }) { AIS = Object.keys(providers).filter((a) => providers[a].here); localStorage.ais = AIS.join(); }
 /** What an AI may do in a folder. */
 export const MAY = { read: 'Only read', edit: 'Edit files', run: 'Edit files and run commands', all: 'Everything, without asking' };
-export const NAME = { claude: 'Claude', chatgpt: 'ChatGPT', gemini: 'Gemini', grok: 'Grok' };
+export const NAME = { claude: 'Claude', chatgpt: 'ChatGPT', gemini: 'Gemini', grok: 'Grok', muse: 'Muse' };
+/** Those that only sit in group chats, and what the server knows about any of them. */
+export const GUESTS = ['muse'];
+export const aiOf = (state, a) => state?.providers[a] || state?.guests[a];
 export const SITE = { claude: 'https://claude.ai', chatgpt: 'https://chatgpt.com', gemini: 'https://gemini.google.com', grok: 'https://grok.com' };
 export const SOURCE = { 'claude-code': 'Claude Code', 'claude-cloud': 'Claude Code in the cloud', cowork: 'Claude Cowork', codex: 'Codex', antigravity: 'Antigravity', grok: 'Grok Build', 'chatgpt-export': 'ChatGPT', 'claude-export': 'Claude', 'gemini-export': 'Gemini', 'claude-live': 'Claude', 'chatgpt-live': 'ChatGPT', 'gemini-live': 'Gemini', app: 'AI Command Center' };
 

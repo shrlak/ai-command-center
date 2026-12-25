@@ -1,7 +1,7 @@
 // Finds out whether each plan's tool is ready, and how much of the plan is left.
 import fs from 'node:fs';
 import path from 'node:path';
-import { askAgent, musePlan } from './agents.mjs';
+import { NEEDS_PLAN, askAgent, musePlan } from './agents.mjs';
 import { NODE, converse, lastLine, parseLine, providerBin, run } from './cli.mjs';
 import { DATA_DIR, GUESTS, HOME, MEMBERS, PROVIDERS, SCRATCH_DIR, VERSION } from './config.mjs';
 import { kvGet, kvSet, q } from './db.mjs';
@@ -98,6 +98,7 @@ const check = {
   async muse(bin, { full }) {
     const plan = await musePlan(bin);
     if (plan.out) return { state: 'signed-out' };
+    if (plan.none) return { state: 'no-plan' };
     const LIST = 'model/list', PLAN = 'usage/read', was = status.muse?.state === 'ready' ? status.muse : {};
     const r = full ? await talk(bin, ['serve', '--no-session-log', '--contributor-mode', 'off'], { name: 'Muse Code', calls: [{ method: LIST }, { method: PLAN }], ready: { method: 'initialized' }, hello: { clientInfo: { name: 'ai_command_center', version: VERSION } } }).catch(() => ({})) : {};
     const tier = String(plan.tier || r[PLAN]?.usage?.tier || '').replace(/[_-]+/g, ' ').trim();
@@ -150,6 +151,7 @@ export async function readyOrWhy(id) {
   const p = MEMBERS[id];
   if (s.state === 'missing') return `${p.tool} isn’t installed on this computer. Settings shows how to set it up.`;
   if (s.state === 'signed-out') return `${p.tool} isn’t signed in. Sign in once with your ${p.plan} account.`;
+  if (s.state === 'no-plan') return NEEDS_PLAN;
   if (s.state === 'outdated') return `${p.tool} ${s.version} is too old for this app. ${s.updating ? 'It’s being updated, so try again in a minute.' : 'Update it in Settings, Updates.'}`;
   return `${p.tool} didn’t start: ${s.detail}`;
 }

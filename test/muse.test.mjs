@@ -87,6 +87,8 @@ test('busy or not reachable: it says so instead of trying for many minutes', asy
 test('not signed in, or not installed: it says what to do', async () => {
   world({ out: true }); assert.equal((await check()).state, 'signed-out');
   const m = ofMuse(await group())[0]; assert.equal(m.error, 'Muse Code isn’t signed in. Sign in once with your Muse Code account.');
+  world({ none: true }); let s = await check(); assert.equal(s.state, 'no-plan'); assert.match(ofMuse(await group())[0].error, /^Muse Code needs a plan of its own from Meta/);
+  world({ silent: true }); s = await check(); assert.equal(s.state, 'ready'); assert.equal(s.limitsError, 'Muse says how much is left once it has answered something.');
   world({}); assert.equal((await check()).state, 'ready');
   await a.post('settings', { binPaths: { muse: a.dir } }); // a folder is no program
   const real = path.join(import.meta.dirname, '..', 'demo', 'fakes', 'muse.mjs');
@@ -101,9 +103,9 @@ test('it is mentioned with @Muse, and answers alone', async () => {
 test('what Meta says is passed on in plain words', () => {
   assert.equal(museError('API error 429: You have used all of your 5-hour allowance. (rate_limit_error)'), 'You have used all of your 5-hour allowance.');
   assert.equal(museError('API error 429: Slow down. (rate_limit_error)'), 'Muse’s limit is used up for now. Slow down.');
-  assert.match(museError('API error 402: No active subscription. (billing_error)'), /^Muse Code needs a plan of its own from Meta/);
+  for (const s of ['API error 402: No active subscription. (billing_error)', 'No plan on this account; subscribe at https://example.com, then log in again.', 'Muse Code requires a payment method; add one, then log in again.']) assert.match(museError(s), /^Muse Code needs a plan of its own from Meta/);
   assert.equal(museError('API error 403 type=permission_error: Not allowed.'), 'Not allowed.');
-  for (const s of ['missing meta credentials: run `muse login` or set META_API_KEY', 'your API key from META_API_KEY was rejected; run `muse login`']) assert.equal(museError(s), 'Muse Code isn’t signed in. Settings shows how.');
+  for (const s of ['missing meta credentials: run `muse login` or set META_API_KEY', 'your API key from META_API_KEY was rejected — update or unset it', 'your saved API key was rejected', 'stored login is no longer valid', 'the host is shutting down; sign in again. authentication failed']) assert.equal(museError(s), 'Muse Code isn’t signed in. Settings shows how.');
   assert.ok(limitStop('muse', museError('API error 429: Slow down. (rate_limit_error)'))); assert.equal(limitStop('muse', museError('API error 402: No active subscription. (billing_error)')), null);
   assert.deepEqual(museWindows({ allowance: { window: { used_percent: 40, resets_at_ms: 5 }, weekly: null } }), [{ key: 'muse:window', label: '5-hour', used: 40, resetsAt: 5 }]); assert.deepEqual(museWindows(null), []); assert.deepEqual(museWindows({ allowance: null }), []);
 });

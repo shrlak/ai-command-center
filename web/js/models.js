@@ -1,11 +1,11 @@
 // The menu with an AI's models, right where you write, as in the apps of Claude, ChatGPT and Gemini:
 // the models with a line on what each is good for, how much it thinks, and the older ones one step further.
 import { useLayoutEffect, useRef, useState } from '/lib/preact.js';
-import { NAME, list as words, when } from './data.js';
+import { NAME, aiOf, list as words, when } from './data.js';
 import { Avatar, Icon, Segments, calm, html, spring } from './ui.js';
 import { find, next, readable } from './pick.js';
 
-const THINKING = { claude: 'Effort', chatgpt: 'Thinking', gemini: 'Thinking level', grok: 'Effort' };
+const THINKING = { claude: 'Effort', chatgpt: 'Thinking', gemini: 'Thinking level', grok: 'Effort', muse: 'Effort' };
 const HINT = { claude: 'Higher effort is more thorough, but reaches your limits faster.' };
 const GAP = 8, BESIDE = 252; // what a list beside the menu needs
 const said = (now) => [now.name || 'Usual model', now.levelName].filter(Boolean).join(' ');
@@ -154,7 +154,7 @@ function Open({ button, all, onPick, running, byKey, shut, onGone }) {
 export function Models({ who, state, onPick, field, face, running }) {
   const button = useRef(), shut = useRef(null), byKey = useRef(false), old = useRef({}).current;
   const [open, setOpen] = useState(false);
-  const all = who.map((w) => { const p = state?.providers[w.ai], list = p?.status.models || []; return { ...w, list, limits: p?.limits || [], now: next(w.ai, list, w.picked, w.noted) }; });
+  const all = who.map((w) => { const p = aiOf(state, w.ai), list = p?.status.models || []; return { ...w, list, limits: p?.limits || [], now: next(w.ai, list, w.picked, w.noted) }; });
   const [one] = all, many = all.length > 1, label = many ? 'Models' : said(one.now);
   if (old.label !== label) { old.fresh = !!old.label; old.label = label; }
   // The button grows and shrinks along with its text.

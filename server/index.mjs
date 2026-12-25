@@ -166,7 +166,7 @@ const routes = {
   'POST /api/statusline': ({ body }) => { limits.setStatusLine(!!body.on); emit('settings'); return {}; },
 };
 
-const TYPES = { '.html': 'text/html; charset=utf-8', '.css': 'text/css; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.mjs': 'text/javascript; charset=utf-8', '.svg': 'image/svg+xml', '.png': 'image/png', '.woff2': 'font/woff2' };
+const TYPES = { '.html': 'text/html; charset=utf-8', '.css': 'text/css; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.mjs': 'text/javascript; charset=utf-8', '.svg': 'image/svg+xml', '.png': 'image/png', '.webp': 'image/webp', '.woff2': 'font/woff2' };
 const LIBS = { '/lib/preact.js': 'htm/preact/standalone.module.js', '/lib/marked.js': 'marked/lib/marked.esm.js', '/lib/purify.js': 'dompurify/dist/purify.es.mjs', '/lib/inter.woff2': '@fontsource-variable/inter/files/inter-latin-opsz-normal.woff2' };
 
 function serveFile(res, pathname) {

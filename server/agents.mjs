@@ -256,16 +256,16 @@ export function grokError(said) {
 export const museLimits = (access) => (access === 'all' ? ['--yolo'] : ['--approval-mode', 'never', '--approval-judge', 'off', '--disable-web-tools', '--disable-shell', ...(access === 'write' ? [] : ['--disable-write'])]);
 /** Nothing is saved, Meta doesn't train on it and gets no notes about it, and no helper asks a model for more on its own. */
 const MUSE = ['--no-session-log', '--contributor-mode', 'off'], MUSE_TURN = [...MUSE, '-c', 'telemetry.enabled=false', '--disable-reminders', '--disable-request-user-input', '--no-foreign-personal-context'];
-/** What Meta says about your Muse plan, without asking a model: { out } if nobody is signed in, or { error } if it doesn't say. */
+/** What Meta says about your Muse plan, without asking a model: { out } if nobody is signed in, { none } without a plan, or { error } if it doesn't say. */
 export async function musePlan(bin) {
   const r = await run(bin, ['usage', '--json'], { cwd: SCRATCH_DIR, timeout: 30_000 }), said = lastLine(r.stderr) || lastLine(r.stdout);
-  if (r.code !== 0) return NO_MUSE.test(said) ? { out: true } : { error: museError(said || 'Muse Code couldn’t report your limits') };
+  if (r.code !== 0) return NO_PLAN.test(said) ? { none: true } : NO_MUSE.test(said) ? { out: true } : { error: museError(said || 'Muse Code couldn’t report your limits.') };
   let d; try { d = JSON.parse(r.stdout); } catch { /* then it didn't say */ }
   const windows = museWindows(d);
   if (windows.length) recordLimits('muse', windows, 'Muse Code', Date.now(), { replace: true });
-  return windows.length ? { tier: d.tier ?? d.allowance?.tier } : { error: 'Muse didn’t say how much is left.' };
+  return windows.length ? { tier: d.tier ?? d.allowance?.tier } : { tier: d?.tier, error: 'Muse says how much is left once it has answered something.' };
 }
-const NO_MUSE = /not logged in|muse login|missing meta credentials|(?:API error|status) 401\b|unauthorized/i;
+const NO_MUSE = /not logged in|muse login|missing meta credentials|log ?in again|login is no longer valid|API key .*was rejected|authentication failed|(?:API error|status) 401\b|unauthorized/i, NO_PLAN = /no active subscription|subscribe at |payment method|(?:API error|status) 402\b/i;
 
 async function muse(bin, { prompt, cwd, access, model, level, signal, onRead, onText, onActivity }) {
   const args = (file) => ['exec', '--json', '--prompt-file', file, ...MUSE_TURN, ...museLimits(access), ...(model ? ['--model', model] : []), ...(level ? ['--reasoning-effort', level] : [])];
@@ -298,11 +298,12 @@ async function muse(bin, { prompt, cwd, access, model, level, signal, onRead, on
   if (!answer) throw new Error('Muse ended without an answer.');
   return { text: answer, usage: { input: Math.max(0, sum('input_tokens') - sum('cached_tokens')), cached: sum('cached_tokens'), output: sum('output_tokens') } };
 }
+export const NEEDS_PLAN = 'Muse Code needs a plan of its own from Meta, and there’s none on this account. Settings shows how.';
 /** “API error 429: You have used all of your allowance. (rate_limit_error)” */
 export function museError(said) {
+  if (NO_PLAN.test(said)) return NEEDS_PLAN;
   if (NO_MUSE.test(said)) return 'Muse Code isn’t signed in. Settings shows how.';
   const [, status, s] = /^(?:error: |muse(?: \w+)?: )?(?:API error (\d+)(?: type=\w+)?: )?([\s\S]*?)(?: \(\w+_error\))?$/i.exec(said);
-  if (status === '402' || /no active subscription/i.test(s)) return `Muse Code needs a plan of its own from Meta, and there’s none on this account. ${s}`.slice(0, 400);
   return `${status === '429' && !/limit|allowance/i.test(s) ? 'Muse’s limit is used up for now. ' : ''}${s}`.slice(0, 400);
 }
 /** What a crash left behind. */

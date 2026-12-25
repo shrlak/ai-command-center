@@ -13,6 +13,7 @@ const used = () => ({ window: { usedPercent: broken('muse') ? 100 : w.short ?? 2
 if (args[0] === '--version') print(`Muse Code ${versionOf('muse', '1.5.5')} (${versionOf('muse', '1.5.5')}-R11585.1)`);
 else if (args[0] === 'usage') {
   if (out) fail('muse usage: not logged in: run `muse login` first');
+  if (w.none) fail('muse usage: API error 402: No active subscription. (billing_error)');
   print(JSON.stringify(w.silent ? { schemaVersion: 1, allowance: null, reason: 'the server sent no usage data for this subscription; this can happen before your first use in a new window' } : { schemaVersion: 1, tier: 'everyday', allowance: used(), asOfMs: Date.now(), source: 'server' }, null, 2));
 } else if (args[0] === 'serve') {
   let hello = false;
@@ -39,6 +40,7 @@ else if (args[0] === 'usage') {
   // The real one waits longer and longer, and gives up only after ten times.
   if (w.busy) for (let i = 1; i < 11; i++) { task(first, 'status', { message: `retrying meta model stream in ${i * 1700}ms (attempt ${i + 1}/10)`, details: { phase: 'retry_scheduled', facets: [{ kind: 'external_attempt', system: 'meta', attempt: i, next_attempt: i + 1, max_attempts: 10 }] } }); await wait(i * 6000); }
   if (broken('muse')) { await wait(500); over('failed', null, outOf('muse')); }
+  if (w.none) over('failed', null, 'API error 402: No active subscription. (billing_error)');
   if (refused('muse', args)) over('failed', null, refused('muse', args));
   if (works(prompt)) {
     await stream('Let me change that.', (text) => say('run.output.delta', { kind: 'run_output_delta', text }));

@@ -1,15 +1,14 @@
 import { useLayoutEffect, useRef, useState } from '/lib/preact.js';
-import { AIS, MAY, NAME, call, desktop, go, list, plural, useApi } from './data.js';
+import { AIS, GUESTS, MAY, NAME, aiOf, call, desktop, go, list, plural, useApi, when } from './data.js';
 import { plansOf } from './island.js';
+import { Out, SetUp } from './setup.js';
 import { Sync } from './sync.js';
 import { Updates } from './updates.js';
-import { Avatar, Icon, Logo, Segments, Skeleton, Switch, Tool, attempt, center, copy, html, toast } from './ui.js';
+import { Avatar, Icon, Logo, Segments, Skeleton, Switch, attempt, center, html, toast } from './ui.js';
 
 /** The tabs. Each icon is drawn anew, because the one of the AIs shows those in use. */
 const PANES = [['general', 'General', () => html`<${Icon} name="settings" size=${24} />`], ['widget', 'Widget', () => html`<${Icon} name="window" size=${24} />`], ['ais', 'AIs', () => html`<span class="faces">${AIS.map((a) => html`<${Avatar} key=${a} ai=${a} size=${AIS.length > 3 ? 16 : 18} />`)}</span>`], ['sync', 'Sync', () => html`<${Icon} name="sync" size=${24} />`], ['github', 'GitHub', () => html`<${Logo} name="github" size=${22} />`], ['cloudflare', 'Cloudflare', () => html`<${Logo} name="cloudflare" size=${24} />`], ['updates', 'Updates', () => html`<${Icon} name="update" size=${24} />`]];
-const Out = ({ href, children }) => html`<a class="out" href=${href} target="_blank" rel="noopener noreferrer">${children}<${Icon} name="out" size=${15} /></a>`;
 const Line = ({ name, hint, children, tall }) => html`<div class=${`line${tall || hint ? ' tall' : ''}`}><span><b>${name}</b>${hint && html`<small>${hint}</small>`}</span>${children}</div>`;
-const Command = ({ text }) => html`<span class="command"><code>${text}</code><button type="button" class="link" onClick=${async () => { await copy(text); toast('Command copied. Paste it into Terminal.'); }}>Copy</button></span>`;
 const save = (patch, done) => attempt(() => call('settings', patch), done);
 
 export function Settings({ state, id, live, query }) {
@@ -47,12 +46,6 @@ function WidgetPane({ state, live }) {
       <${Line} name="Percentages in the menu bar" hint=${`What’s left for ${list((live ? plansOf(live) : AIS).map((a) => NAME[a]))}, in that order`}><${Switch} label="Percentages in the menu bar" on=${ui.menuBar} onChange=${(menuBar) => set({ menuBar })} /><//></div></section>`;
 }
 
-const SETUP = {
-  claude: { install: 'curl -fsSL https://claude.ai/install.sh | bash', start: 'claude', then: 'Choose your Claude account, not an API key.' },
-  chatgpt: { install: 'curl -fsSL https://chatgpt.com/codex/install.sh | sh', start: 'codex', then: 'Choose “Sign in with ChatGPT”.' },
-  gemini: { install: 'curl -fsSL https://antigravity.google/cli/install.sh | bash', start: 'agy', then: 'Sign in with the Google account that has Google AI Pro.' },
-  grok: { install: 'curl -fsSL https://x.ai/cli/unified/install.sh | bash', start: 'grok login', then: 'Sign in with the account that has your Grok plan, not with an API key.' },
-};
 /** What each choice means, in one line. */
 const MEANS = {
   read: 'They look at files in the chat’s folder and change nothing',
@@ -64,16 +57,22 @@ function Ais({ state }) {
   const { may } = state.settings, all = Object.keys(state.providers);
   return html`<section class="inset"><div><${Line} name="What the AIs may do" hint=${`${MEANS[may]}${may === 'run' && AIS.includes('grok') ? '. Grok runs them only in group chats' : ''}`}><select class="field small" aria-label="What the AIs may do" value=${may} onChange=${(e) => save({ may: e.target.value })}>${Object.entries(MAY).map(([k, v]) => html`<option key=${k} value=${k}>${v}</option>`)}</select><//>
       <${Line} name="Continue by itself" hint="When a limit stops a chat, it goes on as soon as the limit resets"><${Switch} label="Continue by itself when a limit resets" on=${state.settings.autoContinue} onChange=${(autoContinue) => save({ autoContinue })} /><//></div></section>
-    ${all.map((a) => { const p = state.providers[a], st = p.status, plan = state.settings.plans[a], ok = st.state === 'ready';
+    ${all.map((a) => { const plan = state.settings.plans[a];
     const set = (patch) => save({ plans: { [a]: { ...plan, ...patch } } });
     return html`<section class="inset" key=${a}><h2><${Avatar} ai=${a} size=${26} />${NAME[a]}</h2><div>
-      <${Line} name=${html`<${Tool} ai=${a} name=${p.tool} />`} hint=${{ checking: 'Checking', ready: st.account ? `Signed in as ${st.account}` : 'Signed in', missing: 'Not installed on this computer', 'signed-out': 'Installed, but not signed in', outdated: `Version ${st.version} is too old for this app${st.updating ? '. It’s being updated' : ''}`, error: st.detail }[st.state]}><span class="pair">${ok ? html`<span class="state" data-state="success"><${Icon} name="check" size=${15} stroke-width="2.2" />Ready</span>` : html`<button type="button" class="button" onClick=${() => attempt(() => call('limits/check', { provider: a }))}>Check again</button>`}</span><//>
-      ${st.apiKey && html`<div class="line error-text">${p.tool} is signed in with an API key, so replies are billed per use. Sign out there and sign in with your ${p.plan} account.</div>`}
-      ${(st.state === 'missing' || st.state === 'signed-out') && html`<div class="setup"><ol>${st.state === 'missing' && html`<li>Install it in Terminal:<${Command} text=${SETUP[a].install} /></li>`}<li>Start it once and sign in:<${Command} text=${SETUP[a].start} />${SETUP[a].then}</li><li>Come back and press Check again.</li></ol></div>`}
-      ${st.state === 'outdated' && html`<div class="setup"><p>${st.updating ? 'If this doesn’t change within a few minutes, update it in Terminal:' : 'Update it in Terminal, then press Check again:'}<${Command} text=${p.update} /></p></div>`}
+      <${SetUp} ai=${a} state=${state} />
       <label class="line"><b>Price a month</b><input class="field end num" inputmode="decimal" placeholder="US dollars" value=${plan.price ?? ''} onChange=${(e) => { const v = e.target.value.trim().replace(',', '.').replace('$', ''); set({ price: v === '' ? null : Number(v) }); }} /></label>
-      <label class="line"><b>Renews on day</b><input class="field end num" inputmode="numeric" placeholder="1 to 31" value=${plan.renewsOn ?? ''} onChange=${(e) => set({ renewsOn: e.target.value.trim() === '' ? null : Number(e.target.value) })} /></label></div></section>`; })}`;
+      <label class="line"><b>Renews on day</b><input class="field end num" inputmode="numeric" placeholder="1 to 31" value=${plan.renewsOn ?? ''} onChange=${(e) => set({ renewsOn: e.target.value.trim() === '' ? null : Number(e.target.value) })} /></label></div></section>`; })}
+    ${GUESTS.map((a) => html`<${Guest} key=${a} ai=${a} state=${state} />`)}`;
 }
+/** An AI that only sits in group chats: no chats and no ring, so what's left of its plan shows here. */
+const Guest = ({ ai, state }) => html`<section class="inset"><h2><${Avatar} ai=${ai} size=${26} />${NAME[ai]}</h2><div>
+    <${SetUp} ai=${ai} state=${state} />
+    ${aiOf(state, ai).limits.map((l) => html`<div class="line" key=${l.key}><b>${l.label} limit</b><span class="num">${l.expired ? 'Not known since it was reset' : `${l.left}% left${l.resetsAt ? `, resets ${when(l.resetsAt)}` : ''}`}</span></div>`)}</div>
+  <p>${GUEST[ai]}</p></section>`;
+const GUEST = {
+  muse: 'Muse only takes part in group chats. It can read files anywhere on this computer, and Meta’s tool has no switch for that. It only uses the web and runs commands if you allow everything. Its Contributor mode stays off here, so Meta doesn’t train its models on what you write.',
+};
 
 function Token({ field, saved, name, onSaved }) {
   const [v, setV] = useState(''), [error, setError] = useState(null), [busy, setBusy] = useState(false);

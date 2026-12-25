@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from '/lib/preact.js';
-import { AIS, NAME, ago, call, clock, folder, go, list, on, plural, stamp, useApi } from './data.js';
+import { AIS, GUESTS, NAME, aiOf, ago, call, clock, folder, go, list, on, plural, stamp, useApi } from './data.js';
 import { Avatar, Confirm, Dots, Empty, Failed, GroupAvatar, Icon, Markdown, Segments, Sheet, Skeleton, attempt, calm, copy, html, spring, toast, useGlide, useLit } from './ui.js';
 import { Composer, fly } from './composer.js';
 import { Again, againLine } from './again.js';
 import { Models } from './models.js';
+import { SetUp } from './setup.js';
 
 /** The members of a group with their models, as the menu wants them, and the members after a choice in it. */
 const whose = (seats) => seats.map((s) => ({ ai: s.provider, picked: s }));
@@ -150,30 +151,43 @@ function Thread({ id, state }) {
     ${applying && html`<${Apply} room=${room} free=${state?.settings.may === 'all'} onClose=${() => setApplying(false)} />`}</div>`;
 }
 
+/** Picks one of the members. More than four names don't fit side by side. */
+const One = ({ label, seats, value, onChange, faces }) => (seats.length > 4
+  ? html`<select class="field" aria-label=${label} value=${value} onChange=${(e) => onChange(e.target.value)}>${seats.map(({ provider: a }) => html`<option value=${a} key=${a}>${NAME[a]}</option>`)}</select>`
+  : html`<${Segments} label=${label} value=${value} onChange=${onChange} options=${seats.map(({ provider: a }) => ({ value: a, label: NAME[a], ...(faces && { ai: a }) }))} />`);
+
 function Apply({ room, free, onClose }) {
   const [who, setWho] = useState(room.lead);
   return html`<${Sheet} title="Who makes the changes?" onClose=${onClose} footer=${html`<button type="button" class="button" onClick=${onClose}>Cancel</button><button type="button" class="button primary" onClick=${async () => { if (await attempt(() => call('room/apply', { id: room.id, provider: who }))) onClose(); }}>Change files</button>`}>
     <p>${NAME[who]} edits files in <code class="path">${room.project.path}</code>, following the final answer. ${free ? 'It can also run commands, and it doesn’t ask first.' : who === 'chatgpt' ? 'It can also run commands there, without internet.' : 'It can’t run commands.'} You see the list of changed files afterwards.</p>
-    <div class="gap"><${Segments} label="AI that edits the files" value=${who} onChange=${setWho} options=${room.seats.map((s) => ({ value: s.provider, label: NAME[s.provider], ai: s.provider }))} /></div><//>`;
+    <div class="gap"><${One} label="AI that edits the files" seats=${room.seats} value=${who} onChange=${setWho} faces /></div><//>`;
 }
 
 function Details({ room, state, onClose }) {
   const [gone, setGone] = useState(false);
   const save = (patch) => attempt(() => call('room/update', { id: room.id, ...patch }));
-  const missing = AIS.filter((a) => !room.seats.some((s) => s.provider === a));
+  const join = (a) => save({ seats: [...room.seats, blank(a)] });
   useEffect(() => { const k = (e) => { if (e.key === 'Escape' && !document.querySelector('dialog[open]')) onClose(); }; addEventListener('keydown', k); return () => removeEventListener('keydown', k); }, []);
   return html`<aside class="inspector" aria-label="Group details"><header><h2>Details</h2><button type="button" class="icon-button" aria-label="Close details" onClick=${onClose}><${Icon} name="close" size=${18} /></button></header>
     <label class="stack"><span>Name</span><input class="field" value=${room.title} onChange=${(e) => e.target.value.trim() && save({ title: e.target.value })} /></label>
     <h3>Members</h3>${room.seats.map((s) => html`<${Seat} key=${s.provider} seat=${s} state=${state} onChange=${(n) => save({ seats: room.seats.map((x) => (x.provider === s.provider ? n : x)) })} onRemove=${room.seats.length > 1 ? () => save({ seats: room.seats.filter((x) => x.provider !== s.provider) }) : null} />`)}
-    ${missing.length > 0 && html`<div class="add-seats">${missing.map((a) => html`<button type="button" class="button" key=${a} onClick=${() => save({ seats: [...room.seats, blank(a)] })}><${Icon} name="plus" size=${16} />${NAME[a]}</button>`)}</div>`}
-    <h3>Final answer by</h3><${Segments} label="Final answer by" value=${room.lead} onChange=${(lead) => save({ lead })} options=${room.seats.map((s) => ({ value: s.provider, label: NAME[s.provider] }))} />
+    <div class="add-seats"><${Join} look="button" seats=${room.seats} state=${state} onJoin=${join} /></div>
+    <h3>Final answer by</h3><${One} label="Final answer by" seats=${room.seats} value=${room.lead} onChange=${(lead) => save({ lead })} />
     ${room.project && html`<h3>Folder</h3><a class="now" href=${`#/projects/${room.project.id}`}><span class="tile"><${Icon} name="projects" /></span><span><b>${room.project.name}</b><small>${room.project.path || 'No folder'}</small></span></a>`}
     ${room.context.length > 0 && html`<h3>Earlier chats they can read</h3>${room.context.map((c) => html`<a class="now" key=${c.id} href=${`#/chats/${encodeURIComponent(c.id)}`}><${Avatar} ai=${c.provider} size=${28} /><span><b>${c.title}</b></span></a>`)}`}
     <button type="button" class="link danger apart" onClick=${() => setGone(true)}>Delete group</button>
     ${gone && html`<${Confirm} title="Delete this group?" text=${`“${room.title}” and its ${plural(room.messages.length, 'message')} are removed from this computer. This can’t be undone.`} action="Delete group" cancel="Keep group" onClose=${() => setGone(false)} onConfirm=${async () => { await call('room/delete', { id: room.id }); go('#/groups'); toast('Group deleted.'); }} />`}</aside>`;
 }
 
-const blank = (provider) => ({ provider, role: { claude: 'planner', chatgpt: 'builder', gemini: 'critic' }[provider] || 'researcher', roleName: '', instructions: '', model: '', level: '' });
+/** A button for each AI that isn't in the group yet. One that isn't set up shows how first, and can join from there. */
+function Join({ look, seats, state, onJoin }) {
+  const [ai, setAi] = useState(null), ready = (a) => ['ready', 'checking'].includes(aiOf(state, a)?.status.state);
+  const join = (a) => { setAi(null); onJoin(a); };
+  return html`${[...AIS, ...GUESTS].filter((a) => !seats.some((s) => s.provider === a)).map((a) => html`<button type="button" class=${look} key=${a} onClick=${() => (GUESTS.includes(a) && !ready(a) ? setAi(a) : join(a))}><${Icon} name="plus" size=${15} />${NAME[a]}</button>`)}
+    ${ai && html`<${Sheet} title=${`Set up ${NAME[ai]}`} onClose=${() => setAi(null)} footer=${html`<button type="button" class="button" onClick=${() => setAi(null)}>Not now</button><button type="button" class="button primary" disabled=${!ready(ai)} onClick=${() => join(ai)}>Add ${NAME[ai]}</button>`}><section class="inset"><div><${SetUp} ai=${ai} state=${state} /></div></section><//>`}`;
+}
+
+const blank = (provider) => ({ provider, role: { claude: 'planner', chatgpt: 'builder', gemini: 'critic', muse: 'designer' }[provider] || 'researcher', roleName: '', instructions: '', model: '', level: '' });
 
 /** plain: in a new group, where the models have a row of their own. */
 function Seat({ seat, state, onChange, onRemove, plain }) {
@@ -199,7 +213,6 @@ function NewGroup({ state, query }) {
   const [projectId, setProject] = useState(query.project || '');
   if (!s) return html`<${Skeleton} rows=${4} />`;
   const set = (patch) => setSetup({ ...s, ...patch });
-  const missing = AIS.filter((a) => !s.seats.some((x) => x.provider === a));
   const seat = s.seats.find((x) => x.provider === edit), change = (x) => set({ seats: s.seats.map((y) => (y.provider === x.provider ? x : y)) });
   const lead = s.seats.some((x) => x.provider === s.lead) ? s.lead : s.seats[0]?.provider;
   const n = s.seats.length, replies = n < 2 ? n : n + n * s.rounds + 1;
@@ -207,13 +220,13 @@ function NewGroup({ state, query }) {
   const project = state.projects.find((p) => p.id === projectId);
   return html`<div class="thread new"><header class="thread-head"><a class="icon-button back" href="#/groups" aria-label="Cancel"><${Icon} name="left" /></a><h1>New group</h1></header>
     <div class="scroller"><div class="to-line"><span id="to">To:</span><div class="tokens"><div class="members" role="list" aria-labelledby="to">${s.seats.map((x) => html`<span role="listitem" class="token" key=${x.provider} data-ai=${x.provider} data-on=${edit === x.provider}><button type="button" aria-expanded=${edit === x.provider} onClick=${() => setEdit(edit === x.provider ? null : x.provider)}><${Avatar} ai=${x.provider} size=${22} />${NAME[x.provider]}<em>${roleName(x, state.roles)}</em></button>${n > 1 && html`<button type="button" class="token-x" aria-label=${`Remove ${NAME[x.provider]}`} onClick=${() => { set({ seats: s.seats.filter((y) => y !== x) }); setEdit(null); }}><${Icon} name="close" size=${13} stroke-width="2.4" /></button>`}</span>`)}</div>
-        ${missing.map((a) => html`<button type="button" class="token add" key=${a} onClick=${() => set({ seats: [...s.seats, blank(a)] })}><${Icon} name="plus" size=${15} />${NAME[a]}</button>`)}</div></div>
+        <${Join} look="token add" seats=${s.seats} state=${state} onJoin=${(a) => set({ seats: [...s.seats, blank(a)] })} /></div></div>
       ${seat && html`<div class="seat-pop"><${Seat} key=${seat.provider} plain seat=${seat} state=${state} onChange=${change} /></div>`}
       <div class="options">
         <div class="option"><span>${n > 1 ? 'Models' : 'Model'}<small>You can switch any time in the chat</small></span><div class="picks">${s.seats.map((x) => html`<${Models} key=${x.provider} field face who=${whose([x])} state=${state} onPick=${(ai, choice) => set({ seats: chosen(s.seats, ai, choice) })} />`)}</div></div>
         <label class="option"><span>Folder<small>${state.settings.may === 'all' ? 'They work in it and change files without asking' : 'They can read it. Nothing changes without your say.'}</small></span><select class="field" value=${projectId} onChange=${(e) => setProject(e.target.value)}><option value="">None</option>${state.projects.filter((p) => p.path && (p.there !== false || p.id === projectId)).map((p) => html`<option value=${p.id} key=${p.id}>${p.name}${p.owner ? `, ${p.owner}` : ''}</option>`)}</select></label>
         ${n > 1 && html`<div class="option"><span>Discussion<small>How often each one replies to the others</small></span><${Segments} label="Discussion" value=${s.rounds} onChange=${(rounds) => set({ rounds })} options=${[0, 1, 2, 3].map((v) => ({ value: v, label: v ? plural(v, 'round') : 'None' }))} /></div>
-        <div class="option"><span>Final answer by</span><${Segments} label="Final answer by" value=${lead} onChange=${(l) => set({ lead: l })} options=${s.seats.map((x) => ({ value: x.provider, label: NAME[x.provider] }))} /></div>`}
+        <div class="option"><span>Final answer by</span><${One} label="Final answer by" seats=${s.seats} value=${lead} onChange=${(l) => set({ lead: l })} /></div>`}
         <div class="option"><span>Earlier chats<small>${context.length ? 'They read these first' : 'Let them read a chat you already had'}</small></span><div class="chips">${context.map((c) => html`<span class="token" key=${c.id}><button type="button" tabindex="-1"><${Avatar} ai=${c.provider} size=${22} />${c.title}</button><button type="button" class="token-x" aria-label=${`Remove ${c.title}`} onClick=${() => setContext(context.filter((x) => x !== c))}><${Icon} name="close" size=${13} stroke-width="2.4" /></button></span>`)}${context.length < 5 && html`<button type="button" class="button" onClick=${() => setPicking(true)}>Choose</button>`}</div></div>
       </div>
       <p class="quiet center">${n < 2 ? `${NAME[s.seats[0].provider]} answers on its own.` : `Up to ${replies} replies, counted against your ${list(s.seats.map((x) => NAME[x.provider]))} plans.`}${project ? ` They work from ${folder(project.path)}.` : ''}</p></div>
