@@ -196,7 +196,10 @@ npm install
 npm start        # in the browser, needs Node.js 22.15 or newer
 npm run demo     # the same with sample data
 npm test
+npm run check    # is every chat in the running app, with every message?
 ```
+
+`npm run check -- --copy` starts this version on a copy of your data, compares every chat with what the AI tools have stored, and removes the copy again. That way you can try a new version before you publish it. Both print only numbers.
 
 `server/` is the local server, `web/` the interface (no build step), `app/` the Mac shell, `connector/` the mailbox that runs on Cloudflare, `demo/` the sample data and stand-in tools that the tests also use. `node tools/icons.mjs` redraws the icon.
 

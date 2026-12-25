@@ -18,6 +18,7 @@
     "start": "node bin/start.mjs",
     "demo": "node bin/start.mjs --demo",
     "test": "node --test --test-concurrency=4 test/*.test.mjs",
+    "check": "node tools/check.mjs",
     "pack": "node tools/pack.mjs",
     "dmg": "bash tools/build-dmg.sh"
   },
