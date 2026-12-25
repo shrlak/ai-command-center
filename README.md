@@ -125,6 +125,8 @@ These chats run at claude.ai/code, not on your Mac. The app gets them from Claud
 
 **Chats** is arranged by repository. A chat belongs to the repository its folder is in, or the one it was started with in the cloud. Without a repository it belongs to its folder, or to its project at claude.ai or chatgpt.com. The menu at the top arranges the chats by time or by app instead.
 
+**Split screen** shows two chats next to each other, or a chat and a group, and you can write in both at the same time. Press the button with the two columns at the top of a chat (⌘\\), or drag a chat from the list to the left or right half. The blue frame marks the side you used last: the next chat you click in the list opens there. Drag the divider to change the widths. In a window narrower than 830 pixels you see one chat.
+
 **Projects** fills itself with the same places. Open one to see its chats, its changes, pull requests, builds and deployments. To give one another name, or to link a folder, a repository or a Cloudflare site, press **Edit**. Removing a project only takes it out of this app, and **Add project** brings it back.
 
 Projects you made in the AIs’ apps on this computer come in by themselves too: those in Codex, in Antigravity and in Claude’s Cowork. One with a single folder is that folder, under the name you gave it there. Every other one stands under its AI.

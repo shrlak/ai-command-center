@@ -296,7 +296,7 @@ function next(who, pace) {
   rest ??= now + 8 * SEC * pace; // the app has enough to do in its first seconds
   for (const [id, w] of wanted) {
     const k = one(id);
-    if (!k || now > w.until || (w.open && front() !== chatId(id))) { wanted.delete(id); continue; }
+    if (!k || now > w.until || (w.open && !front(chatId(id)))) { wanted.delete(id); continue; }
     if (now - (w.last || 0) >= Math.max(w.every * pace, 3 * (k.took || 0))) { w.last = now; return k; }
   }
   if (now < rest) return null;
@@ -304,7 +304,7 @@ function next(who, pace) {
   if (news) return news;
   // Claude is at work in these. When it's done, the list says so. Until then, a look now and then shows how far it is. A long chat takes longer to fetch, so it has to wait longer.
   for (const k of q(`SELECT cloud.* FROM cloud JOIN chats ON chats.native_id = cloud.id AND chats.source = '${CLOUD}' WHERE chats.turn = 'working' AND chats.updated_at > ? AND gone = 0 AND loaded_at IS NOT NULL AND ${can} ORDER BY loaded_at`).all(now - 30 * MIN, now)) {
-    if (now - k.loaded_at >= Math.max((front() === chatId(k.id) ? 20 * SEC : who ? 2 * MIN : 5 * MIN) * pace, 40 * (k.took || 0))) return k;
+    if (now - k.loaded_at >= Math.max((front(chatId(k.id)) ? 20 * SEC : who ? 2 * MIN : 5 * MIN) * pace, 40 * (k.took || 0))) return k;
   }
   const old = q(`SELECT * FROM cloud WHERE loaded_at IS NULL AND gone < 2 AND ${can} ORDER BY hi DESC LIMIT 1`).get(now);
   return old && { ...old, quiet: true };
@@ -328,7 +328,7 @@ export function nextLoad(who, pace = 1) {
     const w = wanted.get(k.id), at = chatId(k.id);
     if (e.why === 'trusted') refused.set(k.id, Date.now());
     if (w?.sent && !gone) w.every *= 2;
-    else if (e.why === 'trusted' && front() === at) wanted.set(k.id, { until: w?.open ? w.until : Date.now() + 15 * MIN, every: 30 * SEC, last: Date.now(), open: true }); // the steps are on the screen, so it shows up soon after you've signed in
+    else if (e.why === 'trusted' && front(at)) wanted.set(k.id, { until: w?.open ? w.until : Date.now() + 15 * MIN, every: 30 * SEC, last: Date.now(), open: true }); // the steps are on the screen, so it shows up soon after you've signed in
     else wanted.delete(k.id);
     return { id: chatId(k.id), changed: true, quiet: false };
   }).finally(() => { current = null; });

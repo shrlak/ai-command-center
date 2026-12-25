@@ -16,6 +16,8 @@ const open = await browser(a.port);
 const world = (w = {}) => fs.writeFileSync(process.env.ACC_FAKE_WORLD, JSON.stringify(w)), fine = async (p) => { assert.deepEqual(p.errors, []); await p.close(); };
 const labels = (p, at) => p.run((s) => [...document.querySelectorAll(s)].map((e) => e.getAttribute('aria-label') || e.innerText.replace(/\s+/g, ' ')), at);
 const tight = async (p, at) => (await p.text(at)).replace(/\s/g, ''); // the digits of a number that rolls stand on their own
+/** What sticks out of its list at the side. */
+const cut = (p) => p.run(() => { const s = document.querySelector('aside'); if (!s?.getClientRects().length) return []; const end = s.getBoundingClientRect().left + s.clientWidth + 0.5; return [...s.querySelectorAll('button, input, select, h1')].filter((e) => e.getClientRects().length && e.getBoundingClientRect().right > end).map((e) => e.getAttribute('aria-label') || e.innerText); });
 const wide = (p) => p.run(() => document.documentElement.scrollWidth - innerWidth);
 
 test('Home shows what’s new, what’s left on every plan, this Mac, your turn, what’s running, groups and projects', NEEDS, async () => {
@@ -71,9 +73,9 @@ test('an export of the websites that lands in Downloads comes in by itself', NEE
 test('no page is wider than a narrow window, light or dark, and none reports an error', NEEDS, async () => {
   const { projects } = await a.get('state'), [room] = await a.get('rooms'), chat = (await a.get('chats?limit=1')).chats[0];
   const all = ['home', 'groups', 'groups/new', ...(room ? [`groups/${room.id}`] : []), 'chats', `chats/${encodeURIComponent(chat.id)}`, 'usage', 'usage/claude', 'usage/grok', 'usage/mac', 'projects', `projects/${encodeURIComponent(projects[0].id)}`, ...['general', 'widget', 'ais', 'sync', 'github', 'cloudflare', 'updates'].map((x) => `settings/${x}`)];
-  await Promise.all([[375, false], [375, true], [1024, true]].map(async ([width, dark]) => {
+  await Promise.all([[375, false], [375, true], [900, false], [1180, true]].map(async ([width, dark]) => {
     const p = await open('#/home', { width, height: 800, dark }); await p.see('Tokens per day');
-    for (const h of all) { await p.go(`#/${h}`); await p.until(async () => (await p.text('main')).length > 40 && !(await p.run(() => !!document.querySelector('main .skeleton, main .ghost'))), `${h} never filled`); assert.ok((await wide(p)) <= 0, `${h} sticks out at ${width}`); }
+    for (const h of all) { await p.go(`#/${h}`); await p.until(async () => (await p.text('main')).length > 40 && !(await p.run(() => !!document.querySelector('main .skeleton, main .ghost'))), `${h} never filled`); assert.ok((await wide(p)) <= 0, `${h} sticks out at ${width}`); assert.deepEqual(await cut(p), [], `cut off in ${h} at ${width}`); }
     await fine(p);
   }));
 });

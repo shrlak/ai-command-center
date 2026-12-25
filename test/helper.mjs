@@ -11,7 +11,7 @@ process.env.ACC_OFFLINE_LIMIT ??= '400';
 const warn = process.emitWarning;
 process.emitWarning = (w, ...a) => { if (!/SQLite/i.test(String(w?.message || w))) warn.call(process, w, ...a); };
 
-export const tmp = () => { const d = fs.mkdtempSync(path.join(os.tmpdir(), 'acc-test-')); after(() => fs.rmSync(d, { recursive: true, force: true })); return d; };
+export const tmp = () => { const d = fs.mkdtempSync(path.join(os.tmpdir(), 'acc-test-')); after(() => fs.rmSync(d, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 })); return d; }; // a stand-in may still be writing
 /** An empty data folder, for tests that need no server. */
 export function empty() { const dir = tmp(); Object.assign(process.env, { ACC_HOME: path.join(dir, 'home'), CLAUDE_CONFIG_DIR: path.join(dir, 'claude'), CODEX_HOME: path.join(dir, 'codex'), ACC_AGY_DIR: path.join(dir, 'agy'), GROK_HOME: path.join(dir, 'grok'), ACC_CLAUDE_APP_DIR: path.join(dir, 'claude-app'), ACC_DOWNLOADS: path.join(dir, 'downloads') }); return dir; }
 /** Writes a zip with nothing squeezed. entries: { name: text, bytes or data } */

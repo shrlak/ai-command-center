@@ -4,11 +4,12 @@ The app shows the part for its next version under "What's new". Every version ne
 
 ## 1.5.0
 
+- Split screen: two chats next to each other, or a chat and a group, each with its own message box. Press the new button at the top of a chat, or drag a chat from the list to one side
 - Grok is in: its chats, what's left of your plan, its models, and a seat in group chats. **Settings → AIs** shows how to connect it
 - Muse and Claude Duet can join your group chats, so up to six AIs work on something together. **+ Muse** and **+ Duet** in a new group show the steps
 - A cloud chat that Claude opens only on a trusted device now shows how to make your Mac one. After that its messages come in by themselves
 - **Check now** under **Settings → Updates** answers right away, also while an AI is writing. That AI's tool follows once its reply is done
-- 34 new tests use the app the way you do: a real browser opens the pages, clicks, types and reads them
+- 42 new tests use the app the way you do: a real browser opens the pages, clicks, types and reads them
 
 ## 1.4.0
 

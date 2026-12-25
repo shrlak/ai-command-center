@@ -92,7 +92,7 @@ let fetched = 0; // old chats that have come over since the pages last heard abo
 function fetchCloud(who) {
   nextLoad(who, PACE)?.then(({ id, changed, quiet }) => {
     if (!changed) return;
-    if (quiet && id !== front()) { fetched += 1; return; }
+    if (quiet && !front(id)) { fetched += 1; return; }
     const s = sources.find((x) => x.key === CLOUD);
     s.changedAt = activeAt.claude = Date.now();
     emit('chats');

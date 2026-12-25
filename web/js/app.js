@@ -49,11 +49,13 @@ function App() {
       else if (e.key === 'n' && desktop) { e.preventDefault(); go('#/groups/new'); }
     };
     addEventListener('keydown', keys);
-    desktop?.onOpen((to) => go(to));
+    // “Split Screen” in the Mac app's menu. From another page, it takes you to your chats first.
+    const split = () => { if (/^(chats|groups)$/.test(parse().tab)) dispatchEvent(new Event('split')); else go(`#/${place.chats || 'chats'}`); };
+    desktop?.onOpen((to) => (to === 'split' ? split() : go(to)));
     return () => { removeEventListener('hashchange', change); removeEventListener('keydown', keys); off(); };
   }, []);
-  const { tab, id } = route;
-  useEffect(() => { place[tab] = id && !(tab === 'groups' && id === 'new') ? `${tab}/${encodeURIComponent(id)}` : tab; if (tab === 'settings' || tab === 'usage' || tab === 'home') main.current?.scrollTo(0, 0); }, [tab, id]);
+  const { tab, id } = route, beside = route.query.beside;
+  useEffect(() => { place[tab] = id && !(tab === 'groups' && id === 'new') ? `${tab}/${encodeURIComponent(id)}${beside ? `?beside=${encodeURIComponent(beside)}` : ''}` : tab; if (tab === 'settings' || tab === 'usage' || tab === 'home') main.current?.scrollTo(0, 0); }, [tab, id, beside]);
   useEffect(() => {
     const look = state.data?.settings.ui.appearance || localStorage.look || 'auto';
     localStorage.look = look;

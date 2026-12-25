@@ -2,7 +2,8 @@ import { useEffect, useRef, useState } from '/lib/preact.js';
 import { AIS, NAME, SOURCE, ago, home, plural, useApi } from './data.js';
 import { Avatar, Dots, Empty, Failed, Icon, Segments, Skeleton, html, plain, useGlide, useLit } from './ui.js';
 import { againLine } from './again.js';
-import { Chat } from './chat.js';
+import { showSide } from './groups.js';
+import { Sides, useSides } from './sides.js';
 
 const SHOW = [['', 'All'], ['waiting', 'Your turn'], ['working', 'Working'], ['done', 'Done']];
 const KIND = { '': 'All kinds', coding: 'Coding', regular: 'Regular' };
@@ -23,6 +24,7 @@ function steady(groups, before) {
 }
 
 export function Chats({ state, id, query }) {
+  const s = useSides('chats', id, query);
   const [show, setShow] = useState(query.show || sessionStorage.show || '');
   const [ai, setAi] = useState('');
   const [kind, setKind] = useState(sessionStorage.kind || '');
@@ -51,37 +53,37 @@ export function Chats({ state, id, query }) {
   const openAll = (key, on) => { if (on) opened.add(key); else opened.delete(key); redraw((n) => n + 1); };
   const filtered = show || ai || kind || find;
   const total = show ? data?.counts[show] : data?.counts.all;
-  return html`<div class="split" data-detail=${!!id}><aside class="list" aria-label="Chats"><div class="list-head"><h1>Chats</h1>
+  return html`<div class="split" data-detail=${!!id} data-two=${!!s.right}><aside class="list" aria-label="Chats"><div class="list-head"><h1>Chats</h1>
       <select class="field small" aria-label="Which chats" value=${kind} onChange=${(e) => setKind(e.target.value)}>${Object.entries(KIND).map(([k, v]) => html`<option key=${k} value=${k}>${v}</option>`)}</select>
       <select class="field small" aria-label="Arrange chats" value=${by} onChange=${(e) => { setBy(e.target.value); setLimit(FIRST); localStorage.chatsBy = e.target.value; }}>${Object.entries(GROUP).map(([k, v]) => html`<option key=${k} value=${k}>${v}</option>`)}</select></div>
       <div class="filters"><label class="search"><${Icon} name="search" size=${17} /><input type="search" placeholder="Search every message" aria-label="Search every message" value=${search} onInput=${(e) => setSearch(e.target.value)} /></label>
         <${Segments} label="Show" value=${show} onChange=${setShow} options=${SHOW.map(([value, label]) => ({ value, label, count: value ? data?.counts[value] : 0 }))} />
-        <div class="ai-filter" role="group" aria-label="Only one AI">${AIS.map((a) => html`<button type="button" key=${a} aria-pressed=${ai === a} onClick=${() => setAi(ai === a ? '' : a)}><${Avatar} ai=${a} size=${20} />${NAME[a]}</button>`)}</div></div>
+        <div class="ai-filter" role="group" aria-label="Only one AI">${AIS.map((a) => html`<button type="button" key=${a} aria-pressed=${ai === a} onClick=${() => setAi(ai === a ? '' : a)}><${Avatar} ai=${a} size=${18} />${NAME[a]}</button>`)}</div></div>
       <p class="sr" role="status">${data ? plural(total || 0, 'chat') : ''}</p>
-      ${chats.error ? html`<${Failed} error=${chats.error} retry=${chats.reload} />` : !data ? html`<${Skeleton} rows=${7} />` : rows.length ? html`<div class="rows-scroll">${places && html`<div class="places" ref=${ref}>${places.map((g) => html`<${Place} key=${g.key} g=${g} id=${id} all=${opened.has(g.key)} onAll=${(on) => openAll(g.key, on)} />`)}</div>`}${places && data.sections > places.length && html`<button type="button" class="link more" onClick=${() => setLimit(Math.min(200, limit + FIRST))}>${limit >= 200 ? `Showing ${places.length} of ${data.sections} projects. Search to find older chats.` : `Show more projects (${places.length} of ${data.sections})`}</button>`}${groups.map(([name, list]) => html`<div key=${name}>${name && html`<h2 class="rows-title">${name}</h2>`}<ul class="rows" ref=${by === 'time' ? ref : null}>${list.map((c) => html`<${Row} key=${c.id} c=${c} on=${c.id === id} />`)}</ul></div>`)}
+      ${chats.error ? html`<${Failed} error=${chats.error} retry=${chats.reload} />` : !data ? html`<${Skeleton} rows=${7} />` : rows.length ? html`<div class="rows-scroll">${places && html`<div class="places" ref=${ref}>${places.map((g) => html`<${Place} key=${g.key} g=${g} s=${s} all=${opened.has(g.key)} onAll=${(on) => openAll(g.key, on)} />`)}</div>`}${places && data.sections > places.length && html`<button type="button" class="link more" onClick=${() => setLimit(Math.min(200, limit + FIRST))}>${limit >= 200 ? `Showing ${places.length} of ${data.sections} projects. Search to find older chats.` : `Show more projects (${places.length} of ${data.sections})`}</button>`}${groups.map(([name, list]) => html`<div key=${name}>${name && html`<h2 class="rows-title">${name}</h2>`}<ul class="rows" ref=${by === 'time' ? ref : null}>${list.map((c) => html`<${Row} key=${c.id} c=${c} link=${s.row('chats', c.id)} />`)}</ul></div>`)}
         ${!places && total > rows.length && html`<button type="button" class="link more" onClick=${() => setLimit(Math.min(200, limit + 60))}>${limit >= 200 ? `Showing ${rows.length} of ${total}. Search to find older ones.` : `Show more (${rows.length} of ${total})`}</button>`}</div>`
         : filtered ? html`<div class="quiet pad"><p>${find ? `No chat contains “${find}”.` : { waiting: 'No chat is waiting for you.', working: 'Nothing is running right now.', done: 'Chats you mark as done show up here.', '': kind === 'regular' ? 'No regular chats yet. They come in with an export.' : 'No chats here yet.' }[show]}</p>${kind === 'regular' && !show && !find && html`<a class="link" href="#/settings/sync">Bring them in</a>`}<button type="button" class="link" onClick=${() => { setSearch(''); setAi(''); setKind(''); setShow(''); }}>Show all chats</button></div>`
         : html`<div class="quiet pad"><p>Chats from Claude Code, Claude Cowork, Codex, Antigravity and Grok Build appear by themselves. You can connect the websites and your phone too.</p><a class="link" href="#/settings/sync">Connect the websites</a></div>`}</aside>
-    <section class="detail">${id ? html`<${Chat} key=${id} id=${id} state=${state} />` : html`<${Empty} icon="chats" title="Pick a chat" text="Every chat with every AI, in one list. A blue dot marks what you haven’t read yet." />`}</section></div>`;
+    <${Sides} s=${s} draw=${showSide(state)}><${Empty} icon="chats" title="Pick a chat" text="Every chat with every AI, in one list. A blue dot marks what you haven’t read yet." /><//></div>`;
 }
 
 /** The chats of one repository, folder or project: the newest few, and all of them on request. */
-function Place({ g, id, all, onAll }) {
+function Place({ g, s, all, onAll }) {
   const web = g.kind in NAME, more = useRef();
   const name = html`${!web && g.owner && html`<span class="owner">${g.owner}/</span>`}${g.name || 'No project'}${web && g.owner && html`<span class="owner">, ${g.owner}</span>`}`;
   // With fewer chats the page gets shorter, and what you were looking at stays in sight.
   const less = () => { onAll(false); requestAnimationFrame(() => more.current?.closest('[data-key]').scrollIntoView({ block: 'nearest' })); };
   return html`<section data-key=${g.key}><h2 class="rows-title place">${g.project ? html`<a href=${`#/projects/${g.project}`}><span class="cut">${name}</span><${Icon} name="right" size=${14} /></a>` : html`<span class="cut">${name}</span>`}<span class="num"><span class="sr">, </span>${g.count}<span class="sr"> ${g.count === 1 ? 'chat' : 'chats'}</span></span></h2>
-    <ul class="rows">${g.chats.map((c) => html`<${Row} key=${c.id} c=${c} on=${c.id === id} />`)}</ul>
+    <ul class="rows">${g.chats.map((c) => html`<${Row} key=${c.id} c=${c} link=${s.row('chats', c.id)} />`)}</ul>
     ${all && g.count > g.chats.length && html`<p class="quiet all">Showing ${g.chats.length} of ${g.count}. Search to find older ones.</p>`}
     ${g.count > (all ? g.few : g.chats.length) && html`<button type="button" class="link all" ref=${more} onClick=${() => (all ? less() : onAll(true))}>${all ? 'Show fewer' : `Show all ${g.count}`}<span class="sr"> chats in ${g.name || 'this section'}</span></button>`}</section>`;
 }
 
-function Row({ c, on }) {
+function Row({ c, link }) {
   const ref = useRef();
   useLit(ref, c.updatedAt);
-  return html`<li data-key=${c.id}><a class="row" ref=${ref} data-ai=${c.provider} href=${`#/chats/${encodeURIComponent(c.id)}`} aria-current=${on ? 'true' : null}><span class="row-dot" data-new=${c.unread} /><${Avatar} ai=${c.provider} size=${42} />
+  return html`<li data-key=${c.id}><a class="row" ref=${ref} data-ai=${c.provider} ...${link}><span class="row-dot" data-new=${c.unread} /><${Avatar} ai=${c.provider} size=${42} />
     <span class="row-main"><span class="row-top"><b>${c.title}</b><time>${ago(c.updatedAt)}</time></span>
       <span class="row-from"><b>${SOURCE[c.source] || NAME[c.provider]}</b>${home(c) && `, ${home(c)}`}</span>
-      <span class="row-text">${c.unread && html`<span class="sr">New. </span>`}${c.status === 'done' && html`<${Icon} name="check" size=${14} />`}${c.status === 'working' ? html`<${Dots} ai=${c.provider} /> ${c.tasks ? `${c.tasks.done} of ${c.tasks.total} steps done` : 'Working'}` : c.again ? againLine(c.again) : `${c.lastRole === 'user' ? 'You: ' : ''}${plain(c.lastText)}`}</span></span></a></li>`;
+      <span class="row-text">${link['data-beside'] && html`<span class="sr">Open on the other side. </span>`}${c.unread && html`<span class="sr">New. </span>`}${c.status === 'done' && html`<${Icon} name="check" size=${14} />`}${c.status === 'working' ? html`<${Dots} ai=${c.provider} /> ${c.tasks ? `${c.tasks.done} of ${c.tasks.total} steps done` : 'Working'}` : c.again ? againLine(c.again) : `${c.lastRole === 'user' ? 'You: ' : ''}${plain(c.lastText)}`}</span></span></a></li>`;
 }

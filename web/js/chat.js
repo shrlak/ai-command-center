@@ -1,17 +1,17 @@
 // One chat: what was said so far, what's being written right now, and the box to go on with it.
 import { useEffect, useLayoutEffect, useRef, useState } from '/lib/preact.js';
-import { MAY, NAME, SOURCE, call, go, home, on, stamp, useApi } from './data.js';
+import { MAY, NAME, SOURCE, call, home, on, stamp, useApi } from './data.js';
 import { Again } from './again.js';
 import { Avatar, Bar, Dots, Empty, Icon, Markdown, Skeleton, attempt, calm, copy, html, spring, toast } from './ui.js';
 import { Composer, fly, takeOff } from './composer.js';
 import { Models } from './models.js';
 import { readable } from './pick.js';
 import { Command } from './setup.js';
+import { SideButton } from './sides.js';
 import { compose } from './turns.js';
 
 const HOW = { claude: 'Claude asks before most commands.', chatgpt: 'ChatGPT’s commands can only change this folder.', gemini: 'Gemini’s commands run closed off from the rest of your computer.', grok: 'Grok changes files in this folder, but runs no commands.' };
 const WANTS = { run: 'run a command', change: 'change a file', read: 'read a file', use: 'use a tool' };
-const to = (id) => `#/chats/${encodeURIComponent(id)}`;
 const size = (t) => t.parts.reduce((n, p) => n + (p || '').length, 0);
 
 /** The chat with everything you've scrolled up to, and your messages in progress. News about those comes many times a second, without asking again. */
@@ -70,10 +70,10 @@ const Asks = ({ ai, first, ask, onAnswer }) => html`<${Face} ai=${ai} data-first
   <div class="msg-actions"><button type="button" class="button primary" onClick=${() => onAnswer(true)}>Allow</button><button type="button" class="button" onClick=${() => onAnswer(false)}>Don’t allow</button></div></div><//>`;
 
 /** Your message didn't get an answer, or you stopped it. */
-function Ended({ id, ai, item, first, same, busy }) {
+function Ended({ id, ai, item, first, same, busy, side }) {
   const { turn, sent, begun } = item, failed = turn.state === 'failed', goOn = begun && same;
   const again = () => attempt(() => call('chat/retry', { id, turn: turn.id }));
-  const anew = () => attempt(async () => { const r = await call('chat/say', { id, text: turn.text, fresh: true }); await call('chat/drop', { id, turn: turn.id }); go(to(r.id)); });
+  const anew = () => attempt(async () => { const r = await call('chat/say', { id, text: turn.text, fresh: true }); await call('chat/drop', { id, turn: turn.id }); side.open('chats', r.id); });
   const links = html`${!busy && (turn.gone ? html`<button type="button" class="link" onClick=${anew}>Go on in a new chat</button>` : html`<button type="button" class="link" onClick=${again}>${goOn ? 'Go on' : 'Send again'}</button>`)}
     <button type="button" class="link" onClick=${() => attempt(() => call('chat/drop', { id, turn: turn.id }))}>${sent ? 'Hide' : 'Remove message'}</button>`;
   return html`<${Face} ai=${ai} show=${first} data-first=${first} data-last="true">${failed ? html`<div class="msg-error" role="alert"><${Icon} name="warn" size=${16} /><span><b>${NAME[ai]} couldn’t ${begun ? 'finish' : 'answer'}.</b> ${turn.error}<span class="ways-on">${links}</span></span></div>`
@@ -86,7 +86,7 @@ const Fetching = ({ c, error, trust }) => (error ? html`<${Empty} icon="cloud" t
   : html`<div role="status"><span class="sr">Fetching the messages from claude.ai</span><${Skeleton} kind="bubbles" rows=${5} /></div>`);
 
 /** What you should know before you write. One thing at a time, the most important first. */
-function note(d) {
+function note(d, side) {
   const c = d.chat, ai = NAME[c.provider], tool = SOURCE[c.source];
   if (d.cloud?.gone) return 'This chat is archived at claude.ai. Your message starts a new chat in this app that knows everything above.';
   if (d.elsewhere === 'busy') return `${ai} is working in this chat in another window. You can write here once it’s done there.`;
@@ -94,11 +94,12 @@ function note(d) {
   if (d.archived) return `This chat is in ${tool}’s archive. Your message brings it back.`;
   if (c.source === 'app') return d.from?.clipped ? `This chat is long, so ${ai} reads only its newest part.` : null;
   if (d.same) return null;
-  if (d.next) return html`You went on with this chat here in the app. <a class="link" href=${to(d.next)}>Open it</a>`;
+  if (d.next) return html`You went on with this chat here in the app. <a class="link" ...${side.link('chats', d.next)}>Open it</a>`;
   return `Your message starts a new chat in this app that knows everything above.${c.source.endsWith('-live') ? ` ${ai} sent only a short version of its replies, so it starts from that.` : ' The original stays as it is.'}`;
 }
 
-export function Chat({ id, state }) {
+/** side: how this chat opens another one, and whether there's one next to it (sides.js). */
+export function Chat({ id, state, side }) {
   const chat = useChat(id), { d, turns, messages, more, quiet } = chat, c = d?.chat;
   const box = useRef(), stick = useRef(true), keep = useRef(null), keys = useRef(new Map()), seen = useRef(null);
   const [away, setAway] = useState(false), [picked, setPicked] = useState(null);
@@ -110,18 +111,18 @@ export function Chat({ id, state }) {
   const items = d ? compose(messages, turns, keys.current).filter((i) => i.turn?.state !== 'working' || quiet || i.turn.activity || i.turn.ask || !size(i.turn)) : [];
   if (d && !seen.current) seen.current = new Set(items.map((i) => i.key));
   useEffect(() => { for (const i of items) seen.current?.add(i.key); });
-  if (chat.error && !d) return html`<${Empty} icon="warn" title="This chat can’t be shown" text=${chat.error}><button type="button" class="button" onClick=${chat.reload}>Try again</button><//>`;
+  if (chat.error && !d) return html`<${Empty} icon="warn" title="This chat can’t be shown" text=${chat.error}><button type="button" class="button" onClick=${chat.reload}>Try again</button>${side.two && html`<button type="button" class="button" onClick=${side.close}>Close this side</button>`}<//>`;
 
   const ai = c?.provider, mine = turns.find((t) => t.state === 'working'), working = c?.status === 'working';
   const loadOlder = () => attempt(() => chat.older((list) => { const el = box.current; keep.current = el.scrollHeight - el.scrollTop; for (const m of list) seen.current.add(`m${m.seq}`); }));
   const mark = async (done) => { await attempt(() => call('chat/mark', { id, done })); toast(done ? 'Marked as done.' : 'Moved back to your chats.', { label: 'Undo', run: () => call('chat/mark', { id, done: !done }) }); };
-  const say = async (text) => { stick.current = true; const r = await call('chat/say', { id, text }); if (r.id === id) await chat.reload(); else { takeOff(); go(to(r.id)); } };
+  const say = async (text) => { stick.current = true; const r = await call('chat/say', { id, text }); if (r.id === id) await chat.reload(); else { takeOff(); side.open('chats', r.id); } };
   // The menu shows your choice at once, without waiting for the server.
   const pick = async (_, choice) => { setPicked(choice); if (await attempt(() => call('chat/pick', { id, ...choice }))) await chat.reload(); setPicked(null); };
   const answer = (ask, yes) => { box.current.focus({ preventScroll: true }); attempt(() => call('chat/answer', { id, ask, yes })); };
   // A chat from a website can be in one of the projects there. Exports often don't say which, so you can.
   const web = /-(export|live)$/.test(c?.source) ? (state?.projects || []).filter((p) => p.web === ai).sort((a, b) => a.name.localeCompare(b.name)) : [];
-  const about = d && note(d), dropIn = d?.from ? messages.findLast((m) => m.seq <= d.from.seq)?.seq : null;
+  const about = d && note(d, side), dropIn = d?.from ? messages.findLast((m) => m.seq <= d.from.seq)?.seq : null;
   // As in the groups: under your newest message, whether the AI has seen it. If it couldn't, the reason stands there instead.
   const yours = items.findLast((i) => i.role === 'user'), after = yours ? items.slice(items.indexOf(yours) + 1) : [];
   const got = after.some((i) => i.role === 'assistant') || (mine ? mine.read : working || after.some((i) => i.turn?.read)), lost = !got && after.some((i) => i.turn?.state === 'failed' && i.turn.id !== d.again?.turn);
@@ -129,20 +130,20 @@ export function Chat({ id, state }) {
   const draw = (item, i) => {
     const prev = items[i - 1], next = items[i + 1], ours = (x) => (x ? x.role || 'assistant' : null), first = ours(prev) !== ours(item);
     if (item.turn && item.turn.id === d.again?.turn) return null; // the note at the end says it all
-    if (item.turn) return item.turn.state !== 'working' ? html`<${Ended} key=${item.key} id=${id} ai=${ai} item=${item} first=${first} same=${d.same} busy=${!!mine} />`
+    if (item.turn) return item.turn.state !== 'working' ? html`<${Ended} key=${item.key} id=${id} ai=${ai} item=${item} first=${first} same=${d.same} busy=${!!mine} side=${side} />`
       : item.turn.ask ? html`<${Asks} key=${`${item.key}-${item.turn.ask.id}`} ai=${ai} first=${first} ask=${item.turn.ask} onAnswer=${(yes) => answer(item.turn.ask.id, yes)} />` : html`<${Working} key=${item.key} ai=${ai} first=${first} activity=${item.turn.activity} />`;
     const time = item.ts && item.ts - lastAt > 30 * 60_000;
     if (item.ts) lastAt = item.ts;
     const follow = ours(next) || (working && !mine ? 'assistant' : null);
     return html`${time && html`<p class="stamp" key=${`s${item.key}`}>${stamp(item.ts)}</p>`}<${Said} key=${item.key} item=${item} ai=${ai} first=${first || time} last=${follow !== item.role} fresh=${!seen.current.has(item.key)} />
       ${item === yours && !lost && html`<p class="receipt" key="receipt">${got ? 'Read' : 'Delivered'}</p>`}
-      ${item.seq != null && item.seq === dropIn && html`<p class="stamp" key="from"><b>Continued here</b>${!d.from.gone && html`<a class="link" href=${to(d.from.id)}>See the original</a>`}</p>`}`;
+      ${item.seq != null && item.seq === dropIn && html`<p class="stamp" key="from"><b>Continued here</b>${!d.from.gone && html`<a class="link" ...${side.link('chats', d.from.id)}>See the original</a>`}</p>`}`;
   };
   return html`<div class="thread"><header class="thread-head"><a class="icon-button back" href="#/chats" aria-label="All chats"><${Icon} name="left" /></a>
       ${c && html`<div class="thread-title"><${Avatar} ai=${ai} size=${40} /><span><b role="heading" aria-level="1">${c.title}</b><small>${[SOURCE[c.source] || NAME[ai], home(c), c.branch, c.source === 'chatgpt-export' && readable(c.model)].filter(Boolean).join(', ')}</small></span></div>
-      <a class="icon-button" href=${`#/groups/new?chat=${encodeURIComponent(id)}`} aria-label="Ask the group about this chat" title="Ask the group about this chat"><${Icon} name="groups" size=${21} /></a>
+      ${!side.two && html`<${SideButton} side=${side} />`}<a class="icon-button" href=${`#/groups/new?chat=${encodeURIComponent(id)}`} aria-label="Ask the group about this chat" title="Ask the group about this chat"><${Icon} name="groups" size=${21} /></a>
       <button type="button" class="icon-button" aria-label=${c.pinned ? 'Unpin chat' : 'Pin chat'} aria-pressed=${c.pinned} title=${c.pinned ? 'Unpin chat' : 'Pin chat'} onClick=${() => attempt(() => call('chat/mark', { id, pinned: !c.pinned }))}><${Icon} name="pin" size=${20} fill=${c.pinned ? 'currentColor' : 'none'} /></button>
-      <button type="button" class="button mark-done" onClick=${() => mark(c.status !== 'done')}><${Icon} name="check" size=${17} /><span>${c.status === 'done' ? 'Not done' : 'Mark as done'}</span></button>`}</header>
+      <button type="button" class="button mark-done" onClick=${() => mark(c.status !== 'done')}><${Icon} name="check" size=${17} /><span>${c.status === 'done' ? 'Not done' : 'Mark as done'}</span></button>`}${side.two && html`<${SideButton} side=${side} />`}</header>
     ${c?.tasks && html`<div class="steps"><${Bar} ai=${ai} left=${(c.tasks.done / c.tasks.total) * 100} /><small class="num">${c.tasks.done} of ${c.tasks.total} steps done</small></div>`}
     <div class="scroller" ref=${box} tabindex="0" role="log" aria-label="Messages" aria-busy=${!d || (!!mine && !mine.ask)} onScroll=${(e) => { const el = e.currentTarget; stick.current = el.scrollHeight - el.scrollTop - el.clientHeight < 80; setAway(!stick.current); }}><div class="messages">
       ${!d ? html`<${Skeleton} kind="bubbles" rows=${5} />` : html`${more && html`<button type="button" class="link more" onClick=${loadOlder}>Show earlier messages</button>`}
@@ -152,7 +153,7 @@ export function Chat({ id, state }) {
       ${!mine && !working && html`<${Again} kind="chat" id=${id} note=${d.again || (d.stopped && { ...d.stopped, providers: [d.stopped.provider], offer: () => call('chat/go-on', { id }) })} />`}`}</div></div>
     ${away && html`<button type="button" class="to-end" aria-label="Go to the newest message" onClick=${() => box.current.scrollTo({ top: box.current.scrollHeight, behavior: calm() ? 'auto' : 'smooth' })}><${Icon} name="down" /></button>`}
     ${d && html`<div class="foot">${about && html`<p class="chat-note">${about}</p>`}
-      <${Composer} placeholder=${d.same || c.source === 'app' ? `Message ${NAME[ai]}` : `Continue with ${NAME[ai]}`} label=${`Message ${NAME[ai]}`} draft=${`chat-${id}`} onSend=${say} running=${!!mine} stopLabel=${`Stop ${NAME[ai]}`} hold=${mine ? `${NAME[ai]} is still answering. Send this when it’s done, or press Stop.` : null} onStop=${() => attempt(() => call('chat/stop', { id }))}
+      <${Composer} placeholder=${d.same || c.source === 'app' ? `Message ${NAME[ai]}` : `Continue with ${NAME[ai]}`} label=${`Message ${NAME[ai]}`} draft=${`chat-${id}`} autofocus=${side.fresh} onSend=${say} running=${!!mine} stopLabel=${`Stop ${NAME[ai]}`} hold=${mine ? `${NAME[ai]} is still answering. Send this when it’s done, or press Stop.` : null} onStop=${() => attempt(() => call('chat/stop', { id }))}
         tools=${d.model && html`<${Models} who=${[{ ai, ...d.model, ...(picked && { picked }) }]} state=${state} onPick=${pick} running=${!!mine || working} />`} />
       <div class="chat-foot">${d.same && c.cwd && html`<label><span class="sr">What ${NAME[ai]} may do in this chat</span><select value=${d.may} onChange=${(e) => attempt(() => call('chat/may', { id, may: e.target.value }))}>${Object.entries(MAY).map(([k, v]) => html`<option key=${k} value=${k}>${v}</option>`)}</select></label>${d.may === 'run' ? html`<small>${HOW[ai]}</small>` : d.may === 'all' && html`<small>Anywhere on this computer.</small>`}`}
         ${web.length > 0 && html`<label class="named">Project<select value=${web.find((p) => p.key === c.projectKey)?.id || ''} onChange=${(e) => attempt(() => call('chat/mark', { id, project: e.target.value }))}><option value="">None</option>${web.map((p) => html`<option key=${p.id} value=${p.id}>${p.name}${p.unnamed && p.hint ? ` (${p.hint})` : ''}</option>`)}</select></label>`}

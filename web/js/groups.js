@@ -5,28 +5,33 @@ import { Composer, fly } from './composer.js';
 import { Again, againLine } from './again.js';
 import { Models } from './models.js';
 import { SetUp } from './setup.js';
+import { Chat } from './chat.js';
+import { SideButton, Sides, useSides } from './sides.js';
 
 /** The members of a group with their models, as the menu wants them, and the members after a choice in it. */
 const chosen = (seats, ai, choice) => seats.map((s) => (s.provider === ai ? { ...s, ...choice } : s));
 const roleName = (seat, roles) => (seat ? (seat.role === 'custom' ? seat.roleName || 'Own role' : roles?.[seat.role]?.name) || '' : '');
 
+/** What stands on one side of the page: a chat, or a group. */
+export const showSide = (state) => (kind, id, side) => (kind === 'groups' ? html`<${Thread} key=${id} id=${id} state=${state} side=${side} />` : html`<${Chat} key=${id} id=${id} state=${state} side=${side} />`);
+
 export function Groups({ state, id, query }) {
+  const s = useSides('groups', id, query);
   const rooms = useApi('rooms', ['rooms', 'room', 'room-message']);
   const ref = useRef();
   const items = rooms.data || [];
   useGlide(ref, items.map((r) => r.id).join());
-  return html`<div class="split" data-detail=${!!id}><aside class="list" aria-label="Groups">
+  return html`<div class="split" data-detail=${!!id} data-two=${!!s.right}><aside class="list" aria-label="Groups">
       <div class="list-head"><h1>Groups</h1><a class="icon-button compose" href="#/groups/new" aria-label="New group" title="New group"><${Icon} name="compose" size=${22} /></a></div>
-      ${rooms.error ? html`<${Failed} error=${rooms.error} retry=${rooms.reload} />` : rooms.loading ? html`<${Skeleton} rows=${4} />` : items.length ? html`<ul class="rows" ref=${ref}>${items.map((r) => html`<${GroupRow} key=${r.id} r=${r} on=${r.id === id} />`)}</ul>`
+      ${rooms.error ? html`<${Failed} error=${rooms.error} retry=${rooms.reload} />` : rooms.loading ? html`<${Skeleton} rows=${4} />` : items.length ? html`<ul class="rows" ref=${ref}>${items.map((r) => html`<${GroupRow} key=${r.id} r=${r} link=${s.row('groups', r.id)} />`)}</ul>`
         : html`<p class="quiet pad">Your group chats show up here.</p>`}</aside>
-    <section class="detail">${id === 'new' ? html`<${NewGroup} state=${state} query=${query} />` : id ? html`<${Thread} key=${id} id=${id} state=${state} />`
-      : html`<${Empty} icon="groups" title="Put your AIs in one room" text="Give them something to work on. Each one takes a role, they talk it through, and one of them writes the final answer."><a class="button primary" href="#/groups/new">New group</a><//>`}</section></div>`;
+    <${Sides} s=${s} draw=${showSide(state)}>${id === 'new' ? html`<${NewGroup} state=${state} query=${query} />` : html`<${Empty} icon="groups" title="Put your AIs in one room" text="Give them something to work on. Each one takes a role, they talk it through, and one of them writes the final answer."><a class="button primary" href="#/groups/new">New group</a><//>`}<//></div>`;
 }
 
-function GroupRow({ r, on }) {
+function GroupRow({ r, link }) {
   const ref = useRef();
   useLit(ref, r.updatedAt);
-  return html`<li data-key=${r.id}><a class="row" ref=${ref} data-ai=${r.last?.author} href=${`#/groups/${r.id}`} aria-current=${on ? 'true' : null}>
+  return html`<li data-key=${r.id}><a class="row" ref=${ref} data-ai=${r.last?.author} ...${link}>
         <${GroupAvatar} ais=${r.seats.map((s) => s.provider)} size=${46} /><span class="row-main"><span class="row-top"><b>${r.title}</b><time>${ago(r.updatedAt)}</time></span>
         <span class="row-text">${r.status === 'running' ? html`<${Dots} ais=${r.seats.map((s) => s.provider)} /> ${r.stage || 'Starting'}` : r.again ? againLine(r.again) : r.last ? `${r.last.author === 'you' ? 'You' : NAME[r.last.author]}: ${r.last.text}` : 'No messages'}</span></span></a></li>`;
 }
@@ -113,7 +118,7 @@ function Bubble({ item, room, roles, fresh, onRetry, onApply, running }) {
     </div></div>`;
 }
 
-function Thread({ id, state }) {
+export function Thread({ id, state, side }) {
   const { room, error, load, setRoom } = useRoom(id);
   const [info, setInfo] = useState(false);
   const [applying, setApplying] = useState(false);
@@ -123,7 +128,7 @@ function Thread({ id, state }) {
   if (room && !seen.current) seen.current = new Set(room.messages.length > 1 ? items.map((i) => i.key) : []);
   useLayoutEffect(() => { const el = scroller.current; if (el && stick.current) el.scrollTop = el.scrollHeight; });
   useEffect(() => { for (const i of items) seen.current?.add(i.key); });
-  if (error && !room) return html`<${Empty} icon="warn" title="This group can’t be shown" text=${error}><button type="button" class="button" onClick=${load}>Try again</button><//>`;
+  if (error && !room) return html`<${Empty} icon="warn" title="This group can’t be shown" text=${error}><button type="button" class="button" onClick=${load}>Try again</button>${side.two && html`<button type="button" class="button" onClick=${side.close}>Close this side</button>`}<//>`;
   const running = room?.status === 'running';
   const mine = room?.messages.filter((m) => m.author === 'you').at(-1);
   const read = mine && room.messages.some((m) => m.author !== 'you' && m.at >= mine.at);
@@ -138,15 +143,15 @@ function Thread({ id, state }) {
   const seat = async (ai, choice) => { const seats = chosen(room.seats, ai, choice); setRoom((r) => ({ ...r, seats })); if (!(await attempt(() => call('room/update', { id, seats })))) load(); };
   return html`<div class="thread" data-info=${info}><header class="thread-head"><a class="icon-button back" href="#/groups" onClick=${(e) => { e.preventDefault(); go('#/groups'); }} aria-label="All groups"><${Icon} name="left" /></a>
       ${room && html`<h1 class="holds"><button type="button" class="thread-title pressable" aria-expanded=${info} onClick=${() => setInfo(!info)}><${GroupAvatar} ais=${room.seats.map((s) => s.provider)} size=${40} /><span><b>${room.title}</b><small>${running ? room.stage || 'Starting' : room.again ? againLine(room.again) : list(room.seats.map((s) => NAME[s.provider]))}</small></span></button></h1>
-      <button type="button" class="icon-button" aria-label="Group details" title="Group details" aria-expanded=${info} onClick=${() => setInfo(!info)}><${Icon} name="info" size=${22} /></button>`}</header>
+      ${!side.two && html`<${SideButton} side=${side} />`}<button type="button" class="icon-button" aria-label="Group details" title="Group details" aria-expanded=${info} onClick=${() => setInfo(!info)}><${Icon} name="info" size=${22} /></button>`}${side.two && html`<${SideButton} side=${side} />`}</header>
     <div class="scroller" ref=${scroller} tabindex="0" role="log" aria-label="Messages" aria-busy=${!room} onScroll=${(e) => { const el = e.currentTarget; stick.current = el.scrollHeight - el.scrollTop - el.clientHeight < 80; setAway(!stick.current); }}>
       <div class="messages">${!room ? html`<${Skeleton} kind="bubbles" rows=${5} />` : items.map((i) => (i.type === 'stamp' ? html`<p class="stamp" key=${i.key}>${i.label ? html`<b>${i.label}</b> ${clock(i.at)}` : stamp(i.at)}</p>`
         : html`<${Bubble} key=${i.key} item=${i} room=${room} roles=${state?.roles} running=${running} fresh=${!seen.current.has(i.key)} onRetry=${(m) => attempt(() => call('room/retry', { id, messageId: m.id }))} onApply=${() => setApplying(true)} />${i === lastMine && html`<p class="receipt" key="receipt">${read ? 'Read' : 'Delivered'}</p>`}`))}
         ${room && !running && html`<${Again} kind="room" id=${id} note=${room.again} />`}</div></div>
     ${away && html`<button type="button" class="to-end" aria-label="Go to the newest message" onClick=${() => scroller.current.scrollTo({ top: scroller.current.scrollHeight, behavior: calm() ? 'auto' : 'smooth' })}><${Icon} name="down" /></button>`}
-    ${room && html`<${Composer} key=${id} placeholder=${running ? 'Add something while they talk' : 'Message the group'} label="Message the group" ais=${room.seats.map((s) => s.provider)} running=${running} onStop=${() => attempt(() => call('room/stop', { id }))} onSend=${say} draft=${`group-${id}`}
+    ${room && html`<${Composer} key=${id} placeholder=${running ? 'Add something while they talk' : 'Message the group'} label="Message the group" ais=${room.seats.map((s) => s.provider)} running=${running} onStop=${() => attempt(() => call('room/stop', { id }))} onSend=${say} draft=${`group-${id}`} autofocus=${side.fresh}
       tools=${html`<${Models} who=${whose(room.seats)} state=${state} onPick=${seat} running=${running} />`} />`}
-    ${info && room && html`<${Details} room=${room} state=${state} onClose=${() => setInfo(false)} />`}
+    ${info && room && html`<${Details} room=${room} state=${state} side=${side} onClose=${() => setInfo(false)} />`}
     ${applying && html`<${Apply} room=${room} free=${state?.settings.may === 'all'} onClose=${() => setApplying(false)} />`}</div>`;
 }
 
@@ -162,7 +167,7 @@ function Apply({ room, free, onClose }) {
     <div class="gap"><${One} label="AI that edits the files" seats=${able(room.seats)} value=${who} onChange=${setWho} faces /></div><//>`;
 }
 
-function Details({ room, state, onClose }) {
+function Details({ room, state, side, onClose }) {
   const [gone, setGone] = useState(false);
   const save = (patch) => attempt(() => call('room/update', { id: room.id, ...patch }));
   const join = (a) => save({ seats: [...room.seats, blank(a)] });
@@ -173,9 +178,9 @@ function Details({ room, state, onClose }) {
     <div class="add-seats"><${Join} look="button" seats=${room.seats} state=${state} onJoin=${join} /></div>
     ${able(room.seats).length > 1 && html`<h3>Final answer by</h3><${One} label="Final answer by" seats=${able(room.seats)} value=${room.lead} onChange=${(lead) => save({ lead })} />`}
     ${room.project && html`<h3>Folder</h3><a class="now" href=${`#/projects/${room.project.id}`}><span class="tile"><${Icon} name="projects" /></span><span><b>${room.project.name}</b><small>${room.project.path || 'No folder'}</small></span></a>`}
-    ${room.context.length > 0 && html`<h3>Earlier chats they can read</h3>${room.context.map((c) => html`<a class="now" key=${c.id} href=${`#/chats/${encodeURIComponent(c.id)}`}><${Avatar} ai=${c.provider} size=${28} /><span><b>${c.title}</b></span></a>`)}`}
+    ${room.context.length > 0 && html`<h3>Earlier chats they can read</h3>${room.context.map((c) => html`<a class="now" key=${c.id} ...${side.link('chats', c.id)}><${Avatar} ai=${c.provider} size=${28} /><span><b>${c.title}</b></span></a>`)}`}
     <button type="button" class="link danger apart" onClick=${() => setGone(true)}>Delete group</button>
-    ${gone && html`<${Confirm} title="Delete this group?" text=${`“${room.title}” and its ${plural(room.messages.length, 'message')} are removed from this computer. This can’t be undone.`} action="Delete group" cancel="Keep group" onClose=${() => setGone(false)} onConfirm=${async () => { await call('room/delete', { id: room.id }); go('#/groups'); toast('Group deleted.'); }} />`}</aside>`;
+    ${gone && html`<${Confirm} title="Delete this group?" text=${`“${room.title}” and its ${plural(room.messages.length, 'message')} are removed from this computer. This can’t be undone.`} action="Delete group" cancel="Keep group" onClose=${() => setGone(false)} onConfirm=${async () => { await call('room/delete', { id: room.id }); if (side.two) side.close(); else go('#/groups'); toast('Group deleted.'); }} />`}</aside>`;
 }
 
 /** A button for each AI that isn't in the group yet. One that isn't set up shows how first, and can join from there. */

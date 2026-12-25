@@ -69,17 +69,18 @@ export function readAgain(id) {
   if (q('SELECT read_to FROM chats WHERE id = ?').get(id)?.read_to === endOf(id)) q('UPDATE chats SET read_to = ? WHERE id = ?').run(`until ${lastAt(id)}`, id);
   q('DELETE FROM messages WHERE chat_id = ?').run(id);
 }
-/** The chat in front of you. The page renews this while you look at it, so a window that's gone can't hold on to it. */
-let inFront = null; // { id, until }
+/** The chats in front of you: one, or two next to each other. The page renews this while you look at them, so a window that's gone can't hold on to them. */
+const inFront = new Map(); // id → until
 export function readChat(id, on) {
-  if (on) inFront = { id, until: Date.now() + 45_000 };
-  else if (inFront?.id === id) inFront = null;
+  const now = Date.now();
+  for (const [k, until] of inFront) if (until < now) inFront.delete(k);
+  if (on) inFront.set(id, now + 45_000); else inFront.delete(id);
   return seen(id);
 }
-/** The chat you're looking at right now, or null. */
-export const front = () => (inFront && inFront.until > Date.now() ? inFront.id : null);
+/** Are you looking at this chat right now? */
+export const front = (id) => inFront.get(id) > Date.now();
 /** Something new is in this chat. If you're looking at it, you've read it. */
-export const arrived = (id) => { if (front() === id) seen(id); };
+export const arrived = (id) => { if (front(id)) seen(id); };
 /** Chats in which an AI asks whether it may do something. They count as new until you've answered. */
 export const asking = new Set();
 /** Is there a reply you haven't seen, or the reason why there is none? */
