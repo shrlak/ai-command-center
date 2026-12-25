@@ -79,14 +79,14 @@ const PAGE = { claude: (id) => `https://claude.ai/project/${encodeURIComponent(i
 const pageOf = (key) => PAGE[kindOf(key)]?.(key.slice(key.indexOf(':') + 1)) || null;
 /** ChatGPT's export doesn't say what a project is called. As long as nobody knows, its name is empty in the table, and this stands on the screen. */
 const called = (name, kind) => name || (PROVIDERS[kind] ? `${PROVIDERS[kind].name} project` : null);
-/** What the exports say about them: place → { name, about, instructions, files, quiet }. quiet: a sample that came with the account, shown only if it has chats. */
+/** What the exports say about them: place → { name, about, instructions, files, quiet }. quiet: a sample that came with the account, gone: deleted there. Both are shown only if they have chats. */
 let web = null;
 const website = () => (web ??= new Map([...Object.entries(kvGet('claude-projects') || {}).map(([id, name]) => [`claude:${id}`, { name }]), ...Object.entries(kvGet('web-projects') || {})]));
-/** Remembers projects from an export: [{ key, name, about, instructions, files, quiet }] */
+/** Remembers projects from an export: [{ key, name, about, instructions, files, quiet }]. One without a name was deleted there, so what an earlier export said about it stays for its chats. */
 export function noteProjects(list) {
   if (!list.length) return;
   const all = kvGet('web-projects') || {};
-  for (const { key, ...p } of list) all[key] = p;
+  for (const { key, ...p } of list) all[key] = p.name ? p : { ...all[key], gone: true };
   kvSet('web-projects', all); web = null;
 }
 const aboutProject = (key) => { const { about, instructions, files } = website().get(key) || inApps().get(key) || {}; return about || instructions || files?.length ? { about: about || '', instructions: instructions || '', files: files || [] } : null; };
@@ -137,7 +137,7 @@ function placesNow(rows) {
         if (!p.there && (k.there || seen(k.root))) { p.path = k.root; p.there = true; } else if (guarded(k.root) && isThere(k.root) === null) p.path ??= k.root;
       } else if (folder && !k && !p.path && guarded(folder) && isThere(folder) === null && (r.codex || same(folderName(folder), short(repo)))) p.path = folder;
     } else if (kind === 'folder') { p.path = key.slice(7); p.name = folderName(p.path); p.there = seen(p.path); }
-    else if (PROVIDERS[kind]) { const w = sites.get(key), app = inApps().get(key); p.name ??= app?.name || w?.name || (r.project?.startsWith(UNNAMED) ? null : r.project); p.url = w || (kind === 'chatgpt' && !app) ? pageOf(key) : null; }
+    else if (PROVIDERS[kind]) { const w = sites.get(key), app = inApps().get(key); p.name ??= app?.name || w?.name || (r.project?.startsWith(UNNAMED) ? null : r.project); p.url = (w && !w.gone) || (kind === 'chatgpt' && !app) ? pageOf(key) : null; }
   }
   for (const app of inApps().values()) {
     const key = mainPlace(placeOfApp(app)), kind = kindOf(key), k = key !== app.key && repoKnown(app.folders[0]), folder = key !== app.key ? k?.root || clean(app.folders[0]) : null;
@@ -148,7 +148,7 @@ function placesNow(rows) {
     }
     if (kind === 'folder' && app.name && key === folderKey(folder) && places.has(key)) places.get(key).name = app.name;
   }
-  for (const [key, w] of sites) if (!w.quiet && !places.has(key) && !yours.same.has(key)) places.set(key, { key, name: w.name, repo: null, path: null, there: null, url: pageOf(key), chats: 0, at: null });
+  for (const [key, w] of sites) if (w.name && !w.quiet && !w.gone && !places.has(key) && !yours.same.has(key)) places.set(key, { key, name: w.name, repo: null, path: null, there: null, url: pageOf(key), chats: 0, at: null });
   return places;
 }
 

@@ -132,7 +132,7 @@ function collector() {
       else if (Array.isArray(d.data_files)) links = linksIn(d);
       else if (isCloudList(d)) { const { all, added } = takeCloudList(d); n.claude += all; n.added += added; }
       else if (Array.isArray(d.conversations)) d.conversations.forEach((c) => this.take(c));
-      else if (typeof d.uuid === 'string' && typeof d.name === 'string' && ('prompt_template' in d || 'docs' in d || 'is_starter_project' in d)) { names[d.uuid] = d.name; projects.push(claudeProject(d)); }
+      else if (typeof d.uuid === 'string' && typeof d.name === 'string' && ('prompt_template' in d || 'docs' in d || 'is_starter_project' in d)) { if (d.name.trim()) names[d.uuid] = d.name; projects.push(claudeProject(d)); }
     },
     finish() {
       flush();
@@ -144,13 +144,13 @@ function collector() {
         }
         if (projects.length) { noteProjects(projects); kvSet('claude-projects', names); for (const [id, name] of Object.entries(names)) q('UPDATE chats SET project = ? WHERE project = ?').run(name, UNNAMED + id); }
       });
-      return { n, links, projects: projects.length };
+      return { n, links, projects: projects.length ? projects.filter((p) => p.name && !p.quiet).length : null };
     },
   };
 }
 const cut = (s, n) => (typeof s === 'string' ? s.trim().slice(0, n) : '');
-/** A project at claude.ai: what it's for, what Claude is told in it, and the names of its files. Their content stays in the export. */
-const claudeProject = (d) => ({ key: `claude:${d.uuid}`, name: d.name, about: cut(d.description, 2000), instructions: cut(d.prompt_template, 20_000), files: (Array.isArray(d.docs) ? d.docs : []).map((f) => cut(f?.filename || f?.name, 200)).filter(Boolean).slice(0, 200), quiet: !!d.is_starter_project });
+/** A project at claude.ai: what it's for, what Claude is told in it, and the names of its files. Their content stays in the export. A deleted one is still in there, with everything taken out. */
+const claudeProject = (d) => ({ key: `claude:${d.uuid}`, name: d.name.trim() && d.name, about: cut(d.description, 2000), instructions: cut(d.prompt_template, 20_000), files: (Array.isArray(d.docs) ? d.docs : []).map((f) => cut(f?.filename || f?.name, 200)).filter(Boolean).slice(0, 200), quiet: !!d.is_starter_project });
 
 /** The same for data that's in memory already. */
 export function importJson(data) { const all = collector(); for (const d of Array.isArray(data) ? data : [data]) all.take(d); return all.finish().n; }
@@ -238,7 +238,7 @@ async function readParts(names, open, at) {
   reading++;
   try { await takeParts(all, names, open, at); } finally { reading--; }
   const { n, links, projects } = all.finish();
-  if (projects) return { ...n, projects };
+  if (projects !== null) return { ...n, projects };
   if (n.chatgpt || n.claude || n.gemini) return n;
   if (links) return { ...n, links };
   if (names.some((x) => ACTIVITY_PAGE.test(x))) throw new Error('This Google export holds your Gemini activity as HTML. Export it again and set the “My Activity” format to JSON.');
@@ -312,9 +312,9 @@ const DAY = 24 * 60 * MIN;
 export function openLinks(now = Date.now()) {
   const all = rows(), list = all.find((r) => r.links);
   if (!list) return null;
-  const made = list.links.at || list.at, since = all.filter((r) => (r.ok?.claude || r.ok?.projects) && r.at >= made);
+  const made = list.links.at || list.at, since = all.filter((r) => (r.ok?.claude || r.ok?.projects >= 0) && r.at >= made);
   const part = (n) => base(n).replace(/\.(zip|json)$/i, '').replace(/ ?\(\d+\)$/, '');
-  let items = list.links.items.filter((i) => !since.some((r) => part(r.name) === part(i.name) || (r.ok.projects && /^projects/.test(i.name))));
+  let items = list.links.items.filter((i) => !since.some((r) => part(r.name) === part(i.name) || (r.ok.projects >= 0 && /^projects/.test(i.name))));
   // Safari unpacks a part to a plain "conversations.json", which no longer says which part it was.
   const plain = since.filter((r) => /^conversations( ?\(?\d+\)?|-\d)?\.json$/i.test(r.name)).length;
   items = items.slice(plain);

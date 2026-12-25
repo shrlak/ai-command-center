@@ -238,6 +238,12 @@ test('Claude’s projects come with an export, also those without chats', async 
   const v = await projects.view(one('Trip').id);
   assert.deepEqual([v.web, v.url, v.text], ['claude', 'https://claude.ai/project/u1', { about: 'A week in May', instructions: 'Short answers.', files: ['Map.pdf'] }]);
   assert.equal((await projects.view(one('Study plan').id)).text, null); assert.ok(!JSON.stringify(kvGet('web-projects')).includes('xxxxx'), 'the files themselves stay in the export');
+  // One that was deleted at claude.ai is still in the next export, with everything taken out. It goes away here too, unless you have chats of it.
+  const gone = (uuid) => ({ uuid, name: '', description: '', is_starter_project: false, prompt_template: '', docs: [{ uuid: 'f', filename: '', content: '' }] });
+  importJson([gone('u1'), gone('u3'), gone('u7'), talk('new4', { project_uuid: 'u8' }), gone('u8')]);
+  assert.deepEqual(names().sort(), ['claude Claude project 1', 'claude Empty soon 1', 'claude Old one 1', 'claude Trip 2']);
+  const trip = await projects.view(one('Trip').id);
+  assert.deepEqual([trip.url, trip.text.about], [null, 'A week in May'], 'its page there is gone, what was known about it stays');
 });
 
 test('5,000 chats in 120 places', () => {
