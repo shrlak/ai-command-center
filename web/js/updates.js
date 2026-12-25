@@ -11,22 +11,23 @@ const Command = ({ text }) => html`<span class="command"><code>${text}</code><bu
 
 /** What a check by hand found out, in one sentence. */
 function found({ app, tools }, name) {
-  const v = app.next?.version, bad = AIS.filter((a) => tools[a].state === 'failed').map(name), fresh = AIS.filter((a) => today(tools[a].changedAt) && Date.now() - tools[a].changedAt < 30 * 60_000).map(name);
+  const v = app.next?.version, later = AIS.filter((a) => tools[a].state === 'waiting').map(name), bad = AIS.filter((a) => tools[a].state === 'failed').map(name), fresh = AIS.filter((a) => today(tools[a].changedAt) && Date.now() - tools[a].changedAt < 30 * 60_000).map(name);
   if (app.state === 'ready') return `Version ${v} is ready to install.`;
   if (app.state === 'available') return `Version ${v} is available.`;
   if (app.state === 'failed' || app.state === 'missing') return app.error;
   if (bad.length) return `This app is up to date. ${list(bad)} couldn’t be updated.`;
+  if (later.length) return `This app is up to date. ${list(later)} ${later.length > 1 ? 'are busy right now and follow by themselves' : 'is busy right now and follows by itself'}.`;
   return `${fresh.length ? `Updated ${list(fresh)}. ` : ''}You have the newest version of everything.`;
 }
 
 export function Updates({ state, query }) {
   const d = useApi('updates', ['updates', 'limits', 'settings'], { every: 30_000 }).data;
-  const busy = !!d && (d.app.checking || AIS.some((a) => d.tools[a].state === 'updating' || d.tools[a].state === 'waiting'));
-  // Asked by hand: 'sent' until the check is seen running, then 'running', and once it's over there's an answer.
+  const busy = !!d && (d.app.checking || AIS.some((a) => d.tools[a].state === 'updating')); // one that waits for its reply doesn't keep you waiting too
+  // Asked by hand: the time, then 'running' as soon as the check is seen, and once it's over there's an answer.
   const asked = useRef(null), name = (a) => state.providers[a].tool;
-  const check = async () => { asked.current = 'sent'; if (await attempt(() => call('updates/check', {})) === null) asked.current = null; };
+  const check = async () => { asked.current = Date.now(); if (await attempt(() => call('updates/check', {})) === null) asked.current = null; };
   useEffect(() => { if (query?.check) { history.replaceState(null, '', '#/settings/updates'); check(); } }, [query]); // a new object with every click in the menu
-  useEffect(() => { if (asked.current && busy) asked.current = 'running'; else if (asked.current === 'running' && d) { asked.current = null; toast(found(d, name)); } }, [busy, d]);
+  useEffect(() => { if (asked.current && busy) asked.current = 'running'; else if (asked.current && d && (asked.current === 'running' || d.app.checkedAt >= asked.current)) { asked.current = null; toast(found(d, name)); } }, [busy, d]);
   if (!d) return html`<${Skeleton} rows=${4} />`;
   const { app, tools } = d, last = Math.max(app.checkedAt || 0, ...AIS.map((a) => tools[a].at || 0));
   return html`<section class="inset"><div><${App} app=${app} />

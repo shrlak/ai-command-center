@@ -69,14 +69,20 @@ const next = (n) => (!n?.at ? 0 : n.at + (n.fails ? Math.min(24 * HOUR, 0.5 * HO
 export const online = () => Object.values(os.networkInterfaces()).flat().some((a) => a && !a.internal && !/^(fe80|169\.254)/i.test(a.address));
 
 let round = null;
-/** One after the other, so they don't share the connection. all: also those that aren't due yet. */
+/** One after the other, so they don't share the connection. One that is writing a reply doesn't hold up the others. all: also those that aren't due yet. */
 export function updateTools({ all, changed } = {}) {
   return (round ??= (async () => {
-    for (const id of Object.keys(PROVIDERS)) {
-      if (!providerBin(id) || (!all && Date.now() < next(notes()[id]))) continue;
+    const left = new Set(Object.keys(PROVIDERS).filter((id) => providerBin(id) && (all || Date.now() >= next(notes()[id])))), used = (id) => inUse(providerBin(id));
+    const mark = (id, on) => { if (jobs[id] || (stage[id] === 'waiting') === on) return; if (on) stage[id] = 'waiting'; else delete stage[id]; emit('updates'); };
+    for (const end = Date.now() + 15 * MIN; left.size && Date.now() < end;) {
+      for (const id of left) mark(id, used(id));
+      const id = [...left].find((x) => !used(x));
+      if (!id) { await wait(500); continue; }
+      left.delete(id);
       const r = await updateTool(id);
       if (r.after && r.after !== r.before) changed?.(id);
     }
+    for (const id of left) mark(id, false); // it's tried again the next time
   })().finally(() => { round = null; }));
 }
 

@@ -39,6 +39,20 @@ test('each tool runs its own update command, and the pane says what changed', as
   await until(async () => (await a.get('state')).providers.gemini.status.version === '1.6.4');
 });
 
+test('one that is writing a reply comes last and doesn’t hold up the others', async () => {
+  world({ claude: { version: '2.1.337', update: { to: '2.1.358' } }, chatgpt: { version: '0.179.0', update: { to: '0.180.0' } } });
+  const before = Date.now();
+  process.env.ACC_FAKE_SPEED = '9';
+  try {
+    const { id } = await a.post('rooms', { seats: [{ provider: 'claude', role: 'planner' }], rounds: 0, lead: 'claude', text: 'Pick a colour.' });
+    await until(() => a.calls().some((c) => c.id === 'claude' && c.prompt?.includes('Pick a colour.'))); process.env.ACC_FAKE_SPEED = '0.01'; // only this reply takes long
+    await a.post('updates/check');
+    const d = await until(async () => { const r = await a.get('updates'); return r.tools.gemini.at > before && r.tools.chatgpt.at > before && r.tools.grok.at > before && r; });
+    assert.equal(d.tools.claude.state, 'waiting'); await a.post('room/stop', { id });
+    await until(async () => { const { claude } = (await a.get('updates')).tools; return claude.state === 'current' && claude.version === '2.1.358'; });
+  } finally { process.env.ACC_FAKE_SPEED = '0.01'; world({}); }
+});
+
 test('a tool that is too old for the app is updated as soon as it is noticed', async () => {
   const gemini = async () => (await a.get('state')).providers.gemini.status;
   world({ gemini: { version: '1.1.2', update: { to: '1.6.4' } } });

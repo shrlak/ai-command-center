@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from '/lib/preact.js';
-import { AIS, GUESTS, NAME, able, aiOf, ago, call, clock, folder, go, list, on, plural, stamp, useApi } from './data.js';
+import { AIS, GUESTS, NAME, able, aiOf, ago, call, clock, folder, go, list, on, plural, stamp, useApi, whose } from './data.js';
 import { Avatar, Confirm, Dots, Empty, Failed, GroupAvatar, Icon, Markdown, Segments, Sheet, Skeleton, attempt, calm, copy, html, spring, toast, useGlide, useLit } from './ui.js';
 import { Composer, fly } from './composer.js';
 import { Again, againLine } from './again.js';
@@ -7,8 +7,6 @@ import { Models } from './models.js';
 import { SetUp } from './setup.js';
 
 /** The members of a group with their models, as the menu wants them, and the members after a choice in it. */
-/** Duet picks its model itself. */
-const whose = (seats) => seats.filter((s) => s.provider !== 'duet').map((s) => ({ ai: s.provider, picked: s }));
 const chosen = (seats, ai, choice) => seats.map((s) => (s.provider === ai ? { ...s, ...choice } : s));
 const roleName = (seat, roles) => (seat ? (seat.role === 'custom' ? seat.roleName || 'Own role' : roles?.[seat.role]?.name) || '' : '');
 

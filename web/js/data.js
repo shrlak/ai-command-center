@@ -99,6 +99,8 @@ export const MAY = { read: 'Only read', edit: 'Edit files', run: 'Edit files and
 export const NAME = { claude: 'Claude', chatgpt: 'ChatGPT', gemini: 'Gemini', grok: 'Grok', muse: 'Muse', duet: 'Duet' };
 /** Those that only sit in group chats, and what the server knows about any of them. */
 export const GUESTS = ['muse', 'duet'];
+/** For the model menu. Duet isn't in it, because it picks its model itself. */
+export const whose = (seats) => seats.filter((s) => s.provider !== 'duet').map((s) => ({ ai: s.provider, picked: s }));
 /** Of the seats of a group, those that can write the final answer and change files. Duet only talks. */
 export const able = (seats) => { const all = seats.filter((s) => s.provider !== 'duet'); return all.length ? all : seats; };
 export const aiOf = (state, a) => state?.providers[a] || state?.guests[a];

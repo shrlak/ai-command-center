@@ -1,12 +1,12 @@
 # AI Command Center
 
-A Mac app that shows your Claude, ChatGPT and Gemini work in one place: every chat and whose turn it is, how much of each plan is left, your projects, and group chats where the three AIs work on something together. It runs on your Mac and uses your existing plans. No API keys.
+A Mac app that shows your Claude, ChatGPT, Gemini and Grok work in one place: every chat and whose turn it is, how much of each plan is left, your projects, and group chats where the AIs work on something together. Muse and Claude Duet can join the group chats. It runs on your Mac and uses your existing plans. No API keys.
 
 ## Install
 
 You need macOS 13 or newer.
 
-1. Download `AI-Command-Center-1.4.0.dmg` from the newest release of this repository and open it.
+1. Download `AI-Command-Center-1.5.0.dmg` from the newest release of this repository and open it.
 2. Drag **AI Command Center** to Applications and open it there.
 
 You can also just open the app in the disk image's window. It then offers to move itself to Applications, and replaces an older version that is there, even one that is open. Your chats and settings stay. The app can only update itself from Applications.
@@ -19,10 +19,10 @@ gh release download --repo YOUR-NAME/ai-command-center --pattern '*.dmg' --dir ~
 
 ### With Terminal instead
 
-This builds the app on your own Mac. Download `ai-command-center-1.4.0.zip`, double-click it in Downloads to unpack it, then run this:
+This builds the app on your own Mac. Download `ai-command-center-1.5.0.zip`, double-click it in Downloads to unpack it, then run this:
 
 ```bash
-bash ~/Downloads/ai-command-center-1.4.0/install.sh
+bash ~/Downloads/ai-command-center-1.5.0/install.sh
 ```
 
 If macOS asks whether Terminal may open your Downloads folder, choose Allow.
@@ -41,7 +41,7 @@ open -n -a "AI Command Center" --args --demo
 
 **Check for Updates…** in the app's menu and under the menu bar icon looks for new versions right away and says what it found. **Settings → Updates** has the same button, shows every version and has the switch. By itself, the app
 
-- keeps Claude Code, Codex and Antigravity CLI current with each company's own update command, about once a day and never while one of them is writing a reply here. Tools that Homebrew installed show the command to run instead.
+- keeps Claude Code, Codex, Antigravity CLI and Grok Build current with each company's own update command, about once a day and never while one of them is writing a reply here. Tools that Homebrew installed show the command to run instead.
 - looks every few hours for a new version of itself, downloads it and builds it next to the running one. That's a few MB, because the app frame is taken from the installed app as long as it's the same.
 - puts the new version in place while you're away: when nobody has touched the Mac for ten minutes, or its screen is locked. It waits for a reply that's being written, for a question that's open, for an import, and for a chat or group that goes on by itself once a limit has reset. What was open comes back without coming to the front, and messages you haven't sent are still there. **Restart to update** does it right away, and so does quitting.
 
@@ -57,7 +57,7 @@ bash "/Applications/AI Command Center.app/Contents/Resources/app/install.sh" --b
 
 To publish a version: raise `version` in `package.json`, say what's new in `CHANGELOG.md`, commit and push. Then press **Run workflow** on GitHub under **Actions → Release**, or push a tag such as `v1.3.0`. The workflow in `.github/workflows/release.yml` tests the app, packs the zip, makes the disk image out of it on one of GitHub's Macs, and publishes both. `npm run pack` builds the same zip here, and `npm run dmg` the disk image, on a Mac.
 
-## Connect your three plans
+## Connect your plans
 
 The app talks to each AI through its company's own command-line tool, signed in with your plan. **Settings → AIs** shows what is missing and the commands to copy.
 
@@ -66,6 +66,11 @@ The app talks to each AI through its company's own command-line tool, signed in 
 | Claude Pro | Claude Code | your Claude account |
 | ChatGPT Plus | Codex | "Sign in with ChatGPT" |
 | Google AI Pro | Antigravity CLI | the Google account that has the plan |
+| Grok, if you use it | Grok Build | your xAI account |
+| Muse, only for group chats | Muse Code | a Meta account with a [plan for Muse Code](https://dev.meta.ai/docs/muse-code/subscriptions) |
+| Claude Duet, only for group chats | Claude Code | nothing more. You allow it once in Duet |
+
+The first three are what the app is made for. The others only show up where you use them.
 
 Install each tool once, start it once, sign in. API keys in your environment are never passed on, so nothing is billed per use.
 
@@ -75,7 +80,7 @@ Everything below arrives by itself. **Settings → Sync** shows when each part l
 
 | | How it arrives |
 |---|---|
-| Claude Code, Claude Cowork, Codex and Antigravity chats | From their folders on your Mac, about 0.1 seconds after a message is written. Names and the archive of the Claude app count here too: an archived chat is done |
+| Claude Code, Claude Cowork, Codex, Antigravity and Grok Build chats | From their folders on your Mac, about 0.1 seconds after a message is written. Names and the archive of the Claude app count here too: an archived chat is done |
 | Claude Code chats in the cloud | Claude Code on your Mac is asked for them every 1 to 3 minutes while you look at the app, and every 10 minutes otherwise. See below |
 | The chats you already have on claude.ai, chatgpt.com and gemini.google.com | From each company's own export. The app finds the file in Downloads and adds what's new |
 | New chats on claude.ai, gemini.google.com and your phone | Through a connector you add to each AI, right after a reply. See below |
@@ -83,7 +88,7 @@ Everything below arrives by itself. **Settings → Sync** shows when each part l
 | The project on your screen | Its folder every 2 seconds, GitHub and Cloudflare every 15 seconds. The ones you added every 2 minutes, the others you used last every 15 minutes |
 | Memory pressure, memory use, download and upload speed | Every 2 seconds |
 
-Two limits to know about: the ChatGPT number is the Codex limit of your plan, because OpenAI doesn't publish how many messages are left on chatgpt.com. The Gemini number is the Antigravity limit, because Google doesn't publish what is left in the Gemini app. Claude's limits cover claude.ai and Claude Code together.
+Two limits to know about: the ChatGPT number is the Codex limit of your plan, because OpenAI doesn't publish how many messages are left on chatgpt.com. The Gemini number is the Antigravity limit, because Google doesn't publish what is left in the Gemini app. Claude's limits cover claude.ai, Claude Code and Claude Duet together.
 
 Memory in use counts apps, system and compressed memory. It is close to Activity Monitor's number but can differ a little. The network speed is what your Mac sends and receives at that moment, not the most your connection can do.
 
@@ -114,6 +119,7 @@ These chats run at claude.ai/code, not on your Mac. The app gets them from Claud
 - Claude Code only lists the 20 chats you used last. The app remembers every chat it has seen. An older one shows up once you use it again.
 - Very long chats start at their last summary, because Claude Code hands over nothing from before it. The website has the rest.
 - A chat you archived or deleted there stays here as it was.
+- A chat in which Claude can use your computer opens only on a device Claude trusts. The app shows the command that makes your Mac one: `claude /login` in Terminal. Then the messages come in by themselves.
 
 ## Repositories and projects
 
@@ -137,7 +143,7 @@ To find a chat's repository, the app reads Git's own files in its folder. macOS 
 
 Every chat has a message box. What happens when you write in it:
 
-- **Claude Code, Codex and Antigravity:** the same chat goes on, in its own folder and on your plan. A Codex chat in the archive comes back out of it.
+- **Claude Code, Codex, Antigravity and Grok Build:** the same chat goes on, in its own folder and on your plan. A Codex chat in the archive comes back out of it.
 - **Chats from the websites and Claude Cowork:** other apps can't write into those. Your message starts a new chat in this app that knows what was said before, and the two link to each other. The AI can't open files there.
 
 **Stop** ends a reply at once. If a reply fails, your message stays, and you can send it again. While a chat is being worked on in another window, the app waits with yours, so the two don't get in each other's way.
@@ -151,9 +157,9 @@ If your plan runs out, your message waits and is answered by itself once the lim
 Next to the send button it says which model answers next, and how much it thinks. Press it to change that, as in the AIs' own apps:
 
 - **The models your plan has**, each with a line on what it's good for. The older ones are under **More models**. If a model has a limit of its own and it's used up, the menu says until when.
-- **Effort** for Claude, **Thinking** for ChatGPT, **Thinking level** for Gemini. The one its maker recommends is marked **Default**. A higher level takes longer and uses more of your plan.
+- **Effort** for Claude, Grok and Muse, **Thinking** for ChatGPT, **Thinking level** for Gemini. The one its maker recommends is marked **Default**. A higher level takes longer and uses more of your plan.
 
-A change counts from the next reply and stays with the chat. If you switch the model in Terminal, the menu follows. The lists come from Claude Code, Codex and Antigravity themselves, so new models show up without an update of this app. The arrow keys, first letters, Return and Escape work as in every Mac menu.
+A change counts from the next reply and stays with the chat. If you switch the model in Terminal, the menu follows. The lists come from the AIs' own tools, so new models show up without an update of this app. The arrow keys, first letters, Return and Escape work as in every Mac menu.
 
 Chats in Claude's cloud keep their model, because Claude Code can't change it from here. You can at claude.ai/code.
 
@@ -164,17 +170,24 @@ The app starts with everything allowed. **Settings → AIs** changes that for al
 | Choice | What it means |
 |---|---|
 | **Everything, without asking** | They change and delete files, run commands and use the web, anywhere on your Mac. You don't see a command before it runs. The one exception is built into Claude Code: it still asks before it deletes your whole home folder or the whole folder it works in |
-| **Edit files and run commands** | Claude asks before most commands, right in the chat. ChatGPT's commands can only change the chat's folder and temporary files, and Gemini's run closed off from the rest of your Mac |
+| **Edit files and run commands** | Claude asks before most commands, right in the chat. ChatGPT's commands can only change the chat's folder and temporary files, and Gemini's run closed off from the rest of your Mac. Grok runs commands only in group chats, closed off as well |
 | **Edit files** | They change files in the chat's folder. ChatGPT may also run commands there, without internet |
 | **Only read** | They look at files in the chat's folder and change nothing |
 
+Muse is different in one point: Meta's tool can read files anywhere on your Mac with every choice. What it may change and run follows the table.
+
 ## Group chats
 
-Press **⌘N**, give each AI a role, and describe the work. They first write their own view at the same time, then reply to each other, then one of them writes the final answer. Write in between at any time. `@Claude`, `@ChatGPT` or `@Gemini` asks only that one. **Models** next to the send button sets the model of each one, also in the middle of a discussion. The next group starts with the ones you picked last.
+Press **⌘N**, give each AI a role, and describe the work. They first write their own view at the same time, then reply to each other, then one of them writes the final answer. Write in between at any time. `@Claude`, `@ChatGPT` or any other name asks only that one. **Models** next to the send button sets the model of each one, also in the middle of a discussion. The next group starts with the ones you picked last.
 
 If you pick a folder, they work in it. With **Everything, without asking**, the one that writes the final answer also does the work, and you see which files changed. The same goes for one AI you ask by name. While several write at once, they only read. With any other choice, files change only when you press **Make these changes**, and only in that folder.
 
 A group of three with one round of discussion is up to 7 replies, counted against your plans.
+
+**+ Grok**, **+ Muse** and **+ Duet** add a seat, and show what's missing if one isn't connected yet. Two things about the last two:
+
+- **Muse** only takes part in group chats. The app keeps its Contributor mode off, so Meta doesn't train on what you write. Meta gives a little less use for that.
+- **Claude Duet** only talks. It can't look into the group's folder, so the final answer and the changes come from the others. The app reaches it through a small Claude Code session named "AI Command Center" that only passes messages on. To connect it, you ask Duet once to write to that session and turn on **Always allow messages** there. The chats you already have in Duet can't show up in the app, because Claude has no way for other apps to read them.
 
 If a plan runs out in the middle, the others carry on. When the limit resets, the group picks up where it stopped: missing replies first, then the rest of the discussion and the final answer. The note in the chat says when, with **Continue now** and **Don't continue**. This works as long as the app is open and your Mac is awake, and it catches up after sleep. **Settings → AIs** turns it off.
 
@@ -185,7 +198,7 @@ The widget shows the session in progress, what is left of each plan, and how ful
 - **In the app** it is the black capsule in the corner of every tab. It also shows how fast your Mac is downloading.
 - **Above your other apps** it is a tiny strip, 26 pixels wide, at the right edge of every display, on every Space. From top to bottom:
   - The icon of the AI that is working, in a white ring that fills as its steps get done. When nothing is running, you see how many new replies there are, or a check mark.
-  - Claude, ChatGPT and Gemini, each in a ring that gets shorter as you use the plan, with the percentage that's left beneath. A number on orange is running low. A number on red under a faded logo means that nothing is left until the limit resets. It's the limit of a few hours, unless less than 15% of the week is left and that's what stops you first.
+  - Claude, ChatGPT and Gemini, and Grok if you use it, each in a ring that gets shorter as you use the plan, with the percentage that's left beneath. A number on orange is running low. A number on red under a faded logo means that nothing is left until the limit resets. It's the limit of a few hours, unless less than 15% of the week is left and that's what stops you first.
   - Memory, with a ring and the percentage in use.
 
 Click it to see the details. Drag the strip anywhere: it settles at the edge when you let go near one, and each display remembers its place. **Settings → Widget** turns the strip off, hides chat titles, hides memory and network, or hides the percentages in the menu bar.
@@ -196,7 +209,7 @@ Both are optional and need a read-only token. **Settings → GitHub** and **Sett
 
 ## Your data
 
-Everything is in `~/.ai-command-center` on your Mac: a database, and a settings file only your user can read. The app's server accepts connections from this Mac only. Your messages to a chat or a group go to Anthropic, OpenAI and Google through their own tools. Notes from website chats pass through the mailbox on your Cloudflare account, which deletes them once your Mac has them.
+Everything is in `~/.ai-command-center` on your Mac: a database, and a settings file only your user can read. The app's server accepts connections from this Mac only. Your messages to a chat or a group go to Anthropic, OpenAI, Google, xAI and Meta through their own tools. Each company only gets the chats and groups its AI takes part in. Notes from website chats pass through the mailbox on your Cloudflare account, which deletes them once your Mac has them.
 
 To uninstall, delete the app and that folder. If you set up website chats, first press **Turn off** in **Settings → Sync**, remove the connector from each AI, and delete the mailbox at Cloudflare. The link is in the same place.
 
@@ -206,7 +219,7 @@ To uninstall, delete the app and that folder. If you set up website chats, first
 npm install
 npm start        # in the browser, needs Node.js 22.15 or newer
 npm run demo     # the same with sample data
-npm test
+npm test   # with Chrome or Chromium installed, it also clicks through the pages in a real browser
 npm run check    # is every chat in the running app, with every message?
 ```
 
@@ -216,4 +229,4 @@ npm run check    # is every chat in the running app, with every message?
 
 ## Logos
 
-The Claude, ChatGPT, Codex, Gemini, Antigravity, GitHub and Cloudflare logos belong to their companies and are used here only to say which service is meant. The [Git logo](https://git-scm.com/downloads/logos) by Jason Long is licensed under [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/). This app isn't made or endorsed by any of them.
+The Claude, Claude Duet, ChatGPT, Codex, Gemini, Antigravity, Grok, Muse, GitHub and Cloudflare logos belong to their companies and are used here only to say which service is meant. The [Git logo](https://git-scm.com/downloads/logos) by Jason Long is licensed under [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/). This app isn't made or endorsed by any of them.
