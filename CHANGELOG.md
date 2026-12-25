@@ -5,6 +5,7 @@ The app shows the part for its next version under "What's new". Every version ne
 ## 1.4.0
 
 - A model menu right where you write, like in Claude, ChatGPT and Gemini: every model with a line on what it's good for, how much it thinks, and the older ones one step further. Switch at any time in the middle of a chat, and in groups for all three in one place
+- **Check for Updates…** in the app's menu and under the menu bar icon looks for new versions right away and says what it found
 - Your Claude Code chats in the cloud are here with their messages, and you can keep writing in them right in the app
 - Chats are arranged by repository
 - Projects appear by themselves: every repository and folder your AIs work in, your projects in Codex, Antigravity and Cowork, and those at claude.ai and chatgpt.com from an export

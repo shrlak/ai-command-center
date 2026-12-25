@@ -39,7 +39,7 @@ open -n -a "AI Command Center" --args --demo
 
 ## Updates
 
-**Settings → Updates** shows every version and has the switch. By itself, the app
+**Check for Updates…** in the app's menu and under the menu bar icon looks for new versions right away and says what it found. **Settings → Updates** has the same button, shows every version and has the switch. By itself, the app
 
 - keeps Claude Code, Codex and Antigravity CLI current with each company's own update command, about once a day and never while one of them is writing a reply here. Tools that Homebrew installed show the command to run instead.
 - looks every few hours for a new version of itself, downloads it and builds it next to the running one. That's a few MB, because the app frame is taken from the installed app as long as it's the same.

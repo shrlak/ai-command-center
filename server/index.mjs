@@ -158,7 +158,7 @@ const routes = {
   },
   'GET /api/updates': () => ({ auto: publicSettings().updates.auto, app: appUpdate.appUpdate(), tools: tools(Object.fromEntries(Object.values(limits.overview()).map((p) => [p.id, p.status.version]))) }),
   // Both take a while. What happens shows up on the page by itself.
-  'POST /api/updates/check': () => { appUpdate.checkApp(); updateTools({ all: true, changed: toolChanged }); return {}; },
+  'POST /api/updates/check': () => { appUpdate.checkApp({ asked: true }); updateTools({ all: true, changed: toolChanged }); return {}; },
   'POST /api/updates/download': () => { appUpdate.checkApp({ fetchIt: true }); return {}; },
   'POST /api/updates/restart': ({ body }) => { need(appUpdate.pendingInstall(), 'No new version is ready.'); restartToUpdate(body.on !== false); return {}; },
   'POST /api/mailbox/off': () => { mail.turnOff(); emit('settings'); return {}; },

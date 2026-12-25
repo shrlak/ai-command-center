@@ -350,7 +350,16 @@ test('the version that was left by hand isn’t offered again', async () => {
   startAppUpdates();
   assert.equal(pendingInstall(), null);
   assert.equal((await look()).state, 'current');
-  fs.rmSync(path.join(updates, 'skip'));
+  // Unless you look for new versions yourself: then it's there, but still nothing happens without a click.
+  const r = await look({ asked: true });
+  assert.deepEqual([r.state, r.next.version], ['available', NEXT]); assert.deepEqual(leftovers(), []);
+  assert.ok(fs.existsSync(path.join(updates, 'skip')));
+  await a.post('updates/download');
+  await until(async () => (await a.get('updates')).app.state === 'ready');
+  assert.ok(!fs.existsSync(path.join(updates, 'skip')), 'asked for again, so it counts again');
+  assert.equal(pendingInstall().version, NEXT);
+  fs.rmSync(path.join(updates, NEXT), { recursive: true, force: true });
+  startAppUpdates();
 });
 
 test('with automatic updates off, a new version waits for a click', async () => {

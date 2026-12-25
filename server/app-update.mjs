@@ -34,7 +34,7 @@ const readJson = (f) => { try { return JSON.parse(fs.readFileSync(f, 'utf8')); }
 class Missing extends Error { constructor(what, message) { super(message); this.what = what; } }
 
 // ---- Finding a new version ----
-async function newest() {
+async function newest(asked) {
   const who = await githubStatus(true);
   if (!who.connected) { if (who.error) throw new Error(who.error); throw new Missing('github', 'Connect GitHub, so the app can look for new versions in your own account.'); }
   const repo = PKG.updates?.repo || `${who.login}/${NAME}`;
@@ -51,10 +51,10 @@ async function newest() {
   const file = plain(version) && (r.assets || []).find((a) => a.name === `${NAME}-${version}.zip`);
   const sum = /^sha256:([0-9a-f]{64})$/.exec(file?.digest || '')?.[1];
   if (!sum || !Number.isInteger(file.id) || !(file.size > 0 && file.size <= MAX_ZIP)) throw new Missing('other', `The newest release in ${repo} doesn’t hold this app, so nothing was changed.`);
-  if (version === skipped()) return null;
+  if (version === skipped() && !asked) return null;
   return { version, sum, size: file.size, file: `/repos/${repo}/releases/assets/${file.id}`, repo, notes: String(r.body || '').trim().slice(0, 6000), url: `https://github.com/${repo}/releases/tag/${encodeURIComponent(r.tag_name)}`, at: Date.parse(r.published_at) || null };
 }
-/** After going back one version by hand, the one that was left isn't offered again. */
+/** After going back one version by hand, the one that was left isn't offered again, unless you look for new versions yourself. */
 const skipped = () => { try { return fs.readFileSync(path.join(DIR, 'skip'), 'utf8').trim(); } catch { return null; } };
 
 // ---- Getting it ----
@@ -199,18 +199,19 @@ function set(patch) { const was = announced(); now = { ...now, ...patch }; emit(
 /** The version to mention outside of Settings: only one that the user can do something with. */
 export const announced = () => ready?.version || (now.state === 'available' ? now.next.version : null);
 
-/** fetchIt: download it too, whatever the switch says. */
-export function checkApp({ fetchIt } = {}) {
+/** asked: you looked for it yourself. fetchIt: download it too, whatever the switch says. */
+export function checkApp({ asked, fetchIt } = {}) {
   return (job ??= (async () => {
     set({ state: now.state === 'available' ? 'available' : 'checking', error: null, missing: null });
     try {
       if (BUNDLE && fixed()) throw new Missing('place', 'The app can’t update itself from where it is now. Move it to your Applications folder.');
-      const found = await newest();
+      const found = await newest(asked || fetchIt), left = found?.version === skipped();
       kvSet('app-update-checked', Date.now());
       if (!found) set({ state: 'current', next: null });
       else if (ready?.version === found.version) set({ state: 'ready', next: null });
-      else if (!BUNDLE || !(settings().updates.auto || fetchIt)) set({ state: 'available', next: found });
+      else if (!BUNDLE || !(fetchIt || (settings().updates.auto && !left))) set({ state: 'available', next: found });
       else {
+        if (left) fs.rmSync(path.join(DIR, 'skip'), { force: true });
         set({ state: 'downloading', next: found });
         await get({ ...found, asked: fetchIt });
         const before = announced();
@@ -249,6 +250,6 @@ export function startAppUpdates() {
     if (type !== 'settings' || job) return;
     // GitHub was just connected, or updates were just switched on: no need to wait for the next turn.
     if (now.missing === 'github') githubStatus().then((s) => { if (s.connected) due = 0; });
-    else if (BUNDLE && now.state === 'available' && settings().updates.auto) due = 0;
+    else if (BUNDLE && now.state === 'available' && now.next.version !== skipped() && settings().updates.auto) due = 0;
   });
 }

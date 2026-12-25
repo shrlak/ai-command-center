@@ -232,6 +232,8 @@ const machine = () => {
     n && `Network: ${speed(n.down)} down, ${speed(n.up)} up`,
   ].filter(Boolean);
 };
+/** Settings opens, looks for new versions right away and says what it found. */
+const checkItem = () => ({ label: 'Check for Updates…', click: () => openMain('#/settings/updates?check=now') });
 /** Only there when a new version is waiting. */
 const restartItem = () => (update ? [{ label: 'Restart to Update', click: () => server?.postMessage({ restart: true }) }] : []);
 let shown = '', listed = '', menuOpen = false;
@@ -273,6 +275,7 @@ function showTray() {
     { label: 'New Group', click: () => openMain('#/groups/new') },
     { label: 'Show Widget', type: 'checkbox', checked: live.ui.widget, click: () => setUi({ widget: !live.ui.widget }) },
     { label: 'Settings…', click: () => openMain('#/settings') },
+    checkItem(),
     ...restartItem(),
     { type: 'separator' },
     { label: 'Quit AI Command Center', click: () => app.quit() },
@@ -284,7 +287,7 @@ function showTray() {
 function buildMenu() {
   const tab = (label, hash, n) => ({ label, accelerator: `CmdOrCtrl+${n}`, click: () => openMain(hash) });
   Menu.setApplicationMenu(Menu.buildFromTemplate([
-    ...(MAC ? [{ label: app.name, submenu: [{ role: 'about' }, ...restartItem(), { type: 'separator' }, { label: 'Settings…', accelerator: 'Cmd+,', click: () => openMain('#/settings') }, { type: 'separator' }, { role: 'hide' }, { role: 'hideOthers' }, { role: 'unhide' }, { type: 'separator' }, { role: 'quit' }] }] : []),
+    ...(MAC ? [{ label: app.name, submenu: [{ role: 'about' }, checkItem(), ...restartItem(), { type: 'separator' }, { label: 'Settings…', accelerator: 'Cmd+,', click: () => openMain('#/settings') }, { type: 'separator' }, { role: 'hide' }, { role: 'hideOthers' }, { role: 'unhide' }, { type: 'separator' }, { role: 'quit' }] }] : []),
     { label: 'File', submenu: [{ label: 'New Group', accelerator: 'CmdOrCtrl+N', click: () => openMain('#/groups/new') }, { label: 'Connect or Import Chats…', click: () => openMain('#/settings/sync') }, { type: 'separator' }, MAC ? { role: 'close' } : { role: 'quit' }] },
     { role: 'editMenu' },
     { label: 'View', submenu: [tab('Home', '#/home', 1), tab('Groups', '#/groups', 2), tab('Chats', '#/chats', 3), tab('Usage', '#/usage', 4), tab('Projects', '#/projects', 5), { type: 'separator' }, { label: 'Show Widget', type: 'checkbox', checked: live?.ui.widget !== false, click: () => setUi({ widget: !live?.ui.widget }) }, { type: 'separator' }, { role: 'reload' }, { role: 'resetZoom' }, { role: 'zoomIn' }, { role: 'zoomOut' }, { type: 'separator' }, { role: 'togglefullscreen' }] },

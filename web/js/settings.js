@@ -10,7 +10,7 @@ const Line = ({ name, hint, children, tall }) => html`<div class=${`line${tall |
 const Command = ({ text }) => html`<span class="command"><code>${text}</code><button type="button" class="link" onClick=${async () => { await copy(text); toast('Command copied. Paste it into Terminal.'); }}>Copy</button></span>`;
 const save = (patch, done) => attempt(() => call('settings', patch), done);
 
-export function Settings({ state, id, live }) {
+export function Settings({ state, id, live, query }) {
   const known = (p) => PANES.some(([x]) => x === p) && p;
   const pane = known(id) || known(localStorage.pane) || 'general';
   if (id) localStorage.pane = pane;
@@ -19,7 +19,7 @@ export function Settings({ state, id, live }) {
   useLayoutEffect(() => center(ref.current, ref.current.querySelector('[aria-selected="true"]')), [pane]);
   const key = (e) => { const i = PANES.findIndex(([p]) => p === pane), d = { ArrowRight: 1, ArrowLeft: -1 }[e.key], n = d ? (i + d + PANES.length) % PANES.length : e.key === 'Home' ? 0 : e.key === 'End' ? PANES.length - 1 : null; if (n === null) return; e.preventDefault(); go(`#/settings/${PANES[n][0]}`); ref.current.children[n].focus(); };
   return html`<div class="settings"><div class="panes" role="tablist" aria-label="Settings" ref=${ref} onKeyDown=${key}>${PANES.map(([p, name, icon]) => html`<button type="button" key=${p} role="tab" id=${`tab-${p}`} aria-selected=${p === pane} aria-controls="pane" tabindex=${p === pane ? 0 : -1} onClick=${() => go(`#/settings/${p}`)}><span class="pane-icon">${icon}</span>${name}${p === 'updates' && live?.update && html`<i class="mark"><span class="sr">, new version</span></i>`}</button>`)}</div>
-    <div class="pane" id="pane" role="tabpanel" aria-labelledby=${`tab-${pane}`} key=${pane}><h1>${PANES.find(([p]) => p === pane)[1]}</h1>${state ? html`<${View} state=${state} />` : html`<${Skeleton} rows=${4} />`}</div></div>`;
+    <div class="pane" id="pane" role="tabpanel" aria-labelledby=${`tab-${pane}`} key=${pane}><h1>${PANES.find(([p]) => p === pane)[1]}</h1>${state ? html`<${View} state=${state} query=${query} />` : html`<${Skeleton} rows=${4} />`}</div></div>`;
 }
 
 function General({ state }) {
