@@ -31,7 +31,7 @@ const WHY = {
   old: 'This version of Claude Code is too old for it. Update it under Settings, Updates.',
   changed: 'Claude Code shows the list in a way this version of the app can’t read.',
   gone: 'This chat is no longer at claude.ai.',
-  trusted: 'Claude can use your computer in this chat, so it opens it only on devices you trust. To make this computer one, open Claude Code in Terminal, type /login and sign in again.',
+  trusted: 'Claude can use your computer in this chat, so it only opens on a trusted device. Run “claude /login” in Terminal and sign in again. That makes this computer one.',
 };
 /** words: what Claude Code says itself. That's the best there is when the app doesn't know the reason. */
 const problem = (why, words) => { const said = why === 'service' && lastLine(words, 200).replace(/^error:\s*/i, ''); return Object.assign(new Error(said ? `Claude Code couldn’t fetch this chat. It says: “${said}” The app tries again by itself.` : WHY[why]), { why }); };
@@ -280,9 +280,12 @@ async function load(k, fresh = true) {
 const wanted = new Map();
 let current = null, rest = null, fails = 0;
 /** sent: you've written in this chat, so there will be more to fetch soon. again: you've pressed “Try again”. */
+const refused = new Map(), needsTrust = (k) => /trusted device/i.test(k.error || '');
 export function wantCloud(id, { sent, again } = {}) {
   const k = one(q('SELECT native_id FROM chats WHERE id = ?').get(id)?.native_id), now = Date.now();
-  if (!k || (!sent && !again && ((k.loaded_at && !k.stale) || k.next_at > now))) return;
+  // You may have signed in since then, so opening such a chat is reason enough to try it.
+  const signIn = k && needsTrust(k) && now - (refused.get(k.id) || 0) > 30 * SEC;
+  if (!k || (!sent && !again && !signIn && ((k.loaded_at && !k.stale) || k.next_at > now))) return;
   if (again) q('UPDATE cloud SET next_at = NULL, error = NULL WHERE id = ?').run(k.id);
   if (sent || !wanted.has(k.id)) wanted.set(k.id, { sent, until: now + (sent ? 10 : 1) * MIN, every: 8 * SEC });
 }
@@ -292,7 +295,7 @@ function next(who, pace) {
   rest ??= now + 8 * SEC * pace; // the app has enough to do in its first seconds
   for (const [id, w] of wanted) {
     const k = one(id);
-    if (!k || now > w.until) { wanted.delete(id); continue; }
+    if (!k || now > w.until || (w.open && front() !== chatId(id))) { wanted.delete(id); continue; }
     if (now - (w.last || 0) >= Math.max(w.every * pace, 3 * (k.took || 0))) { w.last = now; return k; }
   }
   if (now < rest) return null;
@@ -321,8 +324,11 @@ export function nextLoad(who, pace = 1) {
     fails += only ? 0 : 1; rest = Date.now() + (only ? 2.5 * SEC : Math.min(30 * MIN, 15 * SEC * 2 ** Math.min(7, fails))) * pace;
     q('UPDATE cloud SET tries = ?, next_at = ?, error = ?, gone = MAX(gone, ?) WHERE id = ?').run(tries, Date.now() + (gone ? 365 * DAY : (only ? 6 * HOUR : Math.min(DAY, MIN * 2 ** tries)) * pace), e.why ? e.message : WHY.service, gone ? 1 : 0, k.id);
     if (gone) q('UPDATE chats SET done_at = ? WHERE id = ? AND done_at IS NULL').run(Date.now(), chatId(k.id));
-    const w = wanted.get(k.id);
-    if (w?.sent && !gone) w.every *= 2; else wanted.delete(k.id);
+    const w = wanted.get(k.id), at = chatId(k.id);
+    if (e.why === 'trusted') refused.set(k.id, Date.now());
+    if (w?.sent && !gone) w.every *= 2;
+    else if (e.why === 'trusted' && front() === at) wanted.set(k.id, { until: w?.open ? w.until : Date.now() + 15 * MIN, every: 30 * SEC, last: Date.now(), open: true }); // the steps are on the screen, so it shows up soon after you've signed in
+    else wanted.delete(k.id);
     return { id: chatId(k.id), changed: true, quiet: false };
   }).finally(() => { current = null; });
 }
@@ -341,7 +347,7 @@ export async function sendToCloud(id, text, signal) {
 /** What the chat page has to know: are its messages here, why not, and is a part of them missing? */
 export function cloudView(id) {
   const k = one(q('SELECT native_id FROM chats WHERE id = ?').get(id)?.native_id);
-  return k ? { here: !!k.loaded_at, error: k.loaded_at ? null : k.error, cut: !!k.cut, gone: k.gone === 1 } : null;
+  return k ? { here: !!k.loaded_at, error: k.loaded_at ? null : k.error, cut: !!k.cut, gone: k.gone === 1, ...(!k.loaded_at && needsTrust(k) && { trust: true }) } : null;
 }
 export const cloudCount = () => ({ ...q('SELECT COUNT(*) total, COUNT(loaded_at) here FROM cloud WHERE gone < 2').get() });
 

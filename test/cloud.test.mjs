@@ -8,7 +8,7 @@ import { app, until, zip } from './helper.mjs';
 process.env.ACC_PACE = '0.05';
 const { get, post } = await app(), chatOf = (n) => get(`chat?id=${encodeURIComponent(id(n))}`);
 const cloud = await import('../server/sources/claude-cloud.mjs'), { screenOf } = await import('../server/screen.mjs');
-const { q } = await import('../server/db.mjs'), { getChat, listChats } = await import('../server/store.mjs');
+const { q } = await import('../server/db.mjs'), { getChat, listChats, readChat } = await import('../server/store.mjs');
 const { importFile } = await import('../server/sources/imports.mjs'), { SCRATCH_DIR, saveSettings } = await import('../server/config.mjs');
 const MIN = 60_000, HOUR = 60 * MIN, DAY = 24 * HOUR;
 
@@ -158,12 +158,32 @@ test('a chat that can’t be fetched says why, in Claude Code’s own words, and
 test('a chat that Claude opens only on trusted devices says what to do, and holds nothing up', async () => {
   set([{ ...chat(310, 'On my computer', 'sample/old-things', 5 * MIN), trusted: true }, chat(311, 'The next one', 'sample/old-things', 6 * MIN), ...there()]);
   await cloud.syncClaudeCloud(); await fetchAll();
-  assert.match((await chatOf(310)).cloud.error, /only on devices you trust.*type \/login/);
+  const { cloud: before } = await chatOf(310);
+  assert.match(before.error, /only opens on a trusted device.*claude \/login/); assert.equal(before.trust, true);
   assert.deepEqual(texts(311), ['you: Question 311', 'claude: Answer 311']);
   change(310, (c) => { c.trusted = false; });
   await post('cloud/fetch', { id: id(310) });
   await until(async () => { await cloud.nextLoad('main', 0.0001); return texts(310).length; });
-  assert.equal((await chatOf(310)).cloud.error, null);
+  const { cloud: after } = await chatOf(310);
+  assert.deepEqual([after.error, after.trust], [null, undefined]);
+});
+
+test('such a chat comes in by itself after the sign-in, while it’s open or when it’s opened again', async () => {
+  set([{ ...chat(312, 'Also on my computer', 'sample/old-things', 5 * MIN), trusted: true }, ...there()]);
+  await cloud.syncClaudeCloud(); await fetchAll(); await cloud.nextLoad('main', 0.0001);
+  const error = () => q('SELECT error, tries FROM cloud WHERE id = ?').get(sid(312));
+  assert.match(error().error, /trusted device/);
+  // The words 1.4.0 has stored are understood as well.
+  q('UPDATE cloud SET error = ?, next_at = ? WHERE id = ?').run('Claude Code couldn’t fetch this chat. It says: “elevated session requires a trusted device” The app tries again by itself.', Date.now() + 9 * 3600e3, sid(312));
+  assert.equal((await chatOf(312)).cloud.trust, true);
+  readChat(id(312), true); // you're looking at it
+  await post('cloud/fetch', { id: id(312) });
+  const before = error().tries;
+  await until(async () => { await cloud.nextLoad('main', 0.0001); return error().tries >= before + 2; }); // it goes on trying while the steps are on the screen
+  change(312, (c) => { c.trusted = false; });
+  await until(async () => { await cloud.nextLoad('main', 0.0001); return texts(312).length; });
+  assert.equal((await chatOf(312)).cloud.error, null);
+  readChat(id(312), false);
 });
 
 test('asks before it lets Claude Code use its folder, unless the AIs may do everything', async () => {
