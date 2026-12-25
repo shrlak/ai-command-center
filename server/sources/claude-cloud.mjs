@@ -32,7 +32,8 @@ const WHY = {
   changed: 'Claude Code shows the list in a way this version of the app can’t read.',
   gone: 'This chat is no longer at claude.ai.',
 };
-const problem = (why) => Object.assign(new Error(WHY[why]), { why });
+/** words: what Claude Code says itself. That's the best there is when the app doesn't know the reason. */
+const problem = (why, words) => { const said = why === 'service' && lastLine(words, 200).replace(/^error:\s*/i, ''); return Object.assign(new Error(said ? `Claude Code couldn’t fetch this chat. It says: “${said}” The app tries again by itself.` : WHY[why]), { why }); };
 const claude = () => { const bin = providerBin('claude'); if (!bin) throw problem('missing'); if (process.platform === 'win32') throw problem('windows'); return bin; };
 
 const chatId = (id) => `${CLOUD}:${id}`;
@@ -251,7 +252,7 @@ async function load(k, fresh = true) {
     const repo = /from a checkout of (\S+?)\.?$/m.exec(says)?.[1];
     if (repo && fresh && repo !== k.repo) { q('UPDATE cloud SET repo = ? WHERE id = ?').run(repo, k.id); return load({ ...k, repo }, false); }
     if (/remote control session/i.test(says)) { q('UPDATE cloud SET gone = 2 WHERE id = ?').run(k.id); q('DELETE FROM chats WHERE id = ? AND message_count = 0').run(id); return 1; }
-    throw problem(reasonOf(says));
+    throw problem(reasonOf(says), says);
   }
   const file = [copies(ROOM), copies(COPY)].map((d) => path.join(d, `${a.session_id}.jsonl`)).find((f) => fs.existsSync(f)) || walk(claudeCodeRoot(), 1, (n) => n === `${a.session_id}.jsonl`)[0]?.[0];
   if (!file) throw problem('service');

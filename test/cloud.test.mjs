@@ -142,6 +142,19 @@ test('a chat that moved to another repository, and one that was deleted', async 
   assert.deepEqual(texts(102), ['you: Question 102', 'claude: Answer 102'], 'what the app has, it keeps');
 });
 
+test('a chat that can’t be fetched says why, in Claude Code’s own words, and comes later', async () => {
+  set([...there(), chat(300, 'Out of reach', 'sample/old-things', 20 * MIN)]);
+  await cloud.syncClaudeCloud();
+  world({ cloud: { fails: true } });
+  cloud.wantCloud(id(300), { again: true });
+  await until(async () => { await cloud.nextLoad('main', 0.0001); return q('SELECT error FROM cloud WHERE id = ?').get(sid(300)).error; });
+  assert.equal((await chatOf(300)).cloud.error, 'Claude Code couldn’t fetch this chat. It says: “Unable to connect to API” The app tries again by itself.');
+  world({});
+  await fetchAll();
+  await until(async () => { cloud.wantCloud(id(300), { again: true }); await cloud.nextLoad('main', 0.0001); return texts(300).length; });
+  assert.deepEqual([texts(300), (await chatOf(300)).cloud.error], [['you: Question 300', 'claude: Answer 300'], null]);
+});
+
 test('asks before it lets Claude Code use its folder, unless the AIs may do everything', async () => {
   saveSettings({ may: 'read' });
   world({ cloud: { trust: true } });

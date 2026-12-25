@@ -49,7 +49,7 @@ function lines(file) {
   return out;
 }
 /** What a tool writes into a chat itself starts with a tag or one of these lines. */
-const byTool = (text) => /^\s*(<[a-z][\w-]*|\[Request interrupted|# AGENTS\.md|No response requested\.?\s*$|$)/i.test(text);
+const byTool = (text) => /^\s*(<\/?[a-z][\w-]*|\[Request interrupted|# AGENTS\.md|No response requested\.?\s*$|$)/i.test(text);
 const count = { queued: 0, frames: 0, asked: 0 };
 /** What kind of line a message comes from: the names of its fields, how long it is and the shape of its first characters. No words. */
 const formOf = (d, text) => `${Object.keys(d).filter((k) => !/^(uuid|parentUuid|timestamp|sessionId|session_id|version|cwd|gitBranch|requestId|slug)$/.test(k)).join()} ${text.length} ${text.slice(0, 12).replace(/\p{L}/gu, 'a').replace(/\d/g, '0').replace(/\s/g, ' ')}`;
@@ -65,7 +65,7 @@ function fromClaude(file) {
     const text = parts.filter((p) => p.type === 'text' && p.text).map((p) => p.text).join('\n\n');
     const files = !parts.some((p) => p.type === 'tool_result') && parts.some((p) => p.type === 'image' || p.type === 'document');
     if (queued) count.queued += 1;
-    if (text.trim() || files) said.push({ role: queued ? 'user' : d.type, ts: Date.parse(d.timestamp) || null, text, files, form: () => formOf(d, text) });
+    if (text.trim() || files) said.push({ uuid: d.uuid, role: queued ? 'user' : d.type, ts: Date.parse(d.timestamp) || null, text, files, form: () => formOf(d, text) });
   }
   return said;
 }
@@ -100,16 +100,25 @@ async function comparison(port) {
   async function compare(source, id, said) {
     const real = said.filter((m) => m.files || !byTool(m.text));
     if (!real.length && !shown.has(id)) return; // nobody said anything in there
-    const t = (totals[source] ??= { chats: 0, complete: 0, messages: 0 }); t.chats += 1; t.messages += real.length; known.add(id);
-    if (!shown.has(id)) { odd.push({ source, what: 'not in the app', messages: real.length }); return; }
+    // When a chat goes on in a new file, Claude copies what was said before. The copies of a message count as one.
+    const each = [...Map.groupBy(real, (m) => m.uuid || m).values()];
+    const t = (totals[source] ??= { chats: 0, complete: 0, messages: 0 }); t.chats += 1; t.messages += each.length; known.add(id);
+    if (!shown.has(id)) { odd.push({ source, what: 'not in the app', messages: each.length }); return; }
     const have = await messages(id), used = new Set(), texts = new Set(have.map((m) => m.role + squash(m.text))); let missing = 0, different = 0;
-    for (const m of real) {
-      const same = have.filter((x) => x.role === m.role && x.ts === m.ts && !used.has(x.seq)), one = same.find((x) => agrees(m, x.text)) || same[0], ok = one && agrees(m, one.text);
-      if (one) { used.add(one.seq); if (!ok) different += 1; } else if (!texts.has(m.role + squash(m.text))) missing += 1; else continue;
-      if (!ok && forms.length < 60) forms.push({ source, what: one ? 'different' : 'missing', role: m.role, form: m.form?.(), ...(one && { shown: one.text.length, stored: m.text.length, sameUntil: [...squash(m.text)].findIndex((c, i) => c !== squash(one.text)[i]) }) });
+    for (const copies of each) {
+      let best = null;
+      for (const m of copies) {
+        const same = have.filter((x) => x.role === m.role && x.ts === m.ts && !used.has(x.seq)), one = same.find((x) => agrees(m, x.text)) || same[0], ok = !!one && agrees(m, one.text);
+        if (one && (!best || (ok && !best.ok))) best = { m, one, ok };
+      }
+      if (best) used.add(best.one.seq);
+      if (best?.ok || (!best && copies.some((m) => texts.has(m.role + squash(m.text))))) continue;
+      if (best) different += 1; else missing += 1;
+      const m = best?.m || copies[0], one = best?.one;
+      if (forms.length < 60) forms.push({ source, what: one ? 'different' : 'missing', copies: copies.length, role: m.role, form: m.form?.(), ...(one && { shown: one.text.length, stored: m.text.length, sameUntil: [...squash(m.text)].findIndex((c, i) => c !== squash(one.text)[i]) }) });
     }
     count.frames += have.filter((m) => m.role === 'user' && FRAME.test(m.text)).length;
-    if (missing || different) odd.push({ source, what: 'not the same', messages: real.length, shown: have.length, missing, different }); else t.complete += 1;
+    if (missing || different) odd.push({ source, what: 'not the same', messages: each.length, shown: have.length, missing, different }); else t.complete += 1;
   }
 
   const sessions = inside(path.join(CLAUDE, 'projects')).filter((e) => e.isDirectory() && !ours(e.name)).flatMap((e) => below(path.join(CLAUDE, 'projects', e.name), 0, /^(?!agent-).*\.jsonl$/));
