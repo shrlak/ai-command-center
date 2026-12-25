@@ -2,61 +2,31 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { askAgent } from './agents.mjs';
-import { NODE, launch, lastLine, parseLine, providerBin, run, stopTree } from './cli.mjs';
+import { NODE, converse, lastLine, parseLine, providerBin, run } from './cli.mjs';
 import { DATA_DIR, HOME, PROVIDERS, SCRATCH_DIR, VERSION } from './config.mjs';
 import { kvGet, kvSet, q } from './db.mjs';
 import { emit } from './events.mjs';
 import { antigravityWindows, claudeUsageText, claudeWindows, codexWindows, grokWindows, limitsFor, recordLimits } from './limit-store.mjs';
 import { askModels, codexModelList, grokModelList, modelsOf } from './models.mjs';
 import { CODEX_PROJECTS, noteCodexProjects } from './sources/app-projects.mjs';
+import { GROK_PLAN, GROK_SERVICE } from './sources/grok.mjs';
 
 const status = Object.fromEntries(Object.keys(PROVIDERS).map((id) => [id, null]));
 
-/** A short conversation with the service that a tool offers to other apps, one line each way. calls: what to ask, once hello is answered. The answers come by method, or by `as` where one is asked several times. No model is called. */
-function talk(bin, args, { name, hello, ready, calls, timeout = 20_000 }) {
-  return new Promise((resolve, reject) => {
-    const child = launch(bin, args, { cwd: SCRATCH_DIR });
-    const out = {};
-    let buf = '', err = '';
-    const end = (fn) => { clearTimeout(timer); stopTree(child); fn(); };
-    const timer = setTimeout(() => end(() => reject(new Error(`${name} didn’t answer in time`))), timeout);
-    const send = (o) => child.stdin.write(`${JSON.stringify({ jsonrpc: '2.0', ...o })}\n`);
-    child.stdin.on('error', () => {});
-    child.stderr.setEncoding('utf8').on('data', (d) => { err = (err + d).slice(-4000); });
-    child.on('error', (e) => end(() => reject(e)));
-    child.on('close', () => { clearTimeout(timer); reject(new Error(lastLine(err) || `${name} closed unexpectedly`)); });
-    child.stdout.setEncoding('utf8').on('data', (d) => {
-      buf += d;
-      let i;
-      while ((i = buf.indexOf('\n')) >= 0) {
-        const m = parseLine(buf.slice(0, i)); buf = buf.slice(i + 1);
-        if (!m || m.id === undefined || m.method) continue;
-        if (m.id === 0) {
-          if (m.error) return end(() => reject(new Error(m.error.message || `${name} didn’t start`)));
-          out.hello = m.result;
-          if (ready) send(ready);
-          calls.forEach((c, n) => send({ id: n + 1, method: c.method, params: c.params ?? {} }));
-          continue;
-        }
-        const c = calls[m.id - 1];
-        if (c) out[c.as || c.method] = m.error ? { error: m.error.message } : m.result;
-        if (calls.every((x) => (x.as || x.method) in out)) end(() => resolve(out));
-      }
-    });
-    send({ id: 0, method: 'initialize', params: hello });
-  });
+/** Asks a tool's service a few things and says goodbye. The answers come by method, or by `as` where one is asked several times. */
+async function talk(bin, args, { calls, ...how }) {
+  const t = converse(bin, args, { cwd: SCRATCH_DIR, ...how }), out = {};
+  try {
+    out.hello = await t.hello;
+    await Promise.all(calls.map(async (c) => { out[c.as || c.method] = await t.ask(c.method, c.params).catch((e) => { if (e.said) return { error: e.message }; throw e; }); }));
+    return out;
+  } finally { t.end(); }
 }
 /** `codex app-server`, the same service the Codex apps use. */
 export const codexRpc = (bin, calls) => talk(bin, ['app-server'], {
   name: 'Codex', calls, ready: { method: 'initialized' },
   hello: { clientInfo: { name: 'ai_command_center', title: 'AI Command Center', version: VERSION }, capabilities: { experimentalApi: true } }, // its list of projects is still a preview
 });
-/** `grok agent stdio`, the way editors talk to Grok. It names its models when it says hello. No chat starts. */
-const grokRpc = (bin, calls) => talk(bin, ['agent', '--no-leader', 'stdio'], {
-  name: 'Grok Build', calls, timeout: 30_000,
-  hello: { protocolVersion: 1, clientCapabilities: { fs: { readTextFile: false, writeTextFile: false }, terminal: false } },
-});
-
 const PLAN_NAMES = { free: 'ChatGPT Free', go: 'ChatGPT Go', plus: 'ChatGPT Plus', pro: 'ChatGPT Pro', prolite: 'ChatGPT Pro', promax: 'ChatGPT Pro', team: 'ChatGPT Team', business: 'ChatGPT Business', edu: 'ChatGPT Edu', enterprise: 'ChatGPT Enterprise' };
 
 /** Claude Code answers /usage by itself, without asking a model, so this uses nothing of the plan. Returns what went wrong, or null. */
@@ -110,26 +80,28 @@ const check = {
     return { state: 'ready', limitsError: windows.length ? null : 'Antigravity didn’t say how much is left.', models: full && await askModels.gemini(bin) };
   },
   async grok(bin) {
-    const WHO = '_x.ai/auth/info', USED = '_x.ai/billing', r = await grokRpc(bin, [{ method: WHO }, { method: USED }]), offers = r.hello?.authMethods || [];
+    // From version 2 on, Grok answers another question about the plan than before. The one it doesn't know is passed over.
+    const WHO = '_x.ai/auth/info', USED = '_x.ai/billing', { args, ...how } = GROK_SERVICE, r = await talk(bin, args, { ...how, calls: [WHO, USED, GROK_PLAN].map((method) => ({ method })) }), offers = r.hello?.authMethods || [];
     const has = (id) => offers.some((m) => m.id === id), first = r.hello?._meta?.defaultAuthMethodId, was = status.grok?.state === 'ready' ? status.grok : {};
     const models = grokModelList(r.hello?._meta?.modelState);
     // With a key from an xAI console Grok bills per use instead of using a plan.
     const apiKey = first ? first === 'xai.api_key' : !has('cached_token') && has('xai.api_key');
     if (!apiKey && !has('cached_token')) return { state: 'signed-out', models };
-    const who = r[WHO]?.error ? {} : r[WHO], bill = r[USED];
+    const who = r[WHO]?.error ? {} : r[WHO], bill = [r[GROK_PLAN], r[USED]].find((x) => !/method not found/i.test(x?.error || ''));
     const windows = apiKey || bill?.error ? [] : grokWindows(bill);
     if (windows.length) recordLimits('grok', windows, 'Grok Build', Date.now(), { replace: true });
     return {
-      state: 'ready', account: who?.email || was.account || null, plan: grokPlan(bill?.subscription_tier) || was.plan || null, apiKey, models,
+      state: 'ready', account: who?.email || was.account || null, plan: grokPlan(bill?.subscription_tier || bill?.plan) || was.plan || null, apiKey, models,
       limitsError: apiKey || windows.length ? null : bill?.error && /authenticat/i.test(bill.error) ? 'Grok only reports this when you’re signed in with your Grok account.' : bill?.error ? 'Grok can’t be reached right now.' : 'Grok didn’t say how much is left.',
     };
   },
 };
-/** “supergrok_heavy”, “SuperGrok Heavy”, “X Premium+”. A free account has no plan's name. */
+/** “supergrok_heavy”, “SuperGrok Heavy”, “X Premium+”, or just “Premium” in the new Grok. A free account has no plan's name. */
 const grokPlan = (tier) => {
   const t = String(tier || '').trim();
   if (!t || /api.?key/i.test(t)) return null;
   if (/^free$/i.test(t)) return 'Grok, free';
+  if (/^(plus|premium|super|ultra)$/i.test(t)) return `Grok ${t[0].toUpperCase()}${t.slice(1).toLowerCase()}`;
   return /_|^[a-z]+$/.test(t) ? t.split('_').map((w) => ({ supergrok: 'SuperGrok', plus: 'Plus', x: 'X' }[w] || w[0].toUpperCase() + w.slice(1))).join(' ').replace(/^(X Premium) Plus$/, '$1+') : t;
 };
 

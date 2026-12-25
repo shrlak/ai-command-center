@@ -94,6 +94,11 @@ export function antigravityWindows(answer) {
 
 /** What `/usage` in Grok shows: how much of the week or the month is used. A zero is left out of its answer. */
 export function grokWindows(answer) {
+  // The new Grok says it in one line. usedPercent is missing when it doesn't know.
+  if (typeof answer?.usedPercent === 'number') {
+    const end = answer.resetsAtMs || null, extra = answer.onDemand?.limitCents;
+    return [{ key: 'grok', label: answer.period === 'monthly' ? 'Monthly' : 'Weekly', used: answer.usedPercent, resetsAt: end }, ...(extra > 0 ? [{ key: 'other:extra', label: 'Extra usage', used: ((answer.onDemand.usedCents || 0) / extra) * 100, resetsAt: end }] : [])];
+  }
   const c = answer?.config, period = c?.currentPeriod, cents = (o) => Math.abs(o?.val || 0), limit = cents(c?.monthlyLimit), more = cents(c?.onDemandCap);
   const used = c?.creditUsagePercent ?? (limit ? (cents(c.used) / limit) * 100 : period ? 0 : null);
   if (used == null) return [];

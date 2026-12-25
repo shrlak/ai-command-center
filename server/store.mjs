@@ -17,7 +17,7 @@ export function upsertChat(c) {
 export function addMessages(chatId, list) {
   let seq = q('SELECT COALESCE(MAX(seq), 0) n FROM messages WHERE chat_id = ?').get(chatId).n;
   const ins = q(`INSERT INTO messages (chat_id, mid, seq, role, text, ts) VALUES (?, ?, ?, ?, ?, ?)
-    ON CONFLICT(chat_id, mid) DO UPDATE SET text = excluded.text, ts = excluded.ts`);
+    ON CONFLICT(chat_id, mid) DO UPDATE SET text = excluded.text, ts = COALESCE(excluded.ts, ts)`);
   // A message you sent again is still in the tool's own file. Reading that file once more must not bring the first try back.
   const old = new Set(q('SELECT mid FROM replaced WHERE chat_id = ?').all(chatId).map((r) => r.mid));
   for (const m of list) if (!old.has(m.mid)) ins.run(chatId, m.mid, ++seq, m.role, m.text, m.ts ?? null);

@@ -1,17 +1,18 @@
 // The stand-ins going on with a saved chat: they write into the sample session files the way the real tools do.
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { createInterface } from 'node:readline';
 import { DatabaseSync } from 'node:sqlite';
 import { BY_ITSELF, CHATGPT, GEMINI, GROK, claudeName } from './models.mjs';
-import { NAME, answer, broken, edit, outOf, print, readAll, record, refused, signedOut, wait, works } from './script.mjs';
+import { NAME, answer, broken, edit, outOf, print, readAll, record, refused, signedOut, versionOf, wait, works } from './script.mjs';
 
 const speak = async (text, onPiece) => { await wait(900); for (const piece of text.match(/\s*\S+/g) || []) { onPiece(piece); await wait(26); } };
 const iso = () => new Date().toISOString();
 /** What an option was set to, or nothing. */
 const given = (args, name) => { const i = args.indexOf(name); return i < 0 ? null : args[i + 1]; };
-const linesOf = (file) => fs.readFileSync(file, 'utf8').trim().split('\n').map((l) => JSON.parse(l));
+// A line that's being written right now isn't there yet.
+const linesOf = (file) => fs.readFileSync(file, 'utf8').split('\n').slice(0, -1).map((l) => JSON.parse(l));
 const add = (file, ...list) => fs.appendFileSync(file, list.map((o) => `${JSON.stringify(o)}\n`).join(''));
 function find(dir, match) {
   for (const e of fs.existsSync(dir) ? fs.readdirSync(dir, { withFileTypes: true }) : []) {
@@ -168,8 +169,45 @@ export const grokUser = (sid, text, promptIndex, modelId, at) => grokLine(sid, {
 export const grokText = (sid, text, at) => grokLine(sid, { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text } }, {}, at);
 export const grokEnd = (sid, model, n = {}, at = Date.now(), more = { stop_reason: 'end_turn' }) => { const usage = { inputTokens: 9000, cachedReadTokens: 7000, outputTokens: 600, reasoningTokens: 200, ...n }; return grokLine(sid, { sessionUpdate: 'turn_completed', prompt_id: randomUUID(), ...more, usage: { ...usage, modelUsage: { [model]: usage } } }, {}, at); };
 export const grokSummary = (sid, cwd, title, model, start, end = Date.now(), more = {}) => ({ info: { id: sid, cwd }, session_summary: title, generated_title: title, created_at: new Date(start).toISOString(), updated_at: new Date(end).toISOString(), last_active_at: new Date(end).toISOString(), num_messages: 2, current_model_id: model, ...more });
+// From version 2 on it keeps a chat somewhere else, and only its service tells what's in there. The stand-in's own two files stand for its database.
+const newGrok = () => versionOf('grok', '1.0.116').startsWith('2.');
+const hostChats = () => path.join(process.env.GROK_HOME, 'agent-host', 'sessions'), hostChat = (id) => path.join(hostChats(), id), STORE = 'store.jsonl', ABOUT = 'store.json';
+const parse = (f) => JSON.parse(fs.readFileSync(f, 'utf8')), here = (id) => fs.existsSync(path.join(hostChat(id), ABOUT));
+const eventId = (l, n) => `${l.params.sessionId}-h${createHash('sha1').update(`${n}${JSON.stringify(l.params.update)}`).digest('hex').slice(0, 16)}`;
+/** What it answers to other apps. */
+export const grokService = {
+  '_x.ai/session/list': ({ limit = 50 }) => ({ result: { sessions: (fs.existsSync(hostChats()) ? fs.readdirSync(hostChats()) : []).filter(here).map((id) => ({ id, ...parse(path.join(hostChat(id), ABOUT)) })).filter((c) => !c.hidden).sort((x, y) => y.updated - x.updated).slice(0, limit)
+    .map((c) => ({ sessionId: c.id, title: c.title || '(untitled)', cwd: c.cwd, modelId: c.model, sessionKind: 'headless', source: c.source || 'agent-host', createdAt: new Date(c.created).toISOString(), lastActiveAt: new Date(c.updated).toISOString() })) } }),
+  '_x.ai/session/updates': ({ sessionId, cwd, offset = 0, limit = Infinity }) => {
+    if (!cwd) return null;
+    // What's being written right now isn't played back yet. The steps of a turn that you took back aren't, either.
+    const all = (here(sessionId) ? linesOf(path.join(hostChat(sessionId), STORE)) : []).filter((l) => l.params.update.sessionUpdate !== 'turn_completed').map((l, n) => ({ ...l, params: { ...l.params, _meta: { ...l.params._meta, eventId: eventId(l, n) } } }));
+    return { updates: all.slice(offset, offset + limit), totalCount: all.length, hasMore: offset + limit < all.length, promptStarts: [] };
+  },
+};
+/** Writes down what can be seen from outside: that something changed, whether a turn is running, and what the turns used. */
+export function hostNote(sid, c, { runs, turn } = {}) {
+  const dir = hostChat(sid), at = (f) => path.join(dir, f);
+  const put = (f, o) => { const half = at(`${f}.${process.pid}`); fs.writeFileSync(half, JSON.stringify(o)); fs.renameSync(half, at(f)); }; // nobody ever sees half a file
+  fs.mkdirSync(dir, { recursive: true });
+  put(ABOUT, c);
+  if (c.level) fs.writeFileSync(at('grok-session-effort'), `${c.model}\n${c.level}`);
+  if (turn) { const all = fs.existsSync(at('usage.json')) ? parse(at('usage.json')).turns : []; put('usage.json', { sessionId: sid, turns: [...all, { turnNumber: all.length + 1, ...turn }] }); }
+  if (runs) fs.writeFileSync(at('grok-started-run'), randomUUID()); else fs.rmSync(at('grok-started-run'), { force: true });
+  put('meta.json', { schemaVersion: 1, sessionId: sid, createdAtMs: c.created, updatedAtMs: c.updated, title: c.title, workspacePaths: [c.cwd], latestRootBlobIdHex: createHash('sha1').update(`${Date.now()}${Math.random()}`).digest('hex') });
+}
+export const hostStep = (sid, ...lines) => { fs.mkdirSync(hostChat(sid), { recursive: true }); fs.appendFileSync(path.join(hostChat(sid), STORE), lines.map((l) => `${JSON.stringify(l)}\n`).join('')); };
+export const hostSteps = (sid) => linesOf(path.join(hostChat(sid), STORE));
+export const hostTurn = (model, n = {}, id = randomUUID(), at = Date.now()) => { const used = { inputTokens: 9000, cachedReadTokens: 7000, outputTokens: 600, ...n }; return { turnId: id, endedAt: new Date(at).toISOString(), ...used, modelUsage: { [model]: used } }; };
+/** Going on with a chat from the old version brings it over. The old files stay as they were, and the answers in it lose their times. */
+function bringOver(id) {
+  const was = parse(path.join(grokChat(id), 'summary.json'));
+  hostStep(id, ...linesOf(path.join(grokChat(id), 'updates.jsonl')).filter((l) => l.params.update.sessionUpdate !== 'turn_completed').map(({ timestamp, ...l }) => ({ ...l, params: { ...l.params, _meta: {} } })));
+  return { title: was.generated_title, cwd: was.info.cwd, model: was.current_model_id, level: was.reasoning_effort, created: Date.parse(was.created_at), updated: Date.now(), source: 'legacy-grok' };
+}
+
 export function grokForget(id) {
-  const dir = grokChat(id);
+  const dir = newGrok() && here(id) ? hostChat(id) : grokChat(id);
   if (!dir) return print(`Session '${id}' not found.`);
   fs.rmSync(dir, { recursive: true, force: true }); print(`Deleted session ${id}.`);
 }
@@ -180,20 +218,22 @@ export async function grok(args) {
   process.chdir(cwd);
   await record('grok', args, prompt);
   if (signedOut('grok')) fail('Not signed in. Run `grok login` to sign in, or set XAI_API_KEY.');
-  const dir = old ? grokChat(old) : path.join(grokChats(), encodeURIComponent(cwd), sid);
+  const fresh = newGrok(), dir = old ? (fresh && here(old) ? hostChat(old) : grokChat(old)) : path.join(grokChats(), encodeURIComponent(cwd), sid);
   if (!dir) fail(`No session found with ID: ${old}`);
   if (refused('grok', args)) fail(refused('grok', args));
   // It keeps the model and the level of the chat.
-  const file = path.join(dir, 'updates.jsonl'), about = path.join(dir, 'summary.json'), was = old ? JSON.parse(fs.readFileSync(about, 'utf8')) : null, start = was ? Date.parse(was.created_at) : Date.now();
-  const model = given(args, '-m') || was?.current_model_id || GROK.currentModelId, level = given(args, '--effort') || was?.reasoning_effort || null;
-  const note = () => fs.writeFileSync(about, JSON.stringify({ ...grokSummary(sid, cwd, prompt.slice(0, 60), model, start), ...(old ? { generated_title: was.generated_title, session_summary: was.session_summary, session_kind: was.session_kind } : { session_kind: 'headless' }), git_remotes: was?.git_remotes, head_branch: was?.head_branch, reasoning_effort: level }));
-  fs.mkdirSync(dir, { recursive: true });
+  const file = fresh ? path.join(hostChat(sid), STORE) : path.join(dir, 'updates.jsonl'), about = path.join(dir, 'summary.json');
+  const host = fresh ? (old ? (here(old) ? parse(path.join(dir, ABOUT)) : bringOver(old)) : { title: prompt.slice(0, 60), cwd, created: Date.now() }) : null, was = old && !fresh ? parse(about) : null, start = was ? Date.parse(was.created_at) : Date.now();
+  const model = given(args, '-m') || was?.current_model_id || host?.model || GROK.currentModelId, level = given(args, '--effort') || was?.reasoning_effort || host?.level || null;
+  const note = (more) => (fresh ? hostNote(sid, { ...host, model, level, updated: Date.now() }, more) : fs.writeFileSync(about, JSON.stringify({ ...grokSummary(sid, cwd, prompt.slice(0, 60), model, start), ...(old ? { generated_title: was.generated_title, session_summary: was.session_summary, session_kind: was.session_kind } : { session_kind: 'headless' }), git_remotes: was?.git_remotes, head_branch: was?.head_branch, reasoning_effort: level })));
+  fs.mkdirSync(fresh ? hostChat(sid) : dir, { recursive: true });
   const turn = old ? linesOf(file).filter((l) => l.params.update.sessionUpdate === 'user_message_chunk').length : 0, never = args.filter((a, i) => args[i - 1] === '--deny'), access = !never.includes('Bash') ? 'run' : never.includes('Edit') ? 'read' : 'write';
-  add(file, grokUser(sid, prompt, turn, model)); note();
+  add(file, grokUser(sid, prompt, turn, model)); note({ runs: true });
   if (broken('grok')) {
     await wait(700);
     const said = outOf('grok'), inner = said.startsWith('Internal error: ') ? JSON.parse(said.slice(16)) : null;
-    add(file, grokEnd(sid, model, { inputTokens: 0, cachedReadTokens: 0, outputTokens: 0 }, Date.now(), inner ? { stop_reason: 'error', error: { code: -32603, message: 'Internal error', data: inner } } : { stop_reason: 'rate_limit', error: { code: -32003, message: 'Rate limited', data: `API error (status 429 Too Many Requests): ${said}` } }));
+    if (fresh) note({ turn: hostTurn(model, { inputTokens: 0, cachedReadTokens: 0, outputTokens: 0 }, `failed:${randomUUID()}`) });
+    else add(file, grokEnd(sid, model, { inputTokens: 0, cachedReadTokens: 0, outputTokens: 0 }, Date.now(), inner ? { stop_reason: 'error', error: { code: -32603, message: 'Internal error', data: inner } } : { stop_reason: 'rate_limit', error: { code: -32003, message: 'Rate limited', data: `API error (status 429 Too Many Requests): ${said}` } }));
     fail(said);
   }
   if (!old && works(prompt)) await edit();
@@ -206,6 +246,6 @@ export async function grok(args) {
     if (s.file) save(s);
     print({ type: 'tool_call_update', toolCallId: call.toolCallId, status: 'completed', content: [], rawOutput: null, locations: [] }); add(file, grokLine(sid, { sessionUpdate: 'tool_call_update', toolCallId: call.toolCallId, status: 'completed' }));
   }
-  add(file, grokEnd(sid, model)); note();
+  if (fresh) note({ turn: hostTurn(model) }); else { add(file, grokEnd(sid, model)); note(); }
   print({ type: 'end', stopReason: 'end_turn', sessionId: sid, requestId: randomUUID(), cwd, usage, num_turns: steps.length, modelUsage: {} });
 }

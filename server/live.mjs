@@ -13,7 +13,7 @@ import { cloudCount, nextLoad, syncClaudeCloud } from './sources/claude-cloud.mj
 import { claudeCodeRoot, syncClaudeCode } from './sources/claude-code.mjs';
 import { codexRoot, isSession, syncCodex } from './sources/codex.mjs';
 import { downloadsFolder, maybeExport, syncDownloads } from './sources/downloads.mjs';
-import { grokSessions, syncGrok } from './sources/grok.mjs';
+import { grokHosted, grokSessions, syncGrok } from './sources/grok.mjs';
 import { syncImportFolder } from './sources/imports.mjs';
 import { CLOUD, front, listChats } from './store.mjs';
 import { sample, systemNow } from './system.mjs';
@@ -30,14 +30,14 @@ let agyRead = '';
 // ---- Chats: watched folders, and one list that has to be asked for ----
 /** Asking starts Claude Code for about a second, so it's done less often when nothing happens there or nobody is looking. */
 const cloudPace = (s, who) => (who === 'main' ? (Date.now() - s.changedAt < 20 * MIN ? 1 : 3) : who ? 3 : 10) * MIN;
-/** only(name): 'file' if that one file can be read alone, 'all' if the whole folder needs a look, null if it doesn't matter. pace: how long until a source without a folder is asked again. */
+/** only(name, folder): 'file' if that one file can be read alone, 'all' if the whole folder needs a look, null if it doesn't matter. pace: how long until a source without a folder is asked again. */
 const sources = [
   { key: 'claude-code', name: 'Claude Code', provider: 'claude', folders: () => [claudeCodeRoot(), claudeInfoRoot()], read: async (only) => await syncClaudeCode(only) + await syncClaudeInfo(), only: (n) => (/^[^/]+\/[^/]+\.jsonl$/.test(n) || /^([^/]+\/){2}(local|deleted)_[^/]+$/.test(n) ? 'file' : /^[^/]+$/.test(n) ? 'all' : null) },
   { key: CLOUD, name: 'Claude Code in the cloud', provider: 'claude', folders: () => [], read: syncClaudeCloud, pace: cloudPace },
   { key: 'cowork', name: 'Claude Cowork', provider: 'claude', folders: () => [coworkRoot()], read: syncCowork, only: (n) => (coworkFile(n) ? 'file' : n.split('/').length <= 3 && (!/\.[a-z]+$/i.test(n) || n.endsWith('/spaces.json')) ? 'all' : null) },
   { key: 'codex', name: 'Codex', provider: 'chatgpt', folders: () => ['sessions', 'archived_sessions'].map((d) => path.join(codexRoot(), d)), read: syncCodex, only: (n) => (isSession(n) ? 'file' : /\.[a-z]+$/i.test(n) ? null : 'all') },
   { key: 'antigravity', name: 'Antigravity', provider: 'gemini', folders: () => [antigravityRoot()], read: () => { try { return syncAntigravity(); } finally { agyRead = agyMark(); } }, only: (n) => (/conversation_summaries\.db/.test(n) ? agyRead !== agyMark() && 'all' : /transcript\.jsonl$/.test(n) || !/\.[a-z]+$/i.test(n) ? 'all' : null) },
-  { key: 'grok', name: 'Grok Build', provider: 'grok', folders: () => [grokSessions()], read: syncGrok, only: (n) => (/^[^/]+\/[^/]+\/(updates\.jsonl|summary\.json)$/.test(n) ? 'file' : /^[^/]+(\/[^/]+)?$/.test(n) ? 'all' : null) },
+  { key: 'grok', name: 'Grok Build', provider: 'grok', folders: () => [grokSessions(), grokHosted()], read: syncGrok, only: (n, dir) => (dir === grokHosted() ? (/^[^/]+\/(meta\.json|grok-started-run)$/.test(n) ? 'file' : /^[^/]+$/.test(n) ? 'all' : null) : /^[^/]+\/[^/]+\/(updates\.jsonl|summary\.json)$/.test(n) ? 'file' : /^[^/]+(\/[^/]+)?$/.test(n) ? 'all' : null) },
   { key: 'imports', name: 'Import folder', folders: () => [IMPORT_DIR], read: syncImportFolder, only: () => 'all', settle: 2.5 * SEC },
   { key: 'downloads', name: 'Downloads', folders: downloadsFolder, read: syncDownloads, only: (n) => (maybeExport(n) ? 'all' : null), settle: 2.5 * SEC },
 ].map((s) => ({ ...s, watchers: new Map(), files: new Set(), all: false, busy: false, error: null, why: null, changedAt: null, checkedAt: null, asked: 0, fails: 0 }));
@@ -76,7 +76,7 @@ function watch(s) {
   for (const dir of folders) {
     if (s.watchers.has(dir)) continue;
     const stop = watchFolder(dir, (raw) => {
-      const name = raw?.split(path.sep).join('/'), what = name ? s.only(name) : 'all';
+      const name = raw?.split(path.sep).join('/'), what = name ? s.only(name, dir) : 'all';
       if (!what) return;
       soon(s, what === 'file' ? `${dir}/${name}` : null);
       // One more look after things calm down catches anything the system didn't mention.

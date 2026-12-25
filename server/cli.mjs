@@ -58,9 +58,9 @@ const SAFE_ARG = /^[\w .:\-[\]\\/,()@+=]*$/;
 export function childEnv() {
   const env = { ...process.env };
   // With an API key in the environment these tools bill per token instead of using the plan.
-  for (const k of ['ANTHROPIC_API_KEY', 'OPENAI_API_KEY', 'CODEX_API_KEY', 'GEMINI_API_KEY', 'GOOGLE_API_KEY', 'XAI_API_KEY', 'GROK_CODE_XAI_API_KEY', 'GROK_DEPLOYMENT_KEY']) delete env[k];
+  for (const k of ['ANTHROPIC_API_KEY', 'OPENAI_API_KEY', 'CODEX_API_KEY', 'GEMINI_API_KEY', 'GOOGLE_API_KEY', 'XAI_API_KEY', 'GROK_CODE_XAI_API_KEY', 'GROK_DEPLOYMENT_KEY', 'CURSOR_API_KEY', 'CURSOR_AUTH_TOKEN']) delete env[k];
   // The same goes for settings that send a tool to another company's or your own server. Tests use one on purpose.
-  if (!env.ACC_OTHER_SERVICE) for (const k of ['ANTHROPIC_BASE_URL', 'ANTHROPIC_AUTH_TOKEN', 'ANTHROPIC_MODEL', 'CLAUDE_CODE_USE_BEDROCK', 'CLAUDE_CODE_USE_VERTEX', 'CLAUDE_CODE_USE_FOUNDRY', 'OPENAI_BASE_URL', 'GOOGLE_GEMINI_BASE_URL', 'GROK_CLI_CHAT_PROXY_BASE_URL', 'GROK_XAI_API_BASE_URL', 'GROK_MODELS_BASE_URL', 'GROK_MODELS_LIST_URL', 'GROK_WS_URL', 'GROK_OIDC_ISSUER', 'GROK_AUTH_PROVIDER_COMMAND']) delete env[k];
+  if (!env.ACC_OTHER_SERVICE) for (const k of ['ANTHROPIC_BASE_URL', 'ANTHROPIC_AUTH_TOKEN', 'ANTHROPIC_MODEL', 'CLAUDE_CODE_USE_BEDROCK', 'CLAUDE_CODE_USE_VERTEX', 'CLAUDE_CODE_USE_FOUNDRY', 'OPENAI_BASE_URL', 'GOOGLE_GEMINI_BASE_URL', 'GROK_CLI_CHAT_PROXY_BASE_URL', 'GROK_XAI_API_BASE_URL', 'GROK_MODELS_BASE_URL', 'GROK_MODELS_LIST_URL', 'GROK_WS_URL', 'GROK_OIDC_ISSUER', 'GROK_AUTH_PROVIDER_COMMAND', 'CURSOR_API_ENDPOINT']) delete env[k];
   for (const k of Object.keys(env)) if (k === 'CLAUDECODE' || k === 'CLAUDE_CODE_SESSION_ID' || k === 'CLAUDE_CODE_CHILD_SESSION' || k === 'CLAUDE_CODE_ENTRYPOINT') delete env[k];
   env.PATH = [process.env.PATH, ...EXTRA_DIRS].filter(Boolean).join(path.delimiter);
   env.NO_COLOR = '1';
@@ -148,3 +148,41 @@ export function run(bin, args, { cwd, env, input, timeout = 20_000, signal, onLi
 
 export const parseLine = (line) => { try { return JSON.parse(line); } catch { return null; } };
 export const lastLine = (s, max = 400) => (s || '').trim().split('\n').filter((l) => l.trim()).pop()?.trim().slice(0, max) || '';
+
+/**
+ * A conversation with the service that a tool offers to other apps, one line each way. No model is called by it.
+ * hello: what the app says first. ready: what it says once that was answered. If the service itself says no, the error has `said`. Any other error means that the conversation is over.
+ */
+export function converse(bin, args, { name, cwd, hello, ready, timeout = 20_000 }) {
+  const child = launch(bin, args, { cwd }), asked = new Map();
+  let buf = '', err = '', n = 0, over = null;
+  const end = (why = new Error('Stopped')) => {
+    if (over) return;
+    over = why;
+    stopTree(child);
+    for (const a of asked.values()) { clearTimeout(a.timer); a.no(why); }
+    asked.clear();
+  };
+  const send = (o) => child.stdin.write(`${JSON.stringify({ jsonrpc: '2.0', ...o })}\n`);
+  const ask = (method, params = {}) => new Promise((yes, no) => {
+    if (over) return no(over);
+    asked.set(n, { yes, no, timer: setTimeout(() => end(new Error(`${name} didn’t answer in time`)), timeout) });
+    send({ id: n++, method, params });
+  });
+  child.stdin.on('error', () => { /* it closes on its own when the tool ends */ });
+  child.stderr.setEncoding('utf8').on('data', (d) => { err = (err + d).slice(-4000); });
+  child.on('error', end).on('close', () => end(new Error(lastLine(err) || `${name} closed unexpectedly`)));
+  child.stdout.setEncoding('utf8').on('data', (d) => {
+    const lines = (buf + d).split('\n');
+    buf = lines.pop();
+    for (const l of lines) {
+      const m = parseLine(l), a = m && !m.method && asked.get(m.id);
+      if (!a) continue;
+      asked.delete(m.id); clearTimeout(a.timer);
+      if (m.error) a.no(Object.assign(new Error(m.error.message || `${name} couldn’t answer`), { said: true })); else a.yes(m.result);
+    }
+  });
+  const first = ask('initialize', hello).then((r) => { if (ready) send(ready); return r; });
+  first.catch(() => { /* whoever asks next hears about it */ });
+  return { hello: first, ask, end, get over() { return !!over; } };
+}

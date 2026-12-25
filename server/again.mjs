@@ -189,10 +189,14 @@ function grokStop(lines) {
   const d = lines.find((l) => /^(user_message_chunk|turn_completed)$/.test(l.params?.update?.sessionUpdate)), u = d?.params.update, text = [u?.error?.message, u?.error?.data?.message ?? u?.error?.data].filter((x) => typeof x === 'string').join(' ');
   return u?.sessionUpdate === 'turn_completed' && (u.stop_reason === 'rate_limit' || atLimit('grok', text)) ? { at: timeIn(text, d.params._meta?.agentTimestampMs || Date.now()) } : null;
 }
+const noted = (end) => q('SELECT path, state FROM files WHERE substr(path, -length(?)) = ?').get(end, end);
 /** { provider, at } if a chat of Claude Code, Codex or Grok Build stopped at a limit and nobody went on with it since. at is null if the tool didn't say when. */
 export function stoppedAtLimit(source, nativeId) {
+  // The new Grok keeps no such note. The app asked for the plan when it saw the turn fail.
+  const hosted = source === 'grok' && noted(`/${nativeId}/meta.json`);
+  if (hosted) { const { stop } = JSON.parse(hosted.state || '{}'); return stop?.at ? { provider: 'grok', name: PROVIDERS.grok.name, at: stop.at } : null; }
   const how = { 'claude-code': [claudeStop, 'claude'], codex: [codexStop, 'chatgpt'], grok: [grokStop, 'grok'] }[source], name = source === 'grok' ? `/${nativeId}/updates.jsonl` : `${nativeId}.jsonl`;
-  const file = how && q('SELECT path FROM files WHERE substr(path, -length(?)) = ?').get(name, name)?.path;
+  const file = how && noted(name)?.path;
   if (!file || !fs.existsSync(file)) return null;
   const stop = how[0](lastLines(file));
   return stop && { provider: how[1], name: PROVIDERS[how[1]].name, ...stop };
