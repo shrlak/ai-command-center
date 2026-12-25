@@ -68,7 +68,7 @@ function handle(chat, state, lines) {
     const m = d.message;
     // Claude Code writes this line itself when a chat goes on after a stopped turn.
     if (m.model === '<synthetic>' && textOf(m.content) === 'No response requested.') continue;
-    if (m.model && m.model !== '<synthetic>') state.model = m.model;
+    if (m.model && m.model !== '<synthetic>') { state.model = m.model; state.level = typeof d.effort === 'string' ? d.effort : null; }
     const text = textOf(m.content);
     if (text) messages.push({ mid, role: 'assistant', text, ts });
     state.turn = m.stop_reason && m.stop_reason !== 'tool_use' && m.stop_reason !== 'pause_turn' ? 'waiting' : 'working';
@@ -116,7 +116,7 @@ export async function readWhole(file, chat, asIs) {
 export function saveSession(chat, s, more = {}) {
   const tasks = s.tasks ? Object.values(s.tasks).filter((x) => x !== 'deleted') : null;
   const [done, total] = tasks ? [tasks.filter((x) => x === 'completed').length, tasks.length] : s.todos || [null, null];
-  upsertChat({ id: chat.id, provider: 'claude', source: chat.source, nativeId: chat.nativeId, title: s.title, cwd: s.cwd, repo: repoNow('cwd' in more ? more.cwd : s.cwd), branch: s.branch, model: s.model, turn: s.turn, createdAt: s.created, updatedAt: s.updated, tasksDone: done, tasksTotal: total, ...more });
+  upsertChat({ id: chat.id, provider: 'claude', source: chat.source, nativeId: chat.nativeId, title: s.title, cwd: s.cwd, repo: repoNow('cwd' in more ? more.cwd : s.cwd), branch: s.branch, model: s.model, level: s.level, turn: s.turn, createdAt: s.created, updatedAt: s.updated, tasksDone: done, tasksTotal: total, ...more });
   if (s.pr) repoHint(chat.id, s.pr);
   summarize(chat.id);
   if (s.notes) join(`claude-live:${s.notes}`, chat.id);

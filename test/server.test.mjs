@@ -167,7 +167,7 @@ test('two samples open at once stay apart, and folders of ended runs are removed
 
 test('ChatGPT’s seat offers only ChatGPT’s models', async () => {
   await a.post('limits/check', { provider: 'chatgpt' });
-  assert.deepEqual((await a.get('state')).providers.chatgpt.status.models.map((m) => m.id), ['gpt-sample-large', 'gpt-sample-small']);
+  assert.deepEqual((await a.get('state')).providers.chatgpt.status.models.map((m) => m.id), ['gpt-9.6', 'gpt-9.6-mini', 'gpt-9.4']);
 });
 
 test('every place names the same version', async () => {

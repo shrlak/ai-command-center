@@ -50,7 +50,7 @@ function handle(state, lines) {
       state.sid = p.id; state.cwd = p.cwd; state.branch = p.git?.branch; state.repo = repoName(p.git?.repository_url);
       state.sub = !!(p.source && typeof p.source === 'object' && (p.source.subagent || p.source.subAgent)) || p.thread_source === 'subagent';
     } else if (d.type === 'turn_context') {
-      if (p.model) state.model = p.model;
+      if (p.model) { state.model = p.model; state.level = typeof p.effort === 'string' ? p.effort : null; }
     } else if (d.type === 'response_item') {
       if (p.type === 'message' && (p.role === 'user' || p.role === 'assistant')) {
         const text = p.role === 'user' ? userText(p, state) : (p.content || []).filter((c) => c.type === 'output_text').map((c) => c.text).join('\n\n').trim();
@@ -140,7 +140,7 @@ export async function syncCodex(only) {
     if (s.limits) { recordLimits('chatgpt', s.limits.w, 'a Codex session', s.limits.ts); }
     if (s.sub) continue;
     const id = `codex:${s.sid}`;
-    upsertChat({ id, provider: 'chatgpt', source: 'codex', nativeId: s.sid, title: nameOf(s.sid) || s.title, cwd: s.cwd, repo: repoNow(s.cwd, s.repo), branch: s.branch, model: s.model, turn: s.turn, createdAt: s.created, updatedAt: s.updated, tasksDone: s.plan?.[0], tasksTotal: s.plan?.[1] });
+    upsertChat({ id, provider: 'chatgpt', source: 'codex', nativeId: s.sid, title: nameOf(s.sid) || s.title, cwd: s.cwd, repo: repoNow(s.cwd, s.repo), branch: s.branch, model: s.model, level: s.level, turn: s.turn, createdAt: s.created, updatedAt: s.updated, tasksDone: s.plan?.[0], tasksTotal: s.plan?.[1] });
     summarize(id);
     if (fresh) place(id, file);
     changed++;

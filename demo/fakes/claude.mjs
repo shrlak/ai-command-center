@@ -2,10 +2,9 @@
 import { createInterface } from 'node:readline';
 import { answer, backAt, broken, edit, outOf, print, readAll, record, refused, signedOut, stepOf, stream, update, versionOf, wait, world, works } from './script.mjs';
 import * as cloud from './cloud.mjs';
+import { BY_ITSELF, CLAUDE, claudeName } from './models.mjs';
 import * as resume from './resume.mjs';
 const args = process.argv.slice(2);
-const MODELS = [['default', 'claude-opus-9-6', 'Default (recommended)', 'Opus 9.6 · For complex work and everyday tasks'], ['opus', 'claude-opus-9-6', 'Opus', 'Opus 9.6 · For complex work and everyday tasks'], ['fable', 'claude-fable-9-2', 'Fable', 'Fable 9.2 · For your toughest challenges'], ['sonnet', 'claude-sonnet-9-6', 'Sonnet', 'Sonnet 9.6 · Most efficient for simpler tasks'], ['haiku', 'claude-haiku-9-5', 'Haiku', 'Haiku 9.5 · Fastest for quick answers']]
-  .map(([value, resolvedModel, displayName, description]) => ({ value, resolvedModel, displayName, description, supportsEffort: true }));
 if (args[0] === '--version') print(`${versionOf('claude', '2.1.357')} (Claude Code)`);
 else if (args[0] === 'update') await update('claude', '2.1.357');
 else if (cloud.here(args)) await cloud.claude(args);
@@ -19,10 +18,16 @@ else if (args[0] === '-p' && args[1] === '/usage') {
 else if (args.join(' ').includes('--input-format stream-json')) {
   // A program says hello, and Claude Code answers with what it offers. It goes on listening until its input is closed.
   if (world().claude?.old) { process.stderr.write("error: unknown option '--input-format'\n"); process.exit(1); }
+  let now = CLAUDE[0].resolvedModel;
   print({ type: 'system', subtype: 'ui_invalidate', session_id: 'sample' });
   for await (const line of createInterface({ input: process.stdin })) {
     const m = JSON.parse(line);
-    if (m.type === 'control_request' && m.request.subtype === 'initialize') print({ type: 'control_response', response: { subtype: 'success', request_id: m.request_id, response: { commands: [], models: world().claude?.models || MODELS, account: { email: 'you@example.com', subscriptionType: 'pro' } } } });
+    if (m.type !== 'control_request') continue;
+    const say = (response) => print({ type: 'control_response', response: { request_id: m.request_id, ...response } }), { subtype, model } = m.request;
+    if (subtype === 'initialize') say({ subtype: 'success', response: { commands: [], models: world().claude?.models || CLAUDE, account: { email: 'you@example.com', subscriptionType: 'pro' } } });
+    else if (world().claude?.levels === 'unknown') say({ subtype: 'error', error: `Unsupported control request subtype: ${subtype}` }); // an older version
+    else if (subtype === 'set_model') { now = claudeName(model); say({ subtype: 'success' }); }
+    else if (subtype === 'get_settings') say({ subtype: 'success', response: { effective: { env: { SECRET: 'not for anybody' } }, applied: { model: now, effort: BY_ITSELF[now] ?? null } } });
   }
 } else {
   const prompt = await readAll();

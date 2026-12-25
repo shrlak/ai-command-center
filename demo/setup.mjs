@@ -68,18 +68,18 @@ export async function prepare({ dir = ownFolder(), live = true } = {}) {
   const cc = (cwd, title, start, turns, extra = []) => {
     const sid = randomUUID();
     let t = start;
-    const base = () => ({ sessionId: sid, cwd, gitBranch: 'main', timestamp: iso(t), uuid: randomUUID() });
+    const base = () => ({ sessionId: sid, cwd, gitBranch: 'main', timestamp: iso(t), uuid: randomUUID() }), effort = 'high';
     const out = [{ type: 'ai-title', aiTitle: title, sessionId: sid }];
     for (const [who, text] of turns) {
       out.push(who === 'you' ? { ...base(), type: 'user', message: { role: 'user', content: text } }
-        : { ...base(), type: 'assistant', message: { id: randomUUID(), role: 'assistant', model: 'sample', stop_reason: 'end_turn', content: [{ type: 'text', text }], usage: { input_tokens: 21000, cache_creation_input_tokens: 14000, cache_read_input_tokens: 90000, output_tokens: 5200 } } });
+        : { ...base(), type: 'assistant', effort, message: { id: randomUUID(), role: 'assistant', model: 'claude-opus-9-6', stop_reason: 'end_turn', content: [{ type: 'text', text }], usage: { input_tokens: 21000, cache_creation_input_tokens: 14000, cache_read_input_tokens: 90000, output_tokens: 5200 } } });
       t += 3 * MIN;
     }
-    const tool = (name, input) => ({ ...base(), type: 'assistant', message: { id: randomUUID(), role: 'assistant', model: 'sample', stop_reason: 'tool_use', content: [{ type: 'tool_use', id: 'x', name, input }], usage: { input_tokens: 9000, output_tokens: 1200 } } });
+    const tool = (name, input) => ({ ...base(), type: 'assistant', effort, message: { id: randomUUID(), role: 'assistant', model: 'claude-opus-9-6', stop_reason: 'tool_use', content: [{ type: 'tool_use', id: 'x', name, input }], usage: { input_tokens: 9000, output_tokens: 1200 } } });
     for (const [name, input] of extra) { out.push(tool(name, input)); t += 20_000; }
     const file = at('claude', 'projects', cwd.replace(/[^\w]/g, '-'), `${sid}.jsonl`);
     write(file, lines(out));
-    return { file, tool, say: (text) => { t = Date.now(); return { ...base(), timestamp: iso(t), type: 'assistant', message: { id: randomUUID(), role: 'assistant', model: 'sample', stop_reason: 'end_turn', content: [{ type: 'text', text }], usage: { input_tokens: 9000, output_tokens: 1200 } } }; }, touch: () => { t = Date.now(); } };
+    return { file, tool, say: (text) => { t = Date.now(); return { ...base(), timestamp: iso(t), type: 'assistant', effort, message: { id: randomUUID(), role: 'assistant', model: 'claude-opus-9-6', stop_reason: 'end_turn', content: [{ type: 'text', text }], usage: { input_tokens: 9000, output_tokens: 1200 } } }; }, touch: () => { t = Date.now(); } };
   };
   const todo = (done) => ['TodoWrite', { todos: ['Find where the menu closes', 'Reproduce it on a phone', 'Fix the click target', 'Check every page', 'Write a test'].map((content, i) => ({ content, status: i < done ? 'completed' : 'pending' })) }];
   const working = cc(site, 'Fix the menu that closes too early', now - 7 * MIN, [
@@ -114,7 +114,7 @@ export async function prepare({ dir = ownFolder(), live = true } = {}) {
     write(path.join(dir, `local_${id}.json`), JSON.stringify({ sessionId: `local_${id}`, cliSessionId: sid, title, cwd, userSelectedFolders: folder ? [folder] : [], createdAt: start, lastActivityAt: start + turns.length * 3 * MIN, isArchived: false }));
     write(path.join(dir, `local_${id}`, '.claude', 'projects', cwd.replace(/[^a-z\d]/gi, '-'), `${sid}.jsonl`), lines(turns.map(([who, text], i) => {
       const line = { sessionId: sid, cwd, entrypoint: 'local-agent', timestamp: iso(start + i * 3 * MIN), uuid: randomUUID() };
-      return who === 'you' ? { ...line, type: 'user', message: { role: 'user', content: text } } : { ...line, type: 'assistant', message: { id: randomUUID(), role: 'assistant', model: 'sample', stop_reason: 'end_turn', content: [{ type: 'text', text }], usage: { input_tokens: 12000, output_tokens: 2100 } } };
+      return who === 'you' ? { ...line, type: 'user', message: { role: 'user', content: text } } : { ...line, type: 'assistant', message: { id: randomUUID(), role: 'assistant', model: 'claude-opus-9-6', stop_reason: 'end_turn', content: [{ type: 'text', text }], usage: { input_tokens: 12000, output_tokens: 2100 } } };
     })));
   };
   co(at('Documents', 'Sweat sensor papers'), 'Sort the papers by topic', now - 2.6 * HOUR, [
@@ -130,7 +130,7 @@ export async function prepare({ dir = ownFolder(), live = true } = {}) {
   const cx = (cwd, title, start, turns, { busy, archived } = {}) => {
     const sid = randomUUID();
     let t = start;
-    const out = [{ timestamp: iso(t), type: 'session_meta', payload: { id: sid, cwd, source: 'cli', git: { branch: 'main' } } }, { timestamp: iso(t), type: 'turn_context', payload: { model: 'sample-large' } }];
+    const out = [{ timestamp: iso(t), type: 'session_meta', payload: { id: sid, cwd, source: 'cli', git: { branch: 'main' } } }, { timestamp: iso(t), type: 'turn_context', payload: { model: 'gpt-9.6', effort: 'high' } }];
     for (const [who, text] of turns) {
       if (who === 'you') out.push({ timestamp: iso(t), type: 'event_msg', payload: { type: 'task_started' } }, { timestamp: iso(t), type: 'response_item', payload: { type: 'message', role: 'user', content: [{ type: 'input_text', text }] } });
       else out.push({ timestamp: iso(t), type: 'response_item', payload: { type: 'message', role: 'assistant', content: [{ type: 'output_text', text }] } }, { timestamp: iso(t), type: 'event_msg', payload: { type: 'token_count', info: { last_token_usage: { input_tokens: 30000, cached_input_tokens: 8000, output_tokens: 3100 } } } }, { timestamp: iso(t), type: 'event_msg', payload: { type: 'task_complete' } });
@@ -170,7 +170,7 @@ export async function prepare({ dir = ownFolder(), live = true } = {}) {
   const ag = (cwd, title, start, turns) => {
     const id = randomUUID();
     agy.prepare('INSERT INTO conversation_summaries VALUES (?, ?, ?, ?, ?, ?, 0, ?)').run(id, title, turns[0][1], iso(start + 4 * MIN), iso(start), JSON.stringify([`file://${cwd}`]), '');
-    write(at('antigravity', 'brain', id, '.system_generated', 'logs', 'transcript.jsonl'), lines(turns.map(([who, text], i) => ({ step_index: i, type: who === 'you' ? 'USER_INPUT' : 'PLANNER_RESPONSE', content: who === 'you' ? `<USER_REQUEST>${text}</USER_REQUEST>` : text, created_at: iso(start + i * 4 * MIN) }))));
+    write(at('antigravity', 'brain', id, '.system_generated', 'logs', 'transcript.jsonl'), lines(turns.map(([who, text], i) => ({ step_index: i, type: who === 'you' ? 'USER_INPUT' : 'PLANNER_RESPONSE', ...(who !== 'you' && { model: 'gemini-9-neon-high' }), content: who === 'you' ? `<USER_REQUEST>${text}</USER_REQUEST>` : text, created_at: iso(start + i * 4 * MIN) }))));
   };
   ag(site, 'Photo page for the club', now - 21 * HOUR, [
     ['you', 'Make a photo page that loads fast on phones.'],
@@ -225,13 +225,13 @@ export async function prepare({ dir = ownFolder(), live = true } = {}) {
   const add = q('INSERT INTO usage (id, provider, source, chat_id, model, ts, input, cached, output) VALUES (?, ?, ?, NULL, ?, ?, ?, ?, ?)');
   const shape = { claude: [52, 80, 61, 0, 24, 95, 120, 74, 66, 12, 31, 88, 104, 57], chatgpt: [20, 31, 0, 12, 0, 44, 38, 52, 29, 0, 18, 40, 27, 22], gemini: [11, 0, 16, 9, 0, 21, 14, 30, 12, 6, 0, 25, 19, 9] };
   const noon = new Date(); noon.setHours(0, 5, 0, 0);
-  for (const [p, days] of Object.entries(shape)) days.forEach((k, i) => { if (k) add.run(`sample:${p}:${i}`, p, { claude: 'claude-code', chatgpt: 'codex', gemini: 'group-chat' }[p], { claude: 'sample-model', chatgpt: 'sample-large', gemini: 'sample-pro' }[p], noon.getTime() - (13 - i) * DAY, k * 900, k * 2000, k * 100); });
+  for (const [p, days] of Object.entries(shape)) days.forEach((k, i) => { if (k) add.run(`sample:${p}:${i}`, p, { claude: 'claude-code', chatgpt: 'codex', gemini: 'group-chat' }[p], { claude: 'claude-opus-9-6', chatgpt: 'gpt-9.6', gemini: 'gemini-9-neon-high' }[p], noon.getTime() - (13 - i) * DAY, k * 900, k * 2000, k * 100); });
 
   const project = (name, folder, repo, cf = []) => { const id = randomUUID(); q('INSERT INTO projects (id, name, path, repo, cf_account, cf_kind, cf_name, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)').run(id, name, folder, repo, cf[0] || null, cf[1] || null, cf[2] || null, now); return id; };
   const loggerId = project('Sensor logger', logger, 'sample/sensor-logger');
   project('Robotics site', site, 'sample/robotics-site', ['acc1', 'pages', 'robotics-site']);
 
-  const seats = [{ provider: 'claude', role: 'planner', roleName: '', instructions: '', model: '' }, { provider: 'chatgpt', role: 'builder', roleName: '', instructions: '', model: '' }, { provider: 'gemini', role: 'critic', roleName: '', instructions: '', model: '' }];
+  const seats = [{ provider: 'claude', role: 'planner', roleName: '', instructions: '', model: '', level: '' }, { provider: 'chatgpt', role: 'builder', roleName: '', instructions: '', model: '', level: '' }, { provider: 'gemini', role: 'critic', roleName: '', instructions: '', model: '', level: '' }];
   const room = (title, start, projectId, messages) => {
     const id = randomUUID();
     let t = start;

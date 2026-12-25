@@ -5,7 +5,8 @@ import { askAgent, refusedModel } from './agents.mjs';
 import { PROVIDERS, settings } from './config.mjs';
 import { kvGet, kvSet, q } from './db.mjs';
 import { emit } from './events.mjs';
-import { modelName, readyOrWhy } from './limits.mjs';
+import { readyOrWhy } from './limits.mjs';
+import { choice, nextOf, noModel } from './models.mjs';
 import { changesIn, isDir } from './places.mjs';
 import { addUsage, titleFrom } from './store.mjs';
 
@@ -18,9 +19,9 @@ export const ROLES = {
   editor: { name: 'Editor', text: 'Make the result clear, correct and short. Point out what to cut and what to reword.' },
 };
 export const DEFAULT_SEATS = [
-  { provider: 'claude', role: 'planner', instructions: '', model: '' },
-  { provider: 'chatgpt', role: 'builder', instructions: '', model: '' },
-  { provider: 'gemini', role: 'critic', instructions: '', model: '' },
+  { provider: 'claude', role: 'planner', instructions: '', model: '', level: '' },
+  { provider: 'chatgpt', role: 'builder', instructions: '', model: '', level: '' },
+  { provider: 'gemini', role: 'critic', instructions: '', model: '', level: '' },
 ];
 
 const live = new Map(); // room id → AbortController, with the AIs whose plan ran out (out) and whether anyone wrote something (wrote)
@@ -44,8 +45,12 @@ export function getRoom(id) {
   return { ...r, project: p ? { ...p } : null, context, messages: q('SELECT * FROM room_messages WHERE room_id = ? ORDER BY id').all(id).map(msg) };
 }
 
+/** Without a choice, model and level stay empty and the tool's usual model answers. A name that was typed in once, like “Opus 9.6”, becomes the model it stands for. */
+const withModel = (s) => ({ ...s, model: '', level: '', ...choice(s.provider, s) });
+/** What's already kept is never a reason to fail. */
+const keptModel = (s) => { try { return withModel(s); } catch { return { ...s, model: '', level: '' }; } };
 function cleanSeats(seats) {
-  const out = (Array.isArray(seats) ? seats : []).filter((s) => PROVIDERS[s?.provider]).map((s) => ({ provider: s.provider, role: ROLES[s.role] ? s.role : 'custom', roleName: String(s.roleName || '').slice(0, 40), instructions: String(s.instructions || '').slice(0, 4000), model: String(s.model || '').slice(0, 80) }));
+  const out = (Array.isArray(seats) ? seats : []).filter((s) => PROVIDERS[s?.provider]).map((s) => withModel({ provider: s.provider, role: ROLES[s.role] ? s.role : 'custom', roleName: String(s.roleName || '').slice(0, 40), instructions: String(s.instructions || '').slice(0, 4000), model: s.model, level: s.level }));
   if (new Set(out.map((s) => s.provider)).size !== out.length) throw new Error('Each AI can join a group once.');
   if (!out.length) throw new Error('Pick at least one AI for the group.');
   return out;
@@ -64,7 +69,10 @@ export function createRoom({ seats, rounds, lead, projectId, contextChats, text 
   say(id, text);
   return id;
 }
-export const lastSetup = () => kvGet('last-seats') || { seats: DEFAULT_SEATS, rounds: 1, lead: 'claude' };
+export function lastSetup() {
+  const last = kvGet('last-seats') || { seats: DEFAULT_SEATS, rounds: 1, lead: 'claude' };
+  return { ...last, seats: last.seats.map(keptModel) };
+}
 
 export function updateRoom(id, { title, seats, rounds, lead }) {
   const r = getRoom(id);
@@ -73,8 +81,8 @@ export function updateRoom(id, { title, seats, rounds, lead }) {
   const l = s.some((x) => x.provider === (lead || r.lead)) ? lead || r.lead : s[0].provider;
   q('UPDATE rooms SET title = ?, seats = ?, rounds = ?, lead = ? WHERE id = ?').run(String(title || r.title).trim().slice(0, 120) || r.title, JSON.stringify(s), Math.max(0, Math.min(4, rounds ?? r.rounds)), l, id);
   // The next group starts with the model you picked last, also if that was here.
-  const picked = Object.fromEntries(s.filter((x) => r.seats.some((y) => y.provider === x.provider && (y.model || '') !== x.model)).map((x) => [x.provider, x.model]));
-  if (seats && Object.keys(picked).length) { const next = lastSetup(); kvSet('last-seats', { ...next, seats: next.seats.map((x) => ({ ...x, model: picked[x.provider] ?? x.model })) }); emit('rooms'); }
+  const picked = Object.fromEntries(s.filter((x) => r.seats.some((y) => { const was = y.provider === x.provider && keptModel(y); return was && (was.model !== x.model || was.level !== x.level); })).map((x) => [x.provider, { model: x.model, level: x.level }]));
+  if (seats && Object.keys(picked).length) { const next = lastSetup(); kvSet('last-seats', { ...next, seats: next.seats.map((x) => ({ ...x, ...picked[x.provider] })) }); emit('rooms'); }
   emit('room', { id });
 }
 export function deleteRoom(id) {
@@ -260,13 +268,6 @@ ${log}
 ${ask}`;
 }
 
-/** What to say when a tool didn't take the model. Its own words name options that don't exist here. */
-function noModel(provider, model, why) {
-  const { tool } = PROVIDERS[provider], name = model ? `the model “${modelName(provider, model)}”` : 'its usual model';
-  if (why === 'old') return `${tool} is too old for ${name}. Update it in Settings, Updates, or pick another model in the group details.`;
-  return `${tool} didn’t accept ${name}, so pick ${model ? 'another one' : 'one'} in the group details.`;
-}
-
 async function turn(id, provider, step, ctl, filesBefore = null) {
   if (ctl.signal.aborted) return 'stopped';
   if (ctl.out[provider]) return 'out'; // its plan is used up, and it has already said so
@@ -277,7 +278,7 @@ async function turn(id, provider, step, ctl, filesBefore = null) {
     q('UPDATE rooms SET updated_at = ? WHERE id = ?').run(Date.now(), id);
     send(id, mid);
   };
-  let text = '', activity = null, timer = null, before = filesBefore, works = false, model = '';
+  let text = '', activity = null, timer = null, before = filesBefore, works = false, now = null;
   // At most ten updates a second reach the browser, however fast the tool writes.
   const push = () => { timer ??= setTimeout(() => { timer = null; emit('room-delta', { id, messageId: mid, text, activity }); }, 100); };
   try {
@@ -285,15 +286,15 @@ async function turn(id, provider, step, ctl, filesBefore = null) {
     if (why) throw new Error(why);
     const room = getRoom(id);
     if (room.projectId && !(room.project?.path && isDir(room.project.path)) && room.project?.path) throw new Error(`The project folder ${room.project.path} can’t be found.`);
-    model = room.seats.find((s) => s.provider === provider)?.model || '';
+    now = nextOf(provider, room.seats.find((s) => s.provider === provider));
     const may = free(room, step, ctl.alone);
     works = may || step === 'apply';
     if (works) before ??= await changesIn(room.project.path);
     const r = await askAgent(provider, {
-      prompt: buildPrompt(room, provider, step, may), cwd: room.project?.path || null, access: may ? 'all' : step === 'apply' ? 'write' : 'read', model, signal: ctl.signal,
+      prompt: buildPrompt(room, provider, step, may), cwd: room.project?.path || null, access: may ? 'all' : step === 'apply' ? 'write' : 'read', ...now.say, signal: ctl.signal,
       onText: (t) => { text = t; if (t) activity = null; push(); }, onActivity: (a) => { activity = a; push(); },
     });
-    addUsage({ id: `room:${mid}`, provider, source: 'group-chat', chatId: null, model: model || null, ts: Date.now(), ...r.usage });
+    addUsage({ id: `room:${mid}`, provider, source: 'group-chat', chatId: null, model: now.real, ts: Date.now(), ...r.usage });
     const tokens = r.usage.input + r.usage.output;
     ctl.wrote = true;
     if (step === 'discussion' && /^\W*PASS\W*$/i.test(r.text)) { finish({ status: 'done', stage: 'pass', tokens }); return 'passed'; }
@@ -304,8 +305,8 @@ async function turn(id, provider, step, ctl, filesBefore = null) {
     const stopped = e.code === 'stopped' || ctl.signal.aborted;
     const wait = stopped ? null : limitStop(provider, e.message) || (ctl.self && passing(e.message));
     if (wait) ctl.out[provider] = wait;
-    const refused = stopped || wait ? null : refusedModel(e.message);
-    finish({ text, status: stopped ? 'stopped' : 'failed', error: stopped ? null : refused ? noModel(provider, model, refused) : e.message, detail: wait ? { limit: true, busy: !!wait.busy, before } : works || refused ? { before, refused: !!refused } : null });
+    const refused = stopped || wait || !now ? null : refusedModel(e.message);
+    finish({ text, status: stopped ? 'stopped' : 'failed', error: stopped ? null : refused ? noModel(provider, now, refused) : e.message, detail: wait ? { limit: true, busy: !!wait.busy, before } : works || refused ? { before, refused: !!refused } : null });
     return stopped ? 'stopped' : 'failed';
   } finally { clearTimeout(timer); }
 }

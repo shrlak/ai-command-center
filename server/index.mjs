@@ -2,7 +2,6 @@ import fs from 'node:fs';
 import http from 'node:http';
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
-import { MODEL_NAME } from './agents.mjs';
 import * as again from './again.mjs';
 import * as appUpdate from './app-update.mjs';
 import { inUse, providerBin } from './cli.mjs';
@@ -67,8 +66,7 @@ function applySettings(b) {
   const patch = {};
   if (typeof b.name === 'string') patch.name = b.name.trim().slice(0, 60);
   for (const k of ['githubToken', 'cloudflareToken']) if (typeof b[k] === 'string') { need(!/\s/.test(b[k].trim()), 'A token has no spaces in it. Copy it again.'); patch[k] = b[k].trim(); }
-  for (const group of ['models', 'binPaths', 'plans']) if (b[group]) { patch[group] = {}; for (const id of Object.keys(PROVIDERS)) if (b[group][id] !== undefined) patch[group][id] = b[group][id]; }
-  for (const m of Object.values(patch.models || {})) need(m === '' || (typeof m === 'string' && MODEL_NAME.test(m)), 'That model name has characters that aren’t allowed.');
+  for (const group of ['binPaths', 'plans']) if (b[group]) { patch[group] = {}; for (const id of Object.keys(PROVIDERS)) if (b[group][id] !== undefined) patch[group][id] = b[group][id]; }
   for (const p of Object.values(patch.binPaths || {})) need(p === '' || (typeof p === 'string' && fs.existsSync(p)), 'There’s no program at that location.');
   for (const p of Object.values(patch.plans || {})) { need(p.price == null || (typeof p.price === 'number' && p.price >= 0), 'The price has to be a number.'); need(p.renewsOn == null || (Number.isInteger(p.renewsOn) && p.renewsOn >= 1 && p.renewsOn <= 31), 'The renewal day has to be between 1 and 31.'); }
   if (b.ui) {
@@ -119,6 +117,7 @@ const routes = {
   'GET /api/chat': ({ query }) => ({ ...need(getChat(query.id, { before: query.before ? +query.before : undefined }), 'This chat no longer exists.'), ...(!query.before && go.continued(query.id)) }),
   'POST /api/chat/say': ({ body }) => go.say(body.id, body.text, { may: body.may, fresh: body.fresh === true }),
   'POST /api/chat/may': ({ body }) => { go.allow(body.id, body.may); emit('chats'); return {}; },
+  'POST /api/chat/pick': ({ body }) => { go.pick(body.id, body); emit('chats'); return {}; },
   'POST /api/chat/stop': ({ body }) => { go.stop(body.id); return {}; },
   'POST /api/chat/retry': async ({ body }) => { await go.retry(body.id, body.turn); return {}; },
   'POST /api/chat/go-on': async ({ body }) => { await go.goOn(String(body.id)); return {}; },

@@ -6,12 +6,13 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { place } from '../web/js/turns.js';
 import { cancel, later, limitStop, passing, stoppedAtLimit, waitingFor, whenDue } from './again.mjs';
-import { askAgent } from './agents.mjs';
+import { askAgent, refusedModel } from './agents.mjs';
 import { CliError } from './cli.mjs';
 import { MAY, PROVIDERS, settings } from './config.mjs';
 import { kvGet, kvSet, q, tx } from './db.mjs';
 import { emit } from './events.mjs';
 import { readyOrWhy } from './limits.mjs';
+import { choice, known, nextOf, noModel } from './models.mjs';
 import { isDir } from './places.mjs';
 import { syncAntigravity } from './sources/antigravity.mjs';
 import { cloudView, sendToCloud, wantCloud } from './sources/claude-cloud.mjs';
@@ -24,6 +25,14 @@ import { CLOUD, addMessages, addUsage, arrived, asking, statusOf, summarize, tit
 const SAME = { 'claude-code': (f) => syncClaudeCode(f), codex: (f) => syncCodex(f), antigravity: () => syncAntigravity(), [CLOUD]: () => {} };
 /** What the AI may do in this chat: your choice for it, or the one in Settings. */
 const mayOf = (id) => kvGet(`may:${id}`) || settings().may;
+/**
+ * The model for the next reply: your choice, or the one the chat was last written with, or the usual one. In the cloud it can't be changed from here.
+ * A chat that can't go on itself hands its model on to the new one, if that's still there.
+ */
+const modelOf = (c) => ({ picked: kvGet(`pick:${c.id}`), noted: goesOn(c) || known(c.provider, c.model) ? { model: c.model, level: c.level } : null });
+const fixed = (c) => c.source === CLOUD && goesOn(c);
+/** A choice has done its job once the chat itself says the same. From then on the chat leads, also when you change the model in another window. */
+const settle = (c) => { const { picked, noted } = modelOf(c); if (picked && noted) kvSet(`pick:${c.id}`, choice(c.provider, picked, noted)); };
 
 const live = new Map(); // chat id → the turn in progress
 /** Is an answer being written right now? */
@@ -61,7 +70,7 @@ export function continued(id) {
   const from = c.source === 'app' ? kvGet(`from:${id}`) : null;
   if (c.source === CLOUD) wantCloud(id);
   return {
-    same: goesOn(c), cloud: c.source === CLOUD ? cloudView(id) : null, archived: c.source === 'codex' && walk(path.join(codexRoot(), 'archived_sessions'), 0, (n) => n.includes(c.native_id)).length > 0, turns, may: mayOf(id), elsewhere: live.has(id) ? null : openElsewhere(c),
+    same: goesOn(c), cloud: c.source === CLOUD ? cloudView(id) : null, archived: c.source === 'codex' && walk(path.join(codexRoot(), 'archived_sessions'), 0, (n) => n.includes(c.native_id)).length > 0, turns, may: mayOf(id), model: fixed(c) ? null : modelOf(c), elsewhere: live.has(id) ? null : openElsewhere(c),
     next: next && q('SELECT 1 FROM chats WHERE id = ?').get(next.id) ? next.id : null,
     from: from && { ...from, gone: !q('SELECT 1 FROM chats WHERE id = ?').get(from.id), clipped: tooLong(id) },
     again, stopped: again || turns.length ? null : stoppedAtLimit(c.source, c.native_id),
@@ -120,6 +129,12 @@ export function allow(id, may) {
   // The same as in Settings isn't a choice of its own, so the chat keeps following Settings.
   kvSet(`may:${id}`, may === settings().may ? null : may);
 }
+/** The model and the level, from the next reply on. */
+export function pick(id, { model, level }) {
+  const c = chatOf(id);
+  if (fixed(c)) throw new Error('Claude’s model can’t be changed from here while the chat is in the cloud.');
+  kvSet(`pick:${id}`, choice(c.provider, { model, level }, modelOf(c).noted));
+}
 export const stop = (id) => live.get(id)?.ctl.abort();
 /** Your answer to “Claude wants to run …”. */
 export function answer(id, ask, yes) {
@@ -173,13 +188,14 @@ export function drop(id, turnId) { if (waitingFor('chat', id)?.turn === +turnId)
 function carryOn(c) {
   const seq = lastSeq(c.id), before = kvGet(`next:${c.id}`);
   if (before && before.seq >= seq && q('SELECT 1 FROM chats WHERE id = ?').get(before.id)) return before.id;
-  const nativeId = randomUUID(), id = `app:${nativeId}`, now = Date.now();
+  const nativeId = randomUUID(), id = `app:${nativeId}`, now = Date.now(), { picked, noted } = modelOf(c), m = nextOf(c.provider, picked, noted);
   tx(() => {
     upsertChat({ id, provider: c.provider, source: 'app', nativeId, title: c.title || titleFrom(c.first_text) || undefined, turn: 'waiting', createdAt: now, updatedAt: now });
     q("INSERT INTO messages (chat_id, mid, seq, role, text, ts) SELECT ?, 'e' || seq, seq, role, text, ts FROM messages WHERE chat_id = ?").run(id, c.id);
     summarize(id);
     kvSet(`from:${id}`, { id: c.id, source: c.source, seq, at: now });
     kvSet(`next:${c.id}`, { id, seq });
+    kvSet(`pick:${id}`, m.model ? choice(c.provider, { model: m.model, level: m.level }) : picked);
   });
   return id;
 }
@@ -210,14 +226,16 @@ async function work(c, t) {
     // An open question means it's your turn, whatever the session file says.
     if (t.asks.length ? turn !== 'waiting' : turn === 'working' && Date.now() - at > 60_000) setTurn(c.id, t.asks.length ? 'waiting' : 'working');
   }, 1000);
-  let end, wait = null;
+  let end, wait = null, now = null;
   try {
     const why = await readyOrWhy(c.provider);
     if (t.ctl.signal.aborted) throw new CliError('Stopped', { code: 'stopped' });
     if (why) throw new Error(why);
+    const { picked, noted } = modelOf(chatOf(c.id));
+    now = nextOf(c.provider, picked, noted);
     if (!own && c.cwd && !isDir(c.cwd)) throw Object.assign(new Error(`The folder of this chat can’t be found: ${c.cwd}`), { gone: true });
     const r = await askAgent(c.provider, {
-      prompt: own ? conversation(c.id) : t.text, cwd: own ? null : c.cwd, access: MAY[mayOf(c.id)], resume: own ? null : c.native_id, signal: t.ctl.signal,
+      prompt: own ? conversation(c.id) : t.text, cwd: own ? null : c.cwd, access: MAY[mayOf(c.id)], resume: own ? null : c.native_id, ...now.say, signal: t.ctl.signal,
       onRead: () => { if (!t.read) { t.read = true; push(); } },
       onText: (s, part = 0) => { if (!s.trim()) return; t.read = true; t.parts[part] = s; t.activity = null; push(); },
       onActivity: (a) => { t.activity = a; push(); },
@@ -227,13 +245,13 @@ async function work(c, t) {
       if (!r.text.trim()) throw new Error('The answer was empty.');
       addMessages(c.id, [{ mid: `a${t.id}`, role: 'assistant', text: r.text.trim(), ts: Date.now() }]);
       summarize(c.id);
-    } else await arrive(c, t);
+    } else { await arrive(c, t); settle(chatOf(c.id)); }
     // Claude Code and Codex write down what a turn used. For the others it's only known here.
-    if (own || c.source === 'antigravity') addUsage({ id: `turn:${t.id}`, provider: c.provider, source: c.source, chatId: c.id, model: settings().models[c.provider] || null, ts: Date.now(), ...r.usage });
+    if (own || c.source === 'antigravity') addUsage({ id: `turn:${t.id}`, provider: c.provider, source: c.source, chatId: c.id, model: now.real, ts: Date.now(), ...r.usage });
     end = { state: 'done' };
   } catch (e) {
     if (!own) await arrive(c, t, 0).catch(() => {});
-    end = e.code === 'stopped' || t.ctl.signal.aborted ? { state: 'stopped' } : { state: 'failed', ...explain(c, e) };
+    end = e.code === 'stopped' || t.ctl.signal.aborted ? { state: 'stopped' } : { state: 'failed', ...explain(c, e, now) };
     if (end.state === 'failed' && !end.gone) wait = limitStop(c.provider, e.message) || (t.self ? passing(e.message) : null);
   }
   clearTimeout(timer); clearInterval(beat);
@@ -276,9 +294,10 @@ async function arrive(c, t, ms = 3000) {
 }
 
 const TOOL = { 'claude-code': 'Claude Code', codex: 'Codex', antigravity: 'Antigravity' };
-function explain(c, e) {
-  const m = e.message || '', tool = TOOL[c.source];
+function explain(c, e, now) {
+  const m = e.message || '', tool = TOOL[c.source], refused = now && !limitStop(c.provider, m) && refusedModel(m);
   if (e.gone) return { error: m, gone: true };
+  if (refused) return { error: noModel(c.provider, now, refused) };
   if (tool && /No conversation found|no rollout found|conversation\b.*\bnot found/i.test(m)) return { error: `${tool} no longer has this chat on this computer.`, gone: true };
   if (tool && /model provider .* no longer configured/i.test(m)) return { error: 'This chat was written with another service than ChatGPT.', gone: true };
   if (tool && /already has an active writer/i.test(m)) return { error: `This chat is open in another ${tool} window. Close it there, then try again.` };

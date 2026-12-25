@@ -86,11 +86,6 @@ test('limits: every known shape, old readings never win, passed resets are marke
   assert.equal(limitsFor('claude')[0].expired, true);
 });
 
-test('Antigravity’s models: ids and names as printed, only Gemini’s own', async () => {
-  const { agyModelList } = await import('../server/limits.mjs');
-  assert.deepEqual(agyModelList('Fetching available models...\ngemini-4-neon-high\tGemini Neon (High)\ngemini-pro-orchestrator\tOrchestrator (Carbon)\nclaude-sample-low\tClaude Sample (Low)\n'), [{ id: 'gemini-4-neon-high', name: 'Gemini Neon (High)' }, { id: 'gemini-pro-orchestrator', name: 'Orchestrator (Carbon)' }]);
-});
-
 test('what Antigravity is doing, in plain words', () => {
   assert.deepEqual(['view_file', 'list_dir', 'grep_search', 'find_by_name', 'search_web', 'read_url_content', 'write_to_file', 'multi_replace_file_content', 'run_command', 'generate_image', undefined].map(stepWords),
     ['Reading files', 'Reading files', 'Searching files', 'Searching files', 'Looking on the web', 'Looking on the web', 'Editing files', 'Editing files', 'Running a command', 'Working', 'Working']);

@@ -8,7 +8,7 @@ export const titleFrom = (s) => clip(s, 80);
 /** Adds or updates a chat. Only the fields given are changed; the user's own marks are never touched. */
 export function upsertChat(c) {
   q(`INSERT INTO chats (id, provider, source, native_id) VALUES (?, ?, ?, ?) ON CONFLICT(id) DO NOTHING`).run(c.id, c.provider, c.source, c.nativeId);
-  const cols = { title: c.title, cwd: c.cwd, branch: c.branch, model: c.model, url: c.url, project: c.project, project_key: c.projectKey, repo: c.repo, exported_at: c.exportedAt, turn: c.turn, tasks_done: c.tasksDone, tasks_total: c.tasksTotal, created_at: c.createdAt, updated_at: c.updatedAt, first_text: c.firstText, last_text: c.lastText, last_role: c.lastRole, message_count: c.messageCount };
+  const cols = { title: c.title, cwd: c.cwd, branch: c.branch, model: c.model, level: c.level, url: c.url, project: c.project, project_key: c.projectKey, repo: c.repo, exported_at: c.exportedAt, turn: c.turn, tasks_done: c.tasksDone, tasks_total: c.tasksTotal, created_at: c.createdAt, updated_at: c.updatedAt, first_text: c.firstText, last_text: c.lastText, last_role: c.lastRole, message_count: c.messageCount };
   const set = Object.entries(cols).filter(([, v]) => v !== undefined);
   // An export doesn't move a chat out of the project that you chose for it.
   if (set.length) q(`UPDATE chats SET ${set.map(([k]) => (k === 'project_key' ? 'project_key = IIF(placed, project_key, ?)' : `${k} = ?`)).join(', ')} WHERE id = ?`).run(...set.map(([, v]) => v), c.id);

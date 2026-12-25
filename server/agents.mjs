@@ -2,9 +2,10 @@
 // access: 'none' (just talk), 'read' (may read the project folder), 'write' (may also edit files in it), 'run' (and run commands there),
 // 'all' (anything on this computer, and nobody asks first).
 // resume: goes on with one of the tool's own chats and saves it there. Without it, nothing is saved.
+// model, level: which model, and how much it thinks. Left out, the tool decides. See web/js/pick.js.
 import fs from 'node:fs';
 import path from 'node:path';
-import { DATA_DIR, PROVIDERS, SCRATCH_DIR, settings } from './config.mjs';
+import { DATA_DIR, PROVIDERS, SCRATCH_DIR } from './config.mjs';
 import { lastLine, parseLine, providerBin, run } from './cli.mjs';
 import { claudeWindows, recordLimits } from './limit-store.mjs';
 import { rememberOwn } from './sources/antigravity.mjs';
@@ -36,13 +37,13 @@ function question({ tool_name: tool, display_name: name, input = {}, description
   return { verb: 'use', what: String(name || tool), why: String(description || '') };
 }
 
-async function claude(bin, { prompt, cwd, access, model, resume, signal, onRead, onText, onActivity, onAsk }) {
+async function claude(bin, { prompt, cwd, access, model, level, resume, signal, onRead, onText, onActivity, onAsk }) {
   const tools = { none: '', read: 'Read,Glob,Grep', write: 'Read,Glob,Grep,Edit,Write', run: 'Read,Glob,Grep,Edit,Write,Bash', all: 'Read,Glob,Grep,Edit,Write,NotebookEdit,Bash,WebFetch,WebSearch' }[access];
   const mode = { write: 'acceptEdits', run: 'acceptEdits', all: 'bypassPermissions' }[access];
   const args = (safe) => ['-p', '--output-format', 'stream-json', '--verbose', '--include-partial-messages', '--strict-mcp-config', '--tools', tools,
     // A chat of your own keeps the project's instructions, and asks you before it does something it isn't allowed to.
     ...(resume ? ['--resume', resume, '--input-format', 'stream-json', '--permission-prompt-tool', 'stdio'] : ['--no-session-persistence', ...(safe ? ['--safe-mode'] : [])]),
-    ...(mode ? ['--permission-mode', mode] : []), ...(model ? ['--model', model] : [])];
+    ...(mode ? ['--permission-mode', mode] : []), ...(model ? ['--model', model] : []), ...(level ? ['--effort', level] : [])];
   let text, part = -1, fresh = true, result, pipe, note;
   const answer = async (id, request) => {
     const yes = await onAsk(question(request));
@@ -81,12 +82,11 @@ const OFFLINE_LIMIT = Number(process.env.ACC_OFFLINE_LIMIT) || 60_000;
 /** The command itself, without the shell that Codex wraps around it. */
 const inner = (c) => String(Array.isArray(c) ? c.at(-1) : c || '').replace(/^\S*\/?(?:bash|zsh|sh)\s+-l?c\s+/, '').replace(/^(['"])([\s\S]*)\1$/, '$2');
 
-async function chatgpt(bin, { prompt, cwd, access, model, resume, signal, onRead, onText, onActivity }) {
+async function chatgpt(bin, { prompt, cwd, access, model, level, resume, signal, onRead, onText, onActivity }) {
   // Codex runs commands in a closed box of its own: this folder only, and no internet unless you allow commands. If you allow everything, there's no box.
   const sandbox = access === 'all' ? 'danger-full-access' : access === 'write' || access === 'run' ? 'workspace-write' : 'read-only';
   // The person's own Codex settings can send it to another model or a server of their own. Here it has to be ChatGPT, on the plan.
-  // The same goes for a chat that was started that way: it goes on with the usual ChatGPT model.
-  const args = (own) => ['exec', '--json', ...(resume ? [] : ['--ephemeral']), '--skip-git-repo-check', ...(own ? ['--ignore-user-config'] : []), '-s', sandbox, ...(access === 'run' ? ['-c', 'sandbox_workspace_write.network_access=true'] : []), ...(model ? ['-m', model] : []),
+  const args = (own) => ['exec', '--json', ...(resume ? [] : ['--ephemeral']), '--skip-git-repo-check', ...(own ? ['--ignore-user-config'] : []), '-s', sandbox, ...(access === 'run' ? ['-c', 'sandbox_workspace_write.network_access=true'] : []), ...(model ? ['-m', model] : []), ...(level ? ['-c', `model_reasoning_effort="${level}"`] : []),
     // Nobody can answer Codex's questions here, so it stays inside its box instead of asking to leave it.
     ...(resume ? ['-c', 'approval_policy=never', 'resume', resume] : []), '-'];
   let text = '', part = -1, usage, failed, offline = null;
@@ -170,9 +170,9 @@ export async function askAgent(id, opts) {
   const bin = providerBin(id);
   if (!bin) throw new Error(`${PROVIDERS[id].tool} isn’t installed on this computer. See Settings.`);
   if (opts.resume && !/^[\w-]+$/.test(opts.resume)) throw new Error('This chat has a number the app can’t use.');
-  // A chat of your own keeps the model the tool picks for it.
-  const model = opts.model || (opts.resume ? '' : settings().models[id]) || '';
+  const { model = '', level = '' } = opts;
   if (model && !MODEL_NAME.test(model)) throw new Error('That model name has characters that aren’t allowed.');
+  if (level && !/^[a-z]+$/.test(level)) throw new Error('That level doesn’t exist.');
   const access = opts.cwd ? opts.access || 'read' : 'none';
-  return RUN[id](bin, { onRead() {}, onText() {}, onActivity() {}, onAsk: () => false, ...opts, model, access, cwd: opts.cwd || SCRATCH_DIR });
+  return RUN[id](bin, { onRead() {}, onText() {}, onActivity() {}, onAsk: () => false, ...opts, model, level, access, cwd: opts.cwd || SCRATCH_DIR });
 }

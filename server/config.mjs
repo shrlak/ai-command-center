@@ -35,7 +35,6 @@ const DEFAULTS = {
   autoContinue: true, // what stopped at a plan's limit goes on by itself when the limit resets
   updates: { auto: true }, // new versions of this app and of the three tools, by themselves
   binPaths: { claude: '', chatgpt: '', gemini: '' },
-  models: { claude: '', chatgpt: '', gemini: '' },
   plans: {
     claude: { name: PROVIDERS.claude.plan, price: null, renewsOn: null },
     chatgpt: { name: PROVIDERS.chatgpt.plan, price: null, renewsOn: null },
@@ -43,7 +42,7 @@ const DEFAULTS = {
   },
 };
 
-const GROUPS = ['ui', 'updates', 'binPaths', 'models', 'plans']; // a change to one of these keeps the rest of it
+const GROUPS = ['ui', 'updates', 'binPaths', 'plans']; // a change to one of these keeps the rest of it
 
 let cache;
 export function settings() {

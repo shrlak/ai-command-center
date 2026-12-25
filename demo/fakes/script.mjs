@@ -167,7 +167,7 @@ export const refused = (id, args) => {
   return at >= 0 && world()[id]?.refuses === model && {
     claude: `There's an issue with the selected model (${model}). It may not exist or you may not have access to it. Run --model to pick a different model.`,
     chatgpt: `{"detail":"The '${model}' model is not supported when using Codex with a ChatGPT account."}`,
-    gemini: `invalid model selection (--model "${model}" --effort ""): model ${model} is not recognized as a known model or custom model in settings\nAvailable models:\n  Gemini Sample (Pro)`,
+    gemini: `invalid model selection (--model "${model}" --effort ""): model ${model} is not recognized as a known model or custom model in settings\nAvailable models:\n  Gemini Neon (High)`,
   }[id];
 };
 /** What each tool says when the plan is used up. */

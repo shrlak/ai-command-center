@@ -1,6 +1,7 @@
 // Stands in for Codex in the demo and the tests. Same output format as the real tool.
 import { createInterface } from 'node:readline';
 import { answer, broken, edit, outOf, print, readAll, record, refused, signedOut, update, versionOf, wait, world, works } from './script.mjs';
+import { CHATGPT } from './models.mjs';
 import * as resume from './resume.mjs';
 const args = process.argv.slice(2);
 if (args[0] === '--version') print(`codex-cli ${versionOf('chatgpt', '0.180.0')}`);
@@ -12,7 +13,7 @@ else if (args[0] === 'app-server') {
     initialize: { userAgent: 'sample' },
     'account/read': { account: out ? null : { type: 'chatgpt', email: 'you@example.com', planType: 'plus' }, requiresOpenaiAuth: true },
     'account/rateLimits/read': { rateLimitsByLimitId: { codex: { limitId: 'codex', primary: { usedPercent: world().chatgpt?.out > Date.now() ? 100 : world().chatgpt?.short ?? 12, windowDurationMins: 300, resetsAt: world().chatgpt?.out > Date.now() ? Math.round(world().chatgpt.out / 1000) : now + 4.1 * 3600 | 0 }, secondary: { usedPercent: world().chatgpt?.week ?? 58, windowDurationMins: 10080, resetsAt: now + 1.4 * 86400 | 0 } } } },
-    'model/list': { data: [{ id: 'gpt-sample-large', model: 'gpt-sample-large', displayName: 'Sample large', description: 'Fast, go-to model for coding and everyday work.' }, { id: 'gpt-sample-small', model: 'gpt-sample-small', displayName: 'Sample small', description: 'Fast and affordable model for easier tasks.' }, { id: 'other:local', model: 'other:local', displayName: 'A local model' }] },
+    'model/list': { data: world().chatgpt?.models || CHATGPT },
   };
   for await (const line of createInterface({ input: process.stdin })) {
     const m = JSON.parse(line);

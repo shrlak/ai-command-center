@@ -60,11 +60,12 @@ CREATE TABLE IF NOT EXISTS kv (key TEXT PRIMARY KEY, value TEXT);
 // Columns that came later, for a database an older version made.
 // chats: project: its project at claude.ai or chatgpt.com, by name. project_key: the same project for certain, like “claude:<its id>”. placed: you chose that one yourself. repo: the repository its folder belongs to,
 // like “owner/name” (GitHub) or “gitlab.com/owner/name”. exported_at: how new the export was that a chat came from. archived: what that export said.
+// model, level: what it was last written with, as the tool notes it.
 // read_to: what stood at its end when you last saw it, or “until <time>” if the app has read it anew since.
 // projects: auto: who added it: nobody (you did), “repo” or “folder” (found through your chats), “claude”, “chatgpt” or “gemini” (a project there).
 // key: what it stands for, like “repo:owner/name” or “claude:<its id>”, so that it's found again. url: its page there. hidden: you removed one that would come back by itself.
 const LATER = {
-  chats: { project: 'TEXT', exported_at: 'INTEGER', archived: 'INTEGER', read_to: 'TEXT', repo: 'TEXT', project_key: 'TEXT', placed: 'INTEGER' },
+  chats: { project: 'TEXT', exported_at: 'INTEGER', archived: 'INTEGER', read_to: 'TEXT', repo: 'TEXT', project_key: 'TEXT', placed: 'INTEGER', level: 'TEXT' },
   projects: { auto: 'TEXT', key: 'TEXT', url: 'TEXT', hidden: 'INTEGER' },
 };
 for (const [table, columns] of Object.entries(LATER)) {

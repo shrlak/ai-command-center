@@ -1,12 +1,13 @@
 // Finds out whether each plan's tool is ready, and how much of the plan is left.
 import fs from 'node:fs';
 import path from 'node:path';
-import { MODEL_NAME, askAgent } from './agents.mjs';
+import { askAgent } from './agents.mjs';
 import { NODE, launch, lastLine, parseLine, providerBin, run, stopTree } from './cli.mjs';
 import { DATA_DIR, HOME, PROVIDERS, SCRATCH_DIR, VERSION } from './config.mjs';
 import { kvGet, kvSet } from './db.mjs';
 import { emit } from './events.mjs';
 import { antigravityWindows, claudeUsageText, claudeWindows, codexWindows, limitsFor, recordLimits } from './limit-store.mjs';
+import { askModels, codexModelList, modelsOf } from './models.mjs';
 import { CODEX_PROJECTS, noteCodexProjects } from './sources/app-projects.mjs';
 
 const status = { claude: null, chatgpt: null, gemini: null };
@@ -60,56 +61,20 @@ async function readClaudeUsage(bin, version) {
   return null;
 }
 
-// ---- The models you can pick in a group ----
-const plain = (s) => (typeof s === 'string' ? s.trim() : '');
-/** What a tool says about a model. One sentence needs no full stop in a menu. */
-const about = (s) => (/[.!?] /.test(plain(s)) ? plain(s) : plain(s).replace(/\.$/, ''));
-
-/** Claude Code calls its models Opus or Haiku. Which one that is right now, it says first in the description: “Opus 9.6 · For complex work”. */
-export function claudeModelList(models) {
-  const list = (Array.isArray(models) ? models : []).map((m) => {
-    const [first, ...rest] = plain(m?.description).split(' · '), named = /^[A-Z][a-z]+(?: [A-Z][a-z]+)* \d+(?:\.\d+)*$/.test(first), short = plain(m?.displayName) || plain(m?.value);
-    return { id: plain(m?.value), short, name: named ? first : short, text: about((named ? rest : [first, ...rest]).join(' · ')) };
-  }).filter((m) => m.id !== 'default' && MODEL_NAME.test(m.id)); // the default is “The usual one”
-  return list.map(({ id, short, name, text }) => ({ id, name: list.filter((m) => m.name === name).length > 1 ? short : name, text }));
-}
-
-/** Claude Code names its models when a program says hello, which is how Anthropic's own SDK asks for them. No model is called. Without an answer the list is empty. */
-const askClaudeModels = (bin, safe = true) => new Promise((done) => {
-  const args = ['-p', '--input-format', 'stream-json', '--output-format', 'stream-json', '--verbose', '--strict-mcp-config', '--no-session-persistence', ...(safe ? ['--safe-mode'] : [])];
-  let pipe;
-  run(bin, args, {
-    cwd: SCRATCH_DIR, timeout: 10_000, input: `${JSON.stringify({ type: 'control_request', request_id: 'models', request: { subtype: 'initialize' } })}\n`, talk: (p) => { pipe = p; },
-    onLine: (line) => { const d = parseLine(line); if (d?.type === 'control_response') { done(claudeModelList(d.response?.response?.models)); pipe.end(); } },
-  }).then((r) => done(safe && /unknown option.*safe-mode/i.test(r.stderr) ? askClaudeModels(bin, false) : []), () => done([]));
-});
-
-/** These names work in every version of Claude Code. */
-const ALWAYS = { claude: [{ id: 'opus', name: 'Opus' }, { id: 'sonnet', name: 'Sonnet' }, { id: 'haiku', name: 'Haiku' }] };
-/** What a tool has just listed. If it couldn't say, the last list it gave, also from before the app was closed. */
-function modelsOf(id, list) {
-  const key = `models-${id}`, last = kvGet(key);
-  if (!list?.length) return last || ALWAYS[id] || [];
-  if (JSON.stringify(list) !== JSON.stringify(last)) kvSet(key, list);
-  return list;
-}
-export const modelName = (id, model) => modelsOf(id).find((m) => m.id === model)?.name || model;
-
 /** full: also asks about the account and the models, which change rarely. */
 const check = {
   async claude(bin, { full, version }) {
     if (!full) { readStatusLine(); return { ...status.claude, limitsError: status.claude.apiKey ? null : await readClaudeUsage(bin, version) }; }
     const r = await run(bin, ['auth', 'status'], { cwd: SCRATCH_DIR });
     let d;
-    try { d = JSON.parse(r.stdout); } catch { return { state: 'ready', detail: 'Installed. This version can’t report whether you’re signed in.', models: await askClaudeModels(bin) }; }
+    try { d = JSON.parse(r.stdout); } catch { return { state: 'ready', detail: 'Installed. This version can’t report whether you’re signed in.', models: await askModels.claude(bin) }; }
     if (!d.loggedIn) return { state: 'signed-out' };
     readStatusLine();
     const apiKey = /api.?key/i.test(d.authMethod || '');
-    const [limitsError, models] = await Promise.all([apiKey ? null : readClaudeUsage(bin, version), askClaudeModels(bin)]);
+    const [limitsError, models] = await Promise.all([apiKey ? null : readClaudeUsage(bin, version), askModels.claude(bin)]);
     return { state: 'ready', account: d.email || null, plan: d.subscriptionType ? `Claude ${d.subscriptionType[0].toUpperCase()}${d.subscriptionType.slice(1)}` : null, apiKey, limitsError, models };
   },
   async chatgpt(bin, { full }) {
-    // Codex can also be set up with other companies' models and local ones. This seat is ChatGPT's.
     const r = await codexRpc(bin, [{ method: 'account/read' }, { method: 'account/rateLimits/read' }, CODEX_PROJECTS, ...(full ? [{ method: 'model/list' }] : [])]);
     noteCodexProjects(r[CODEX_PROJECTS.method], (calls) => codexRpc(bin, calls)).catch(() => {}); // the next look tries again
     const l = r['account/rateLimits/read'], who = r['account/read'], was = status.chatgpt?.state === 'ready' ? status.chatgpt : {};
@@ -117,7 +82,7 @@ const check = {
     const a = who?.account || (who?.error ? { email: was.account, planType: l?.rateLimits?.planType } : null);
     if (!a) return { state: 'signed-out' };
     if (l && !l.error) recordLimits('chatgpt', codexWindows(l.rateLimitsByLimitId ? Object.values(l.rateLimitsByLimitId) : [l.rateLimits || {}]), 'Codex', Date.now(), { replace: true });
-    return { state: 'ready', account: a.email || null, plan: PLAN_NAMES[a.planType] || (who.error && was.plan) || null, apiKey: a.type === 'apiKey', limitsError: l?.error ? (who.error ? 'ChatGPT can’t be reached right now.' : l.error) : null, models: (r['model/list']?.data || []).filter((m) => !m.hidden && /^(gpt|codex|o\d)/i.test(m.model || m.id)).map((m) => ({ id: m.model || m.id, name: m.displayName || m.id, text: about(m.description) })) };
+    return { state: 'ready', account: a.email || null, plan: PLAN_NAMES[a.planType] || (who.error && was.plan) || null, apiKey: a.type === 'apiKey', limitsError: l?.error ? (who.error ? 'ChatGPT can’t be reached right now.' : l.error) : null, models: codexModelList(r['model/list']?.data) };
   },
   async gemini(bin, { full }) {
     const r = await run(bin, ['usage', '--json'], { cwd: SCRATCH_DIR, timeout: 30_000 });
@@ -126,15 +91,9 @@ const check = {
     if (r.code !== 0) return { state: 'ready', limitsError: lastLine(r.stderr) || lastLine(r.stdout) || 'Antigravity couldn’t report your quota' };
     const windows = antigravityWindows(parseLine(r.stdout) || {});
     if (windows.length) recordLimits('gemini', windows, 'Antigravity CLI', Date.now(), { replace: true });
-    return { state: 'ready', limitsError: windows.length ? null : 'Antigravity didn’t say how much is left.', models: full && await agyModels(bin) };
+    return { state: 'ready', limitsError: windows.length ? null : 'Antigravity didn’t say how much is left.', models: full && await askModels.gemini(bin) };
   },
 };
-
-/** One model per line: its id, a tab or spaces, its name. Models of other companies are left out, because this seat is Gemini's. */
-export const agyModelList = (text) => text.split('\n').map((l) => l.trim().match(/^([a-z][a-z0-9]*(?:[-.][a-z0-9.]+)+)(?:\s+(.+))?$/)).filter((m) => m && /^gemini/.test(m[1])).map((m) => ({ id: m[1], name: m[2] || m[1] }));
-async function agyModels(bin) {
-  try { const r = await run(bin, ['models'], { cwd: SCRATCH_DIR, timeout: 20_000 }); return r.code === 0 ? agyModelList(r.stdout) : []; } catch { return []; }
-}
 
 const older = (a, b) => { const x = a.split('.').map(Number), y = b.split('.').map(Number); for (let i = 0; i < 3; i++) if (x[i] !== y[i]) return x[i] < y[i]; return false; };
 

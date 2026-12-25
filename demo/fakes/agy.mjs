@@ -1,5 +1,6 @@
 // Stands in for the Antigravity CLI in the demo and the tests. Output follows Google's documentation.
 import { answer, broken, edit, outOf, print, readAll, record, refused, signedOut, stream, update, versionOf, world, works } from './script.mjs';
+import { GEMINI } from './models.mjs';
 import * as resume from './resume.mjs';
 const args = process.argv.slice(2);
 if (args[0] === '--version') print(versionOf('gemini', '1.6.3'));
@@ -13,7 +14,7 @@ else if (args[0] === 'usage') {
     { name: 'Gemini Models', description: 'Models within this group: Sample Pro, Sample Flash', buckets: buckets('gemini', share(w?.week ?? 26, 110), w?.out > Date.now() ? { reset_time: new Date(w.out).toISOString() } : share(w?.short ?? 9, 3.3)) },
     { name: 'Claude and GPT models', description: 'Models within this group: Sample', buckets: buckets('3p', { remaining_fraction: 1 }, { remaining_fraction: 1 }) },
   ] } } });
-} else if (args[0] === 'models') print('Fetching available models...\ngemini-sample-pro\tGemini Sample (Pro)\ngemini-sample-flash\tGemini Sample (Flash)\nclaude-sample\tClaude Sample');
+} else if (args[0] === 'models') print(`Fetching available models...\n${world().gemini?.models || GEMINI}`);
 else {
   const prompt = JSON.parse((await readAll()).trim()).message.content;
   if (args.includes('--conversation')) { await resume.agy(args, prompt); process.exit(0); }

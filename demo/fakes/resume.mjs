@@ -4,10 +4,14 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { createInterface } from 'node:readline';
 import { DatabaseSync } from 'node:sqlite';
-import { broken, outOf, print, readAll, record, wait } from './script.mjs';
+import { BY_ITSELF, CHATGPT, GEMINI, claudeName } from './models.mjs';
+import { broken, outOf, print, readAll, record, refused, wait } from './script.mjs';
 
 const speak = async (text, onPiece) => { await wait(900); for (const piece of text.match(/\s*\S+/g) || []) { onPiece(piece); await wait(26); } };
 const iso = () => new Date().toISOString();
+/** What an option was set to, or nothing. */
+const given = (args, name) => { const i = args.indexOf(name); return i < 0 ? null : args[i + 1]; };
+const linesOf = (file) => fs.readFileSync(file, 'utf8').trim().split('\n').map((l) => JSON.parse(l));
 const add = (file, ...list) => fs.appendFileSync(file, list.map((o) => `${JSON.stringify(o)}\n`).join(''));
 function find(dir, match) {
   for (const e of fs.existsSync(dir) ? fs.readdirSync(dir, { withFileTypes: true }) : []) {
@@ -46,10 +50,13 @@ export async function claude(args) {
   const prompt = (await hear()).message.content;
   await record('claude', args, prompt);
   if (!file) { const m = `No conversation found with session ID: ${sid}`; process.stderr.write(`${m}\n`); print({ type: 'result', subtype: 'error_during_execution', is_error: true, errors: [m] }); process.exit(1); }
-  const line = (type, message, more) => add(file, { sessionId: sid, cwd: process.cwd(), gitBranch: 'main', timestamp: iso(), uuid: randomUUID(), type, message, ...more });
+  // It keeps the model of the chat, but not how much it thought.
+  const model = given(args, '--model') ? claudeName(given(args, '--model')) : linesOf(file).findLast((l) => l.type === 'assistant' && l.message.model !== '<synthetic>')?.message.model || claudeName('opus'), effort = given(args, '--effort') || BY_ITSELF[model];
+  const line = (type, message, more) => add(file, { sessionId: sid, cwd: process.cwd(), gitBranch: 'main', timestamp: iso(), uuid: randomUUID(), type, message, ...(type === 'assistant' && { effort }), ...more });
   const usage = { input_tokens: 9000, cache_read_input_tokens: 90000, cache_creation_input_tokens: 0, output_tokens: 600 };
   line('user', { role: 'user', content: prompt });
   print({ type: 'system', subtype: 'init', session_id: sid });
+  if (refused('claude', args)) { print({ type: 'result', subtype: 'success', is_error: true, result: refused('claude', args) }); process.exit(1); }
   if (broken('claude')) {
     await wait(700);
     const text = outOf('claude');
@@ -59,14 +66,14 @@ export async function claude(args) {
   const tools = args[args.indexOf('--tools') + 1], steps = plan('claude', /Bash/.test(tools) ? 'run' : /Edit/.test(tools) ? 'write' : 'read');
   const mid = randomUUID(), event = (e) => print({ type: 'stream_event', event: e });
   let yes = true, said = '';
-  const use = async (name, given) => { const block = { type: 'tool_use', id: randomUUID(), name, input: given }; line('assistant', { id: mid, role: 'assistant', model: 'sample', stop_reason: 'tool_use', content: [block], usage }); print({ type: 'assistant', message: { content: [block] } }); await wait(1400); return block.id; };
+  const use = async (name, given) => { const block = { type: 'tool_use', id: randomUUID(), name, input: given }; line('assistant', { id: mid, role: 'assistant', model, stop_reason: 'tool_use', content: [block], usage }); print({ type: 'assistant', message: { content: [block] } }); await wait(1400); return block.id; };
   const result = (id, content) => line('user', { role: 'user', content: [{ type: 'tool_result', tool_use_id: id, content }] });
   for (const [i, s] of steps.entries()) {
     if (s.say !== undefined) {
       said = yes ? s.say : s.no;
       event({ type: 'message_start' }); event({ type: 'content_block_start', index: 0, content_block: { type: 'text', text: '' } });
       await speak(said, (t) => event({ type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text: t } }));
-      line('assistant', { id: mid, role: 'assistant', model: 'sample', stop_reason: i === steps.length - 1 ? 'end_turn' : 'tool_use', content: [{ type: 'text', text: said }], usage });
+      line('assistant', { id: mid, role: 'assistant', model, stop_reason: i === steps.length - 1 ? 'end_turn' : 'tool_use', content: [{ type: 'text', text: said }], usage });
     } else if (s.file) { const id = await use('Edit', { file_path: path.resolve(s.file) }); save(s); result(id, 'ok'); }
     else {
       const given = { command: s.run, description: s.why }, id = await use('Bash', given);
@@ -101,7 +108,12 @@ export async function codex(args) {
   const file = codexFile(sid);
   if (!file) { process.stderr.write(`Error: thread/resume: thread/resume failed: no rollout found for thread id ${sid} (code -32600)\n`); process.exit(1); }
   const line = (type, payload) => add(file, { timestamp: iso(), type, payload });
+  // It keeps the model and the level of the chat. A level alone brings back the usual model.
+  const was = linesOf(file).findLast((l) => l.type === 'turn_context')?.payload || {}, level = args.map((a) => a.match(/^model_reasoning_effort="(\w+)"$/)?.[1]).find(Boolean), usual = CHATGPT[0].id;
+  const model = given(args, '-m') || (level ? usual : was.model || usual), effort = level || (given(args, '-m') ? undefined : was.effort);
   print({ type: 'thread.started', thread_id: sid }); print({ type: 'turn.started' });
+  line('turn_context', { cwd: process.cwd(), model, effort });
+  if (!CHATGPT.some((m) => m.id === model) || refused('chatgpt', args)) { print({ type: 'turn.failed', error: { message: refused('chatgpt', args) || `{"detail":"The '${model}' model is not supported when using Codex with a ChatGPT account."}` } }); process.exit(1); }
   line('event_msg', { type: 'task_started' }); line('response_item', { type: 'message', role: 'user', content: [{ type: 'input_text', text: prompt }] });
   if (broken('chatgpt')) { await wait(700); const message = outOf('chatgpt'); line('event_msg', { type: 'task_complete', last_agent_message: null, error: { message, codex_error_info: 'usage_limit_exceeded' } }); print({ type: 'turn.failed', error: { message } }); process.exit(1); }
   const access = args.includes('read-only') ? 'read' : args.includes('danger-full-access') || args.includes('sandbox_workspace_write.network_access=true') ? 'run' : 'write';
@@ -129,9 +141,11 @@ export async function agy(args, prompt) {
   const mark = (busy) => db.prepare('UPDATE conversation_summaries SET last_modified_time = ?, not_fully_idle = ? WHERE conversation_id = ?').run(iso(), busy, id);
   // Tool steps take a number without a line here, so count on from the last number, not from the lines.
   let step = (JSON.parse(fs.readFileSync(file, 'utf8').trim().split('\n').at(-1)).step_index ?? -1) + 1;
-  const write = (type, content) => add(file, { step_index: step++, type, content, created_at: iso() });
+  const model = given(args, '--model') || GEMINI.split('\t')[0];
+  const write = (type, content) => add(file, { step_index: step++, type, content, created_at: iso(), ...(type === 'PLANNER_RESPONSE' && { model }) });
   const update = (more) => print({ event: 'step_update', step_update: { conversation_id: id, step_index: step, ...more } });
   print({ event: 'init', conversation_id: id, init: { cwd: process.cwd() } });
+  if (refused('gemini', args)) { say('ERROR', { error: refused('gemini', args) }); process.exit(1); }
   update({ state: 'DONE', step_type: 'user_input' }); write('USER_INPUT', `<USER_REQUEST>${prompt}</USER_REQUEST>`); mark(1);
   if (broken('gemini')) { await wait(700); mark(0); say('ERROR', { error: outOf('gemini') }); process.exit(1); }
   const usage = { input_tokens: 700, cache_read_tokens: 5000, output_tokens: 90 };
