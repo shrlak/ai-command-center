@@ -50,6 +50,7 @@ export function hold(bin) {
   holds.set(bin, new Promise((r) => { free = r; }));
   return () => { holds.delete(bin); free(); };
 }
+export const whenReady = (bin) => (holds.has(bin) ? afterUpdate(bin) : null);
 const afterUpdate = (bin, signal) => new Promise((go) => { const t = setTimeout(go, LONGEST_WAIT), on = () => { clearTimeout(t); go(); }; holds.get(bin).then(on); signal?.addEventListener('abort', on, { once: true }); });
 
 const SAFE_ARG = /^[\w .:\-[\]\\/,()@+=]*$/;
@@ -66,10 +67,19 @@ export function childEnv() {
   return env;
 }
 
-export function launch(bin, args, { cwd } = {}) {
+const quoted = (s) => `'${s.replaceAll("'", `'\\''`)}'`;
+/** Gives a tool a screen of its own, for what it shows nowhere else. The system's “script” does that. On a Mac, script needs an input it can wait for, and cat is one. */
+function onScreen(line, { cols, rows }) {
+  const all = `stty cols ${cols} rows ${rows}; exec ${line.map(quoted).join(' ')}`;
+  return process.platform === 'darwin' ? ['/bin/sh', ['-c', `cat | /usr/bin/script -q /dev/null /bin/sh -c ${quoted(all)}`]] : ['script', ['-qfc', all, '/dev/null']];
+}
+
+/** screen: { cols, rows }. Not on Windows. */
+export function launch(bin, args, { cwd, env: more, screen } = {}) {
   // The demo's stand-in tools are plain Node scripts.
-  const env = childEnv(), tool = bin;
+  const env = { ...childEnv(), ...more }, tool = bin;
   if (bin.endsWith('.mjs')) { args = [bin, ...args]; bin = NODE; if (process.versions.electron) env.ELECTRON_RUN_AS_NODE = '1'; }
+  if (screen) { [bin, args] = onScreen([bin, ...args], screen); Object.assign(env, { TERM: 'xterm-256color', SHELL: '/bin/sh' }); }
   const base = { cwd, env, stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true };
   if (WIN && /\.(cmd|bat)$/i.test(bin)) {
     for (const a of args) if (!SAFE_ARG.test(a)) throw new Error(`Unsupported character in argument: ${a}`);
@@ -102,12 +112,12 @@ export class CliError extends Error {
  * Runs a tool to the end. `onLine` gets every stdout line as it arrives. Resolves with all output. `updating`: this call belongs to the tool's own update.
  * `talk` gets a way to write more and to finish, for tools that ask back.
  */
-export function run(bin, args, { cwd, input, timeout = 20_000, signal, onLine, talk, updating } = {}) {
-  if (holds.has(bin) && !updating) return afterUpdate(bin, signal).then(() => run(bin, args, { cwd, input, timeout, signal, onLine, talk, updating: true }));
+export function run(bin, args, { cwd, env, input, timeout = 20_000, signal, onLine, talk, updating } = {}) {
+  if (holds.has(bin) && !updating) return afterUpdate(bin, signal).then(() => run(bin, args, { cwd, env, input, timeout, signal, onLine, talk, updating: true }));
   return new Promise((resolve, reject) => {
     if (signal?.aborted) return reject(new CliError('Stopped', { code: 'stopped' }));
     let child;
-    try { child = launch(bin, args, { cwd }); } catch (e) { return reject(e); }
+    try { child = launch(bin, args, { cwd, env }); } catch (e) { return reject(e); }
     let stdout = '', stderr = '', buf = '', why = null;
     const timer = setTimeout(() => { why = 'timeout'; stopTree(child); }, timeout);
     const onAbort = () => { why = 'stopped'; stopTree(child); };

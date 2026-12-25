@@ -4,13 +4,15 @@ import path from 'node:path';
 import { findBin, run } from './cli.mjs';
 import { HOME, SCRATCH_DIR, settings } from './config.mjs';
 import { emit } from './events.mjs';
+import { guarded } from './repos.mjs';
 
 // ---- Folders ----
 export function browse(dir) {
   const at = path.resolve(dir || HOME);
-  const entries = fs.readdirSync(at, { withFileTypes: true });
-  const folders = entries.filter((e) => !e.name.startsWith('.') && e.name !== 'node_modules' && (e.isDirectory() || (e.isSymbolicLink() && isDir(path.join(at, e.name)))))
-    .map((e) => ({ name: e.name, path: path.join(at, e.name), git: fs.existsSync(path.join(at, e.name, '.git')) }))
+  // macOS asks you about some folders before an app may look into them. It should ask when you go there, not because their name is in this list.
+  const shut = (e) => !guarded(at) && (guarded(path.join(at, e.name)) || (e.isSymbolicLink() && guarded(path.resolve(at, fs.readlinkSync(path.join(at, e.name))))));
+  const folders = fs.readdirSync(at, { withFileTypes: true }).filter((e) => !e.name.startsWith('.') && e.name !== 'node_modules' && (e.isDirectory() || (e.isSymbolicLink() && (shut(e) || isDir(path.join(at, e.name))))))
+    .map((e) => ({ name: e.name, path: path.join(at, e.name), git: !shut(e) && fs.existsSync(path.join(at, e.name, '.git')) }))
     .sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: 'base' }));
   const parent = path.dirname(at);
   return { path: at, name: path.basename(at) || at, parent: parent === at ? null : parent, home: HOME, git: fs.existsSync(path.join(at, '.git')), folders };
@@ -26,6 +28,14 @@ async function git(dir, ...args) {
   return r.stdout;
 }
 
+/** The name of a repository from the address of its remote: “owner/name” at GitHub, “gitlab.com/owner/name” anywhere else. Sign-in data in the address is left out. */
+export function repoName(url) {
+  const m = String(url || '').trim().match(/^(?:[a-z][a-z\d+.-]*:\/\/(?:[^/@]*@)?([^/:]+)(?::\d+)?\/|(?:[^/@:]*@)?([^/:]+):(?!\/\/))\/*(.+?)(?:\.git)?\/*$/i);
+  if (!m || !/^[\w.~-]+(\/[\w.~-]+)+$/.test(m[3])) return null;
+  const host = (m[1] || m[2]).toLowerCase();
+  // “github.com-work” is a common name for a second SSH key.
+  return /^(www\.|ssh\.)?github\.com(-[\w.-]+)?$/.test(host) ? (m[3].split('/').length === 2 ? m[3] : null) : `${host}/${m[3]}`;
+}
 export const repoFromUrl = (u) => u?.trim().match(/github\.com[:/]([\w.-]+\/[\w.-]+?)(?:\.git)?\/?$/)?.[1] || null;
 
 export async function gitInfo(dir) {

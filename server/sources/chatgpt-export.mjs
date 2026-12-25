@@ -1,4 +1,6 @@
 // How a chat in ChatGPT's data export reads. Newer exports leave out most of what isn't said to you; older ones hold all of it.
+import { attached, images } from '../store.mjs';
+
 const secs = (n) => (typeof n === 'number' ? Math.round(n * 1000) : null);
 
 /** Edits and retries make a chat a tree. Going up from the current node gives the branch you last saw. */
@@ -42,7 +44,6 @@ export function modelName(slug) {
 }
 
 const isImage = (p) => p?.content_type === 'image_asset_pointer';
-const images = (n) => (n === 1 ? 'an image' : `${n} images`);
 /** Your words and ChatGPT's, spoken ones included. Images, canvas documents and files are named. */
 export function chatgptMessages(c) {
   const list = branch(c), out = [];
@@ -63,7 +64,7 @@ export function chatgptMessages(c) {
     const said = parts.map((p) => (typeof p === 'string' ? p : p?.content_type === 'audio_transcription' ? p.text : '')).filter(Boolean).join('\n').trim();
     if (role === 'assistant') { add(role, [plain(said, meta), pictures && `Made ${images(pictures)}.`].filter(Boolean).join('\n\n')); continue; }
     const files = [...new Set((meta.attachments || []).map((a) => a?.name).filter(Boolean))];
-    add(role, [said, files.length ? `Attached: ${files.join(', ')}` : pictures && `Attached: ${images(pictures)}`].filter(Boolean).join('\n\n'));
+    add(role, [said, attached(files, pictures)].filter(Boolean).join('\n\n'));
   }
   return out;
 }

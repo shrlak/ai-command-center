@@ -6,9 +6,11 @@ import { pipeline } from 'node:stream/promises';
 import yauzl from 'yauzl';
 import { DATA_DIR, IMPORT_DIR } from '../config.mjs';
 import { kvGet, kvSet, q, tx } from '../db.mjs';
-import { UNNAMED, addMessages, summarize, titleFrom, upsertChat } from '../store.mjs';
+import { noteProjects } from '../found.mjs';
+import { UNNAMED, addMessages, attached, summarize, titleFrom, upsertChat } from '../store.mjs';
 import { NOTE, join, noteIn } from '../twins.mjs';
 import { chatgptMessages, chatgptModel } from './chatgpt-export.mjs';
+import { isCloudList, takeCloudList } from './claude-cloud.mjs';
 
 const MIN = 60_000;
 const secs = (n) => (typeof n === 'number' ? Math.round(n * 1000) : null);
@@ -41,7 +43,7 @@ function claudeText(m, human) {
     const pasted = !said.length && (m.attachments || []).map((a) => a?.extracted_content).find((t) => typeof t === 'string' && t.trim());
     if (pasted) said.push(pasted.length > 4000 ? `${pasted.slice(0, 4000).trimEnd()}…` : pasted.trim());
     const files = [...new Set([...(m.attachments || []), ...(m.files || [])].map((f) => f?.file_name).filter(Boolean))];
-    if (files.length) said.push(`Attached: ${files.join(', ')}`);
+    if (files.length) said.push(attached(files));
   }
   return said.join('\n\n');
 }
@@ -101,21 +103,22 @@ function save(n, { archived, ...chat }, messages) {
 
 /** Collects what one export holds. Everything is recognised by what it looks like, not by its file name. */
 function collector() {
-  const n = { chatgpt: 0, claude: 0, gemini: 0, added: 0, changed: 0 }, names = kvGet('claude-projects') || {}, activity = [];
-  let waiting = [], links = null, projects = 0;
+  const n = { chatgpt: 0, claude: 0, gemini: 0, added: 0, changed: 0 }, names = kvGet('claude-projects') || {}, activity = [], projects = [];
+  let waiting = [], links = null;
   const one = (c) => {
     if (c.mapping) {
       const nid = c.conversation_id || c.id;
       if (!nid) return;
-      const id = `chatgpt-export:${nid}`;
-      save(n, { id, provider: 'chatgpt', source: 'chatgpt-export', nativeId: nid, title: c.title || undefined, model: chatgptModel(c), url: `https://chatgpt.com/c/${encodeURIComponent(nid)}`, createdAt: secs(c.create_time), updatedAt: secs(c.update_time), archived: !!c.is_archived }, chatgptMessages(c));
+      // Custom GPTs are in the same fields. Projects have ids of their own kind, and no name anywhere.
+      const id = `chatgpt-export:${nid}`, pid = [c.gizmo_id, c.conversation_template_id].find((x) => /^g-p-/.test(x || ''));
+      save(n, { id, provider: 'chatgpt', source: 'chatgpt-export', nativeId: nid, title: c.title || undefined, model: chatgptModel(c), projectKey: pid ? `chatgpt:${pid}` : undefined, url: `https://chatgpt.com/c/${encodeURIComponent(nid)}`, createdAt: secs(c.create_time), updatedAt: secs(c.update_time), archived: !!c.is_archived }, chatgptMessages(c));
       return;
     }
     // Chats have a name and chat_messages, chats of Claude Design a title and messages.
     const list = c.chat_messages || c.messages, id = `claude-export:${c.uuid}`, state = {}, messages = claudeMessages(list), at = day(c.updated_at);
-    const project = c.project?.name || names[c.project_uuid] || (c.project_uuid ? UNNAMED + c.project_uuid : undefined);
+    const project = c.project?.name || names[c.project_uuid] || (c.project_uuid ? UNNAMED + c.project_uuid : undefined), pid = c.project_uuid || c.project?.uuid;
     const before = n.claude;
-    save(n, { id, provider: 'claude', source: 'claude-export', nativeId: c.uuid, title: c.name || c.title || undefined, project, url: c.chat_messages ? `https://claude.ai/chat/${encodeURIComponent(c.uuid)}` : undefined, createdAt: day(c.created_at), updatedAt: at }, messages);
+    save(n, { id, provider: 'claude', source: 'claude-export', nativeId: c.uuid, title: c.name || c.title || undefined, project, projectKey: pid ? `claude:${pid}` : undefined, url: c.chat_messages ? `https://claude.ai/chat/${encodeURIComponent(c.uuid)}` : undefined, createdAt: day(c.created_at), updatedAt: at }, messages);
     if (n.claude === before) return;
     for (const m of list) noteIn(blocksOf(m || {}), state);
     if (state.notes) join(`claude-live:${state.notes}`, id, at || 1);
@@ -127,8 +130,9 @@ function collector() {
       if (d.mapping || (typeof d.uuid === 'string' && (Array.isArray(d.chat_messages) || Array.isArray(d.messages)))) { waiting.push(d); if (waiting.length >= 25) flush(); }
       else if (isActivity(d)) activity.push(d);
       else if (Array.isArray(d.data_files)) links = linksIn(d);
+      else if (isCloudList(d)) { const { all, added } = takeCloudList(d); n.claude += all; n.added += added; }
       else if (Array.isArray(d.conversations)) d.conversations.forEach((c) => this.take(c));
-      else if (typeof d.uuid === 'string' && typeof d.name === 'string' && ('prompt_template' in d || 'docs' in d || 'is_starter_project' in d)) { names[d.uuid] = d.name; projects++; }
+      else if (typeof d.uuid === 'string' && typeof d.name === 'string' && ('prompt_template' in d || 'docs' in d || 'is_starter_project' in d)) { names[d.uuid] = d.name; projects.push(claudeProject(d)); }
     },
     finish() {
       flush();
@@ -138,21 +142,24 @@ function collector() {
           const messages = g.flatMap((r, i) => [{ mid: `p${i}`, role: 'user', text: r.prompt, ts: r.ts }, ...(r.reply ? [{ mid: `r${i}`, role: 'assistant', text: r.reply, ts: r.ts }] : [])]);
           save(n, { id: `gemini-export:${nid}`, provider: 'gemini', source: 'gemini-export', nativeId: nid, title: titleFrom(g[0].prompt), createdAt: g[0].ts, updatedAt: g[g.length - 1].ts }, messages);
         }
-        if (projects) { kvSet('claude-projects', names); for (const [id, name] of Object.entries(names)) q('UPDATE chats SET project = ? WHERE project = ?').run(name, UNNAMED + id); }
+        if (projects.length) { noteProjects(projects); kvSet('claude-projects', names); for (const [id, name] of Object.entries(names)) q('UPDATE chats SET project = ? WHERE project = ?').run(name, UNNAMED + id); }
       });
-      return { n, links, projects };
+      return { n, links, projects: projects.length };
     },
   };
 }
+const cut = (s, n) => (typeof s === 'string' ? s.trim().slice(0, n) : '');
+/** A project at claude.ai: what it's for, what Claude is told in it, and the names of its files. Their content stays in the export. */
+const claudeProject = (d) => ({ key: `claude:${d.uuid}`, name: d.name, about: cut(d.description, 2000), instructions: cut(d.prompt_template, 20_000), files: (Array.isArray(d.docs) ? d.docs : []).map((f) => cut(f?.filename || f?.name, 200)).filter(Boolean).slice(0, 200), quiet: !!d.is_starter_project });
 
 /** The same for data that's in memory already. */
 export function importJson(data) { const all = collector(); for (const d of Array.isArray(data) ? data : [data]) all.take(d); return all.finish().n; }
 
-/** Claude first sends a small list of links, one for each part of the export. Only those with chats matter here. */
+/** Claude first sends a small list of links, one for each part of the export. Only those with chats and projects matter here, chats first. */
 function linksIn(d) {
   const ok = (u) => { try { const { protocol, hostname: h } = new URL(u); return protocol === 'https:' && ['claude.ai', 'claude.com', 'anthropic.com'].some((x) => h === x || h.endsWith(`.${x}`)); } catch { return false; } };
   const at = day(d.created_at);
-  return { at, items: d.data_files.filter((f) => /^(conversations|design_chats)/.test(f?.category || f?.filename || '') && ok(f.export_url)).map((f) => ({ name: String(f.filename || f.category), url: f.export_url })) };
+  return { at, items: d.data_files.filter((f) => /^(conversations|design_chats|projects)/.test(f?.category || f?.filename || '') && ok(f.export_url)).map((f) => ({ name: String(f.filename || f.category), url: f.export_url })).sort((a, b) => /^projects/.test(a.name) - /^projects/.test(b.name)) };
 }
 
 // ---- Reading files ----
@@ -186,6 +193,7 @@ const ACTIVITY = /gemini[^/]*\/[^/]*\.json$|My ?Activity\.json$/i, ACTIVITY_PAGE
 const OTHER = /(^|\/)(users?|memories|memory|login_history|reflections?|routines?|routine_runs|frames|artifacts?|comments|message_feedback|model_comparisons|shared_conversations|shopping|user_settings|export_manifest)(-\d+)?(\/.*)?(\.json)?$/i;
 // Claude's parts, and the export from OpenAI's privacy page, are zips of their own that may lie in a folder or in another zip.
 const PART = /(^|\/)(conversations|design_chats|projects)[^/]*\.zip$/i, CHAT_PART = /(^|\/)(conversations|design_chats)[^/]*\.zip$/i;
+const PROJECT = /(^|\/)projects[^/]*\/[\da-f]{8}(-[\da-f]{4}){3}-[\da-f]{12}\.json$/i;
 const real = (names) => names.filter((n) => !n.endsWith('/') && !/(^|\/)(\.|__MACOSX\/)/.test(n));
 /** The files worth reading. Once there are files that clearly hold chats, nothing but those and the project names is opened. */
 function wanted(names) {
@@ -197,7 +205,7 @@ function wanted(names) {
 /** 'sure' if these files look like an export, 'maybe' if they could be one. */
 export function looksLikeExport(names) {
   const files = real(names);
-  if (files.some((n) => CHATS.test(n) || DESIGN.test(n) || CHAT_PART.test(n) || /gemini[^/]*\/[^/]*\.(json|html)$/i.test(n) || /(^|\/)My ?Activity\.json$/i.test(n))) return 'sure';
+  if (files.some((n) => CHATS.test(n) || PROJECT.test(n) || DESIGN.test(n) || CHAT_PART.test(n) || /gemini[^/]*\/[^/]*\.(json|html)$/i.test(n) || /(^|\/)My ?Activity\.json$/i.test(n))) return 'sure';
   return files.length && files.length <= 200 && files.every((n) => /\.json$/i.test(n)) ? 'maybe' : null;
 }
 
@@ -230,14 +238,15 @@ async function readParts(names, open, at) {
   reading++;
   try { await takeParts(all, names, open, at); } finally { reading--; }
   const { n, links, projects } = all.finish();
+  if (projects) return { ...n, projects };
   if (n.chatgpt || n.claude || n.gemini) return n;
   if (links) return { ...n, links };
   if (names.some((x) => ACTIVITY_PAGE.test(x))) throw new Error('This Google export holds your Gemini activity as HTML. Export it again and set the “My Activity” format to JSON.');
-  throw new NoChats(projects || names.some((x) => OTHER.test(x)) ? 'This part of the export holds no chats. They’re in the part called “conversations”.' : 'No chats found in this file. Use the export from Claude, ChatGPT or Google Takeout (My Activity, Gemini Apps, as JSON).');
+  throw new NoChats(names.some((x) => OTHER.test(x)) ? 'This part of the export holds no chats. They’re in the part called “conversations”.' : 'No chats found in this file. Use the export from Claude, ChatGPT or Google Takeout (My Activity, Gemini Apps, as JSON).');
 }
 
-/** Claude's export has one more part with chats, which this version doesn't know how to read. */
-const CODE = /(^|\/)claude_code[^/]*(\/|\.zip$|\.jsonl?$|$)/i, codePart = () => new NoChats('These are your Claude Code chats from the web. This version of the app can’t read them yet. Keep the file, so a later version can.');
+/** This part of Claude's export sounds like the chats of Claude Code in the cloud, but it only holds what they're scheduled to do. */
+const CODE = /(^|\/)claude_code[^/]*(\/|\.zip$|\.jsonl?$|$)/i, codePart = () => new NoChats('This part of the export holds no chats, only what you’ve scheduled in Claude Code. You don’t need it. Your cloud chats come from Claude Code itself.');
 const openZip = (file) => new Promise((resolve, reject) => {
   yauzl.open(file, { lazyEntries: true, autoClose: false }, (err, zip) => {
     const broken = () => { zip?.close(); reject(new Error('That zip file can’t be opened. It may be incomplete, so download the export again.')); };
@@ -303,9 +312,9 @@ const DAY = 24 * 60 * MIN;
 export function openLinks(now = Date.now()) {
   const all = rows(), list = all.find((r) => r.links);
   if (!list) return null;
-  const made = list.links.at || list.at, since = all.filter((r) => r.ok?.claude && r.at >= made);
+  const made = list.links.at || list.at, since = all.filter((r) => (r.ok?.claude || r.ok?.projects) && r.at >= made);
   const part = (n) => base(n).replace(/\.(zip|json)$/i, '').replace(/ ?\(\d+\)$/, '');
-  let items = list.links.items.filter((i) => !since.some((r) => part(r.name) === part(i.name)));
+  let items = list.links.items.filter((i) => !since.some((r) => part(r.name) === part(i.name) || (r.ok.projects && /^projects/.test(i.name))));
   // Safari unpacks a part to a plain "conversations.json", which no longer says which part it was.
   const plain = since.filter((r) => /^conversations( ?\(?\d+\)?|-\d)?\.json$/i.test(r.name)).length;
   items = items.slice(plain);

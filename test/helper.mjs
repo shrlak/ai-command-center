@@ -29,6 +29,15 @@ export function zip(file, entries) {
   fs.writeFileSync(file, Buffer.concat([...parts, ...list, end]));
   return file;
 }
+/** Writes down every path that this program asks the disk about from now on. */
+export function watchDisk() {
+  const list = [];
+  for (const [on, names] of [[fs, ['existsSync', 'statSync', 'lstatSync', 'readFileSync', 'readdirSync', 'openSync', 'readlinkSync', 'realpathSync', 'accessSync', 'createReadStream']], [fs.promises, ['stat', 'lstat', 'readFile', 'readdir', 'open', 'readlink', 'realpath', 'access']]]) for (const n of names) {
+    const real = on[n];
+    on[n] = Object.assign(function ask(p, ...rest) { list.push(String(p)); return real.call(this, p, ...rest); }, real);
+  }
+  return list;
+}
 export const until = async (fn, ms = 15_000) => { const end = Date.now() + ms; for (;;) { const v = await fn(); if (v) return v; if (Date.now() > end) throw new Error(`Waited ${ms} ms for: ${fn}`); await new Promise((r) => setTimeout(r, 25)); } };
 
 export async function app() {

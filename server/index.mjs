@@ -10,16 +10,21 @@ import { DATA_DIR, IMPORT_DIR, MAY, PROVIDERS, publicSettings, saveSettings, set
 import { q } from './db.mjs';
 import { emit, subscribe } from './events.mjs';
 import * as go from './continue.mjs';
+import { chatsByPlace, chatsOf, removed } from './found.mjs';
 import { limitNow, limitsFor, mayRun } from './limit-store.mjs';
 import * as limits from './limits.mjs';
 import { lookAgain, startLive, syncState } from './live.mjs';
 import * as mail from './mailbox.mjs';
 import * as places from './places.mjs';
 import * as projects from './projects.mjs';
+import { startRepos } from './repos.mjs';
 import * as rooms from './rooms.mjs';
+import { allowFolder, wantCloud } from './sources/claude-cloud.mjs';
+import { oldLinks } from './sources/claude-code.mjs';
+import { oldRepos } from './sources/codex.mjs';
 import { downloads, lookingState, setLooking } from './sources/downloads.mjs';
 import { have, importFile, importHistory, importing, openLinks, remember, result } from './sources/imports.mjs';
-import { folderName, getChat, listChats, markChat, readChat } from './store.mjs';
+import { CLOUD, folderName, getChat, listChats, markChat, readChat } from './store.mjs';
 import { systemHistory, systemName, systemNow } from './system.mjs';
 import { startToolUpdates, tools, updateTool, updateTools } from './updates.mjs';
 
@@ -96,17 +101,19 @@ const provider = (id) => need(PROVIDERS[id] && id, 'Unknown AI.');
 const room = (id) => need(rooms.getRoom(id), 'This group chat no longer exists.');
 
 const routes = {
-  'GET /api/state': () => ({ demo: DEMO, settings: publicSettings(), providers: limits.overview(), projects: projects.list(), roles: rooms.ROLES, setup: rooms.lastSetup(), github: places.githubNow(), cloudflare: { connected: !!publicSettings().hasCloudflareToken }, statusLine: limits.statusLineOn(), imports: importHistory(), counts: listChats({ limit: 0 }).counts }),
+  'GET /api/state': () => ({ demo: DEMO, settings: publicSettings(), providers: limits.overview(), projects: projects.list(), removed: removed(), fromGemini: projects.fromGemini(), roles: rooms.ROLES, setup: rooms.lastSetup(), github: places.githubNow(), cloudflare: { connected: !!publicSettings().hasCloudflareToken }, statusLine: limits.statusLineOn(), imports: importHistory(), counts: listChats({ limit: 0 }).counts }),
   'GET /api/live': () => live(),
   'GET /api/system': () => ({ now: systemNow(), history: systemHistory(), name: systemName }),
   'GET /api/sync': () => syncState(),
   'GET /api/imports': () => ({ downloads: lookingState(), folder: downloads(), links: openLinks(), have: have(), history: importHistory() }),
+  'POST /api/cloud/allow': () => { allowFolder(); lookAgain(CLOUD); return {}; },
+  'POST /api/cloud/fetch': ({ body }) => { wantCloud(String(body.id), { again: true }); emit('chats'); return {}; },
   'POST /api/downloads': async ({ body }) => { try { await setLooking(!!body.on); } catch (e) { throw new Bad(e.message); } lookAgain('downloads'); return lookingState(); },
   'GET /api/chats': ({ query: s }) => {
-    const dir = s.project ? projects.folderOf(s.project) : null;
-    if (s.project && !dir) return { chats: [], counts: { all: 0, working: 0, waiting: 0, quiet: 0, done: 0, unread: 0 } };
-    const r = listChats({ provider: s.provider, kind: s.kind, status: s.status, search: s.search?.trim(), cwd: dir, limit: Math.min(200, +s.limit || 60), offset: +s.offset || 0 });
-    for (const c of r.chats) c.again = again.waitingFor('chat', c.id);
+    const which = { provider: s.provider, kind: s.kind, status: s.status, search: s.search?.trim(), ready: !!s.ready, limit: Math.min(200, +s.limit || 60) };
+    // One section for each project. open: the sections that show all their chats, one on each line.
+    const r = s.by === 'repo' ? chatsByPlace({ ...which, open: s.open === undefined ? [] : s.open.split('\n') }) : listChats({ ...which, ...(s.project && (chatsOf(s.project) || { places: [] })), offset: +s.offset || 0 });
+    for (const c of r.chats || r.groups.flatMap((g) => g.chats)) c.again = again.waitingFor('chat', c.id);
     return r;
   },
   'GET /api/chat': ({ query }) => ({ ...need(getChat(query.id, { before: query.before ? +query.before : undefined }), 'This chat no longer exists.'), ...(!query.before && go.continued(query.id)) }),
@@ -134,7 +141,8 @@ const routes = {
   'GET /api/usage': ({ query }) => usage(Math.max(7, Math.min(90, +query.days || 14))),
   'GET /api/browse': ({ query }) => { try { return places.browse(query.path); } catch (e) { throw new Bad(e.code === 'EACCES' || e.code === 'EPERM' ? 'This computer doesn’t let the app open that folder.' : 'That folder can’t be opened.'); } },
   'POST /api/projects': ({ body }) => projects.save(body, need),
-  'POST /api/project/delete': ({ body }) => { projects.remove(body.id); return {}; },
+  'POST /api/project/delete': ({ body }) => projects.remove(String(body.id)),
+  'POST /api/project/restore': ({ body }) => projects.restore(String(body.id)),
   'POST /api/project/reload': async ({ body }) => { await projects.reload(body.id); return {}; },
   'GET /api/project': async ({ query }) => need(await projects.view(query.id), 'This project no longer exists.'),
   'GET /api/github/repos': async () => { try { return await places.repos(); } catch (e) { throw new Bad(e.message); } },
@@ -224,7 +232,7 @@ export const updateWhileAway = (who) => appUpdate.whileAway(who, () => busy() ||
 export const { pendingInstall } = appUpdate;
 
 export function startBackground() {
-  limits.mendStatusLine(); startLive(); again.startAgain(); mail.startMailbox(); startToolUpdates(toolChanged); appUpdate.startAppUpdates();
+  limits.mendStatusLine(); startLive(); startRepos(oldRepos, oldLinks).catch((e) => console.error(e)); again.startAgain(); mail.startMailbox(); startToolUpdates(toolChanged); appUpdate.startAppUpdates();
   // Leaving properly also stops the tools that are still working.
   for (const s of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.on(s, () => process.exit(0));
 }

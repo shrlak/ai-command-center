@@ -8,9 +8,10 @@ export const titleFrom = (s) => clip(s, 80);
 /** Adds or updates a chat. Only the fields given are changed; the user's own marks are never touched. */
 export function upsertChat(c) {
   q(`INSERT INTO chats (id, provider, source, native_id) VALUES (?, ?, ?, ?) ON CONFLICT(id) DO NOTHING`).run(c.id, c.provider, c.source, c.nativeId);
-  const cols = { title: c.title, cwd: c.cwd, branch: c.branch, model: c.model, url: c.url, project: c.project, exported_at: c.exportedAt, turn: c.turn, tasks_done: c.tasksDone, tasks_total: c.tasksTotal, created_at: c.createdAt, updated_at: c.updatedAt, first_text: c.firstText, last_text: c.lastText, last_role: c.lastRole, message_count: c.messageCount };
+  const cols = { title: c.title, cwd: c.cwd, branch: c.branch, model: c.model, url: c.url, project: c.project, project_key: c.projectKey, repo: c.repo, exported_at: c.exportedAt, turn: c.turn, tasks_done: c.tasksDone, tasks_total: c.tasksTotal, created_at: c.createdAt, updated_at: c.updatedAt, first_text: c.firstText, last_text: c.lastText, last_role: c.lastRole, message_count: c.messageCount };
   const set = Object.entries(cols).filter(([, v]) => v !== undefined);
-  if (set.length) q(`UPDATE chats SET ${set.map(([k]) => `${k} = ?`).join(', ')} WHERE id = ?`).run(...set.map(([, v]) => v), c.id);
+  // An export doesn't move a chat out of the project that you chose for it.
+  if (set.length) q(`UPDATE chats SET ${set.map(([k]) => (k === 'project_key' ? 'project_key = IIF(placed, project_key, ?)' : `${k} = ?`)).join(', ')} WHERE id = ?`).run(...set.map(([, v]) => v), c.id);
 }
 
 export function addMessages(chatId, list) {
@@ -21,6 +22,10 @@ export function addMessages(chatId, list) {
   const old = new Set(q('SELECT mid FROM replaced WHERE chat_id = ?').all(chatId).map((r) => r.mid));
   for (const m of list) if (!old.has(m.mid)) ins.run(chatId, m.mid, ++seq, m.role, m.text, m.ts ?? null);
 }
+
+export const images = (n) => (n === 1 ? 'an image' : `${n} images`);
+/** Names what you attached to a message, or says how many pictures it had. */
+export const attached = (files, pictures = 0) => (files.length ? `Attached: ${files.join(', ')}` : pictures ? `Attached: ${images(pictures)}` : '');
 
 /** Refreshes the counts and previews that the chat list shows. */
 export function summarize(chatId) {
@@ -56,7 +61,14 @@ const endOf = (id) => {
   const m = q('SELECT seq, LENGTH(text) n FROM messages WHERE chat_id = ? ORDER BY seq DESC LIMIT 1').get(id);
   return [m?.seq, m?.n, q("SELECT MAX(id) n FROM turns WHERE chat_id = ? AND state = 'failed'").get(id).n].join();
 };
-const seen = (id) => { const end = endOf(id); return q('UPDATE chats SET read_to = ? WHERE id = ? AND read_to IS NOT ?').run(end, id, end).changes > 0; };
+/** You've read this chat to its end. */
+export const seen = (id) => { const end = endOf(id); return q('UPDATE chats SET read_to = ? WHERE id = ? AND read_to IS NOT ?').run(end, id, end).changes > 0; };
+const lastAt = (id) => q('SELECT MAX(ts) t FROM messages WHERE chat_id = ?').get(id).t || 0;
+/** For a chat that's about to be read again from its start: takes its messages out. What you had read stays read, even if the app finds more in there this time. */
+export function readAgain(id) {
+  if (q('SELECT read_to FROM chats WHERE id = ?').get(id)?.read_to === endOf(id)) q('UPDATE chats SET read_to = ? WHERE id = ?').run(`until ${lastAt(id)}`, id);
+  q('DELETE FROM messages WHERE chat_id = ?').run(id);
+}
 /** The chat in front of you. The page renews this while you look at it, so a window that's gone can't hold on to it. */
 let inFront = null; // { id, until }
 export function readChat(id, on) {
@@ -64,29 +76,40 @@ export function readChat(id, on) {
   else if (inFront?.id === id) inFront = null;
   return seen(id);
 }
+/** The chat you're looking at right now, or null. */
+export const front = () => (inFront && inFront.until > Date.now() ? inFront.id : null);
 /** Something new is in this chat. If you're looking at it, you've read it. */
-export const arrived = (id) => { if (inFront?.id === id && inFront.until > Date.now()) seen(id); };
+export const arrived = (id) => { if (front() === id) seen(id); };
 /** Chats in which an AI asks whether it may do something. They count as new until you've answered. */
 export const asking = new Set();
 /** Is there a reply you haven't seen, or the reason why there is none? */
 function isUnread(c, status) {
   if (status !== 'waiting') return false;
   if (asking.has(c.id)) return true;
-  const end = endOf(c.id);
-  return c.read_to !== end && (c.last_role === 'assistant' || !end.endsWith(','));
+  const end = endOf(c.id), until = c.read_to?.match(/^until (\d+)$/);
+  if (until ? lastAt(c.id) <= until[1] && end.endsWith(',') : c.read_to === end) return false;
+  return c.last_role === 'assistant' || !end.endsWith(',');
 }
 
 const like = (s) => `%${s.replace(/[\\%_]/g, (m) => `\\${m}`)}%`;
 
+/** Claude Code in the cloud. These chats have a name and a time before their messages are here. */
+export const CLOUD = 'claude-cloud';
 /** Chats about code live in one of these tools. All others are regular chats. */
-const CODING = "'claude-code', 'codex', 'antigravity'";
+const CODING = `'claude-code', '${CLOUD}', 'codex', 'antigravity'`;
 
-export function listChats({ provider, kind, status, search, cwd, limit = 60, offset = 0 } = {}) {
-  const where = ['message_count > 0'];
+/** places, folder: those of a project, see found.mjs. group: makes something else than a list of them, from the SQL that picks them. */
+export function listChats({ provider, kind, status, search, cwd, repo, projectKey, places, folder, group, ready, limit = 60, offset = 0 } = {}) {
+  // A chat from the cloud is listed before its messages are here. ready: only chats that can be read.
+  const where = [ready ? 'message_count > 0' : `(message_count > 0 OR source = '${CLOUD}')`];
   const args = [];
   if (provider) { where.push('provider = ?'); args.push(provider); }
   if (kind === 'coding' || kind === 'regular') where.push(`source ${kind === 'coding' ? '' : 'NOT '}IN (${CODING})`);
-  if (cwd) { where.push("(cwd = ? OR substr(cwd, 1, ?) = ?)"); const p = cwd.replace(/[\\/]+$/, ''); const sep = p.includes('\\') ? '\\' : '/'; args.push(p, p.length + 1, p + sep); }
+  const within = (dir) => { const p = dir.replace(/[\\/]+$/, ''), sep = p.includes('\\') ? '\\' : '/'; args.push(p, p.length + 1, p + sep); return '(cwd = ? OR substr(cwd, 1, ?) = ?)'; };
+  if (cwd) where.push(within(cwd));
+  if (places) { args.push(...places); where.push(`(place_of(repo, cwd, project_key) IN (${places.map(() => '?').join()})${folder ? ` OR ${within(folder)}` : ''})`); }
+  if (repo) { where.push('LOWER(repo) = LOWER(?)'); args.push(repo); }
+  if (projectKey) { where.push('project_key = ?'); args.push(projectKey); }
   if (search) {
     where.push(`(title LIKE ? ESCAPE '\\' OR id IN (SELECT DISTINCT chat_id FROM messages WHERE text LIKE ? ESCAPE '\\'))`);
     args.push(like(search), like(search));
@@ -104,26 +127,32 @@ export function listChats({ provider, kind, status, search, cwd, limit = 60, off
   for (const r of raw(`SELECT status, COUNT(*) n ${base} GROUP BY status`).all(...args)) { counts[r.status] = r.n; counts.all += r.n; }
   for (const c of raw(`SELECT id, last_role, read_to ${base} AND status = 'waiting'`).all(...args)) if (isUnread(c, 'waiting')) counts.unread += 1;
   const only = status ? ' AND status = ?' : '';
+  if (group) return { groups: group(base + only, status ? [...args, status] : args), counts };
   const chats = raw(`SELECT * ${base}${only} ORDER BY pinned DESC, updated_at DESC LIMIT ? OFFSET ?`).all(...args, ...(status ? [status] : []), limit, offset);
   return { chats: chats.map(present), counts };
 }
 
 const raw = (sql) => db.prepare(sql);
 
-/** The folder's own name. A worktree that Claude Code made belongs to its project. */
-export const folderName = (p) => (p || '').replace(/[\\/]\.claude[\\/]worktrees[\\/].*$/, '').split(/[\\/]/).filter(Boolean).pop() || '';
+/** A worktree that Claude Code made belongs to its main folder. */
+export const mainFolder = (p) => (p || '').replace(/[\\/]\.claude[\\/]worktrees[\\/].*$/, '');
+export const folderName = (p) => mainFolder(p).split(/[\\/]/).filter(Boolean).pop() || '';
 
 /** A project at claude.ai. Until its name is known, only its id is kept, and that's nothing to show. */
 export const UNNAMED = 'project-id:';
-export const projectName = (c) => (c.project && !c.project.startsWith(UNNAMED) ? c.project : null);
+/** The name a project has in this app comes first. You may have changed it. */
+export function projectName(c) {
+  const here = c.project_key && q('SELECT name FROM projects WHERE key = ?').get(c.project_key)?.name;
+  return here || (c.project && !c.placed && !c.project.startsWith(UNNAMED) ? c.project : null);
+}
 
-const RESUME = { 'claude-code': (id) => `claude --resume ${id}`, codex: (id) => `codex resume ${id}`, antigravity: (id) => `agy --conversation ${id}` };
+const RESUME = { 'claude-code': (id) => `claude --resume ${id}`, [CLOUD]: (id) => `claude --teleport ${id}`, codex: (id) => `codex resume ${id}`, antigravity: (id) => `agy --conversation ${id}` };
 
 export function present(c) {
   const status = c.status || statusOf(c);
   return {
     id: c.id, provider: c.provider, source: c.source, title: c.title || c.first_text || 'Untitled chat', lastText: c.last_text, lastRole: c.last_role,
-    cwd: c.cwd, project: projectName(c), branch: c.branch, model: c.model, url: c.url, createdAt: c.created_at, updatedAt: c.updated_at, messages: c.message_count,
+    cwd: c.cwd, project: projectName(c), projectKey: c.project_key || null, repo: c.repo || null, branch: c.branch, model: c.model, url: c.url, createdAt: c.created_at, updatedAt: c.updated_at, messages: c.message_count,
     tasks: c.tasks_total ? { done: c.tasks_done || 0, total: c.tasks_total } : null,
     pinned: !!c.pinned, note: c.note || '', status, unread: isUnread(c, status), resume: /^[\w-]+$/.test(c.native_id) ? RESUME[c.source]?.(c.native_id) ?? null : null,
   };
@@ -137,10 +166,12 @@ export function getChat(id, { before, limit = 80 } = {}) {
   return { chat: present(c), messages: rows.slice(0, limit).reverse(), more };
 }
 
-export function markChat(id, { done, pinned, note }) {
+/** project: the one on the same website that you chose for a chat, or nothing. */
+export function markChat(id, { done, pinned, note, project }) {
   tx(() => {
     if (done !== undefined) q('UPDATE chats SET done_at = ? WHERE id = ?').run(done ? Date.now() : null, id);
     if (pinned !== undefined) q('UPDATE chats SET pinned = ? WHERE id = ?').run(pinned ? 1 : 0, id);
     if (note !== undefined) q('UPDATE chats SET note = ? WHERE id = ?').run(String(note).slice(0, 5000), id);
+    if (project !== undefined) q("UPDATE chats SET placed = 1, project_key = (SELECT key FROM projects WHERE projects.id = ? AND key LIKE provider || ':%') WHERE id = ? AND (source LIKE '%-export' OR source LIKE '%-live')").run(project || null, id);
   });
 }

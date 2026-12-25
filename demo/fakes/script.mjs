@@ -161,6 +161,15 @@ export async function edit() {
   fs.writeFileSync('src/logger.c', fs.readFileSync('src/logger.c', 'utf8').replace(BEFORE, AFTER));
 }
 export const LOGGER = `// Logs pressure at 1 kHz to the SD card.\n#include "ff.h"\n#include "sensor.h"\n\nstatic FIL file;\nstatic UINT written;\n\nvoid TIM2_IRQHandler(void) {\n${BEFORE}}\n`;
+/** What each tool says when it doesn't take the model it was started with. The world file names that model. */
+export const refused = (id, args) => {
+  const at = args.findIndex((a) => a === '--model' || a === '-m'), model = args[at + 1];
+  return at >= 0 && world()[id]?.refuses === model && {
+    claude: `There's an issue with the selected model (${model}). It may not exist or you may not have access to it. Run --model to pick a different model.`,
+    chatgpt: `{"detail":"The '${model}' model is not supported when using Codex with a ChatGPT account."}`,
+    gemini: `invalid model selection (--model "${model}" --effort ""): model ${model} is not recognized as a known model or custom model in settings\nAvailable models:\n  Gemini Sample (Pro)`,
+  }[id];
+};
 /** What each tool says when the plan is used up. */
 export const outOf = (id) => world()[id]?.says || {
   claude: `You've hit your 5-hour limit · resets ${clock(backAt('claude')).replace(/ (AM|PM)/, (_, h) => h.toLowerCase())} (${Intl.DateTimeFormat().resolvedOptions().timeZone})`,

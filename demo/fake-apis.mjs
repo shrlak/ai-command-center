@@ -15,6 +15,8 @@ export const PAGES = {
   '/repos/sample/sensor-logger/actions/runs': { workflow_runs: [{ name: 'Build firmware', status: 'completed', conclusion: 'success', html_url: 'https://github.com/sample/sensor-logger/actions', updated_at: ago(3) }] },
   '/repos/sample/robotics-site/pulls': [], '/repos/sample/robotics-site/issues': [],
   '/repos/sample/robotics-site/actions/runs': { workflow_runs: [{ name: 'Check links', status: 'completed', conclusion: 'failure', html_url: 'https://github.com/sample/robotics-site/actions', updated_at: ago(25) }] },
+  '/repos/sample/notes/pulls': [], '/repos/sample/notes/issues': [], '/repos/sample/notes/actions/runs': { workflow_runs: [] },
+  '/repos/robotics-club/notes/pulls': [{ number: 3, title: 'Minutes of the November meeting', html_url: 'https://github.com/robotics-club/notes/pull/3', draft: false, user: { login: 'sample' } }], '/repos/robotics-club/notes/issues': [], '/repos/robotics-club/notes/actions/runs': { workflow_runs: [] },
   '/repos/sample/ai-command-center/releases/latest': { tag_name: `v${version}`, assets: [] },
   '/accounts': ok([{ id: 'acc1', name: 'Sample account' }]),
   '/accounts/acc1/workers/scripts': ok([{ id: 'upload-api', modified_on: ago(20) }]),

@@ -1,6 +1,6 @@
 import { AIS, NAME, ago, call, facts, go, list, onDay, plural, useApi, when, windows, windowTitle } from './data.js';
 import { useMemo, useRef } from '/lib/preact.js';
-import { Avatar, Bar, Dots, Failed, Gauge, GroupAvatar, Icon, Num, Skeleton, html, plain, useGlide, useLit } from './ui.js';
+import { Avatar, Bar, Dots, Failed, Gauge, GroupAvatar, Icon, Num, ProjectIcon, Skeleton, html, plain, useGlide, useLit } from './ui.js';
 import { MacDial } from './mac.js';
 import { Composer } from './composer.js';
 import { DayChart } from './chart.js';
@@ -77,8 +77,8 @@ export function Home({ state, live }) {
       <section class="widget w-usage"><h2><a href="#/usage">Tokens per day<${Icon} name="right" size=${14} /></a></h2>
         ${usage.error ? html`<${Failed} error=${usage.error} retry=${usage.reload} />` : usage.data ? html`<${DayChart} days=${usage.data.days} height=${150} />` : html`<div class="chart-ghost" />`}</section>
       <section class="widget w-projects"><h2><a href="#/projects">Projects<${Icon} name="right" size=${14} /></a></h2>
-        ${!state ? html`<${Skeleton} rows=${2} />` : state.projects.length ? html`<ul>${state.projects.slice(0, 4).map((p) => html`<li key=${p.id}><a class="now pressable" href=${`#/projects/${p.id}`}><span class="tile"><${Icon} name="projects" /></span><span><b>${p.name}</b><small>${facts(p)}</small></span></a></li>`)}</ul>`
-          : html`<p class="quiet">Link a folder with its GitHub repository and Cloudflare site.</p><a class="button" href="#/projects?add=1">Add project</a>`}</section>
+        ${!state ? html`<${Skeleton} rows=${2} />` : state.projects.length ? html`<ul>${state.projects.slice(0, 4).map((p) => html`<li key=${p.id}><a class="now pressable" href=${`#/projects/${p.id}`}><${ProjectIcon} p=${p} /><span><b>${p.name}</b><small>${facts(p)}</small></span></a></li>`)}</ul>`
+          : html`<p class="quiet">Folders and repositories show up here once an AI works in them.</p><a class="button" href="#/projects?add=1">Add project</a>`}</section>
     </div>
     <div class="dock"><${Composer} placeholder=${innerWidth < 480 && names.length > 2 ? 'Message all three' : `Message ${list(names)}`} label=${`Start a group chat with ${list(names)}`} ais=${(setup?.seats || []).map((s) => s.provider)} onSend=${start} draft="home" /></div></div>`;
 }

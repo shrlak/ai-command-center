@@ -5,7 +5,9 @@ import { fileURLToPath } from 'node:url';
 import { DatabaseSync } from 'node:sqlite';
 import { HOME } from '../config.mjs';
 import { kvGet, kvSet, q, tx } from '../db.mjs';
+import { repoNow } from '../repos.mjs';
 import { addMessages, addUsage, summarize, titleFrom, upsertChat } from '../store.mjs';
+import { noteAntigravityProjects } from './app-projects.mjs';
 
 export const antigravityRoot = () => process.env.ACC_AGY_DIR || path.join(HOME, '.gemini', 'antigravity-cli');
 const time = (s) => { const t = Date.parse(String(s || '').replace(' ', 'T').replace(/(\.\d{3})\d+/, '$1')); return Number.isNaN(t) ? null : t; };
@@ -40,27 +42,28 @@ export function syncAntigravity() {
   const file = path.join(antigravityRoot(), 'conversation_summaries.db');
   if (!fs.existsSync(file)) return 0;
   // Conversations started by this app's group chat belong to the room, not to the chat list.
-  const own = new Set(kvGet('agy-own') || []);
+  const own = new Set(kvGet('agy-own') || []), projects = noteAntigravityProjects(antigravityRoot());
   let src, rows, changed = 0;
   try {
     src = new DatabaseSync(file, { readOnly: true });
-    rows = src.prepare("SELECT conversation_id id, title, preview, last_modified_time m, last_user_input_time u, workspace_uris w, not_fully_idle busy FROM conversation_summaries WHERE parent_conversation_id = ''").all();
+    const named = src.prepare("SELECT 1 FROM pragma_table_info('conversation_summaries') WHERE name = 'project_id'").get(); // older versions don't have it
+    rows = src.prepare(`SELECT conversation_id id, title, preview, last_modified_time m, last_user_input_time u, workspace_uris w, not_fully_idle busy, ${named ? 'project_id' : 'NULL'} p FROM conversation_summaries WHERE parent_conversation_id = ''`).all();
   } finally { src?.close(); }
   tx(() => {
     for (const r of rows) {
       if (own.has(r.id) || !/^[\w-]+$/.test(r.id)) continue;
       const updated = time(r.m) || 0;
-      const id = `antigravity:${r.id}`;
+      const id = `antigravity:${r.id}`, projectKey = projects.has(`gemini:${r.p}`) ? `gemini:${r.p}` : null;
       // The transcript can grow before the summary's time changes, so both decide whether there's something new.
       let size = 0;
       try { size = fs.statSync(transcriptFile(r.id)).size; } catch { /* no transcript yet */ }
-      const mark = JSON.stringify([r.m, r.title, r.busy, size]);
+      const mark = JSON.stringify([r.m, r.title, r.busy, size, projectKey]);
       if (q('SELECT state FROM files WHERE path = ?').get(id)?.state === mark) continue;
       q(`INSERT INTO files (path, offset, size, mtime, state) VALUES (?, 0, ?, 0, ?) ON CONFLICT(path) DO UPDATE SET size = excluded.size, state = excluded.state`).run(id, size, mark);
       const { out: messages, used, model } = transcript(r.id);
       if (!messages.length && r.preview) messages.push({ mid: 'preview', role: 'user', text: r.preview, ts: time(r.u) });
       if (!messages.length) continue;
-      upsertChat({ id, provider: 'gemini', source: 'antigravity', nativeId: r.id, title: r.title ? titleFrom(r.title) : undefined, cwd: folder(r.w), model, turn: r.busy ? 'working' : 'waiting', updatedAt: updated, createdAt: messages[0].ts || updated });
+      upsertChat({ id, provider: 'gemini', source: 'antigravity', nativeId: r.id, title: r.title ? titleFrom(r.title) : undefined, cwd: folder(r.w), repo: repoNow(folder(r.w)), projectKey, model, turn: r.busy ? 'working' : 'waiting', updatedAt: updated, createdAt: messages[0].ts || updated });
       addMessages(id, messages);
       for (const u of used) addUsage({ id: `agy:${r.id}:${u.step}`, provider: 'gemini', source: 'antigravity', chatId: id, ...u });
       summarize(id);

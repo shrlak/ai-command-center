@@ -2,6 +2,15 @@
 
 The app shows the part for its next version under "What's new". Every version needs one.
 
+## 1.4.0
+
+- Your Claude Code chats in the cloud are here with their messages, and you can keep writing in them right in the app
+- Chats are arranged by repository
+- Projects appear by themselves: every repository and folder your AIs work in, your projects in Codex, Antigravity and Cowork, and those at claude.ai and chatgpt.com from an export
+- You can pick Claude's model in a group from a menu, like ChatGPT's and Gemini's, and see each AI's model right away
+- What you write while Claude is still at work shows up too. The app used to skip it
+- Messages with pictures or files read the way you wrote them
+
 ## 1.3.1
 
 - Uses far less power: when nothing is going on, nothing moves, and what moves while an AI works takes a fraction of what it did

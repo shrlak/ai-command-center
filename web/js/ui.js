@@ -29,6 +29,9 @@ const TOOL_LOGO = { claude: ['claude-code', 13], chatgpt: ['codex', 34], gemini:
 export const Tool = ({ ai, name }) => html`<span class="tool"><${Logo} name=${TOOL_LOGO[ai][0]} size=${TOOL_LOGO[ai][1]} label=${ai === 'gemini' ? null : name} />${ai === 'gemini' && name}</span>`;
 export const Avatar = ({ ai, size = 32 }) => html`<span class="avatar" data-ai=${ai} style=${`--s:${size}px`} aria-hidden="true" />`;
 
+/** A project on a website shows whose it is, all others are folders. */
+export const ProjectIcon = ({ p, big }) => (NAME[p.kind] ? html`<${Avatar} ai=${p.kind} size=${big ? 42 : 34} />` : html`<span class=${`tile${big ? ' big' : ''}`}><${Icon} name="projects" size=${big ? 24 : 20} /></span>`);
+
 /** Several AIs in one round picture, like a group in Messages. */
 export const GroupAvatar = ({ ais, size = 44 }) => (ais.length === 1 ? html`<${Avatar} ai=${ais[0]} size=${size} />` : html`<span class="group-avatar" data-n=${Math.min(3, ais.length)} style=${`--s:${size}px`} aria-hidden="true">${ais.slice(0, 3).map((a) => html`<${Avatar} ai=${a} size=${size} key=${a} />`)}</span>`);
 
@@ -192,16 +195,18 @@ const root = getComputedStyle(document.documentElement);
 export const spring = (kind) => root.getPropertyValue(`--spring-${kind}`).trim() || 'ease-out';
 /** Animates a list so that rows glide to their new place when the order changes. */
 export function useGlide(ref, keys) {
-  const old = useRef(new Map());
+  const old = useRef(new Map()), was = useRef(keys);
+  // Where everything stands is noted every time, because rows also grow and shrink.
   useLayoutEffect(() => {
-    const next = new Map();
+    const next = new Map(), moved = was.current !== keys;
+    was.current = keys;
     for (const el of ref.current?.querySelectorAll(':scope > [data-key]') || []) {
-      const top = el.offsetTop; next.set(el.dataset.key, top);
-      const was = old.current.get(el.dataset.key);
-      if (was !== undefined && was !== top && !calm()) el.animate([{ transform: `translateY(${was - top}px)` }, { transform: 'none' }], { duration: 520, easing: spring('soft') });
+      const top = el.offsetTop, from = old.current.get(el.dataset.key);
+      next.set(el.dataset.key, top);
+      if (moved && from !== undefined && from !== top && !calm()) el.animate([{ transform: `translateY(${from - top}px)` }, { transform: 'none' }], { duration: 520, easing: spring('soft') });
     }
     old.current = next;
-  }, [keys]);
+  });
 }
 /** Lights a row up for a moment when something new arrives in it. */
 export function useLit(ref, value) {

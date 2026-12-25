@@ -9,11 +9,12 @@ import * as limits from './limits.mjs';
 import * as projects from './projects.mjs';
 import { antigravityRoot, syncAntigravity } from './sources/antigravity.mjs';
 import { claudeInfoRoot, coworkFile, coworkRoot, syncClaudeInfo, syncCowork } from './sources/claude-app.mjs';
+import { cloudCount, nextLoad, syncClaudeCloud } from './sources/claude-cloud.mjs';
 import { claudeCodeRoot, syncClaudeCode } from './sources/claude-code.mjs';
 import { codexRoot, isSession, syncCodex } from './sources/codex.mjs';
 import { downloadsFolder, maybeExport, syncDownloads } from './sources/downloads.mjs';
 import { syncImportFolder } from './sources/imports.mjs';
-import { listChats } from './store.mjs';
+import { CLOUD, front, listChats } from './store.mjs';
 import { sample, systemNow } from './system.mjs';
 import { watchFolder } from './watch.mjs';
 
@@ -25,16 +26,20 @@ const SEC = 1000, MIN = 60 * SEC;
 const agyMark = () => ['', '-wal'].map((x) => { try { const s = fs.statSync(path.join(antigravityRoot(), `conversation_summaries.db${x}`)); return `${s.size}:${s.mtimeMs}`; } catch { return ''; } }).join();
 let agyRead = '';
 
-// ---- Chats: watched folders ----
-/** only(name): 'file' if that one file can be read alone, 'all' if the whole folder needs a look, null if it doesn't matter. */
+// ---- Chats: watched folders, and one list that has to be asked for ----
+/** Asking starts Claude Code for about a second, so it's done less often when nothing happens there or nobody is looking. */
+const cloudPace = (s, who) => (who === 'main' ? (Date.now() - s.changedAt < 20 * MIN ? 1 : 3) : who ? 3 : 10) * MIN;
+/** only(name): 'file' if that one file can be read alone, 'all' if the whole folder needs a look, null if it doesn't matter. pace: how long until a source without a folder is asked again. */
 const sources = [
   { key: 'claude-code', name: 'Claude Code', provider: 'claude', folders: () => [claudeCodeRoot(), claudeInfoRoot()], read: async (only) => await syncClaudeCode(only) + await syncClaudeInfo(), only: (n) => (/^[^/]+\/[^/]+\.jsonl$/.test(n) || /^([^/]+\/){2}(local|deleted)_[^/]+$/.test(n) ? 'file' : /^[^/]+$/.test(n) ? 'all' : null) },
-  { key: 'cowork', name: 'Claude Cowork', provider: 'claude', folders: () => [coworkRoot()], read: syncCowork, only: (n) => (coworkFile(n) ? 'file' : n.split('/').length <= 3 && !/\.[a-z]+$/i.test(n) ? 'all' : null) },
+  { key: CLOUD, name: 'Claude Code in the cloud', provider: 'claude', folders: () => [], read: syncClaudeCloud, pace: cloudPace },
+  { key: 'cowork', name: 'Claude Cowork', provider: 'claude', folders: () => [coworkRoot()], read: syncCowork, only: (n) => (coworkFile(n) ? 'file' : n.split('/').length <= 3 && (!/\.[a-z]+$/i.test(n) || n.endsWith('/spaces.json')) ? 'all' : null) },
   { key: 'codex', name: 'Codex', provider: 'chatgpt', folders: () => ['sessions', 'archived_sessions'].map((d) => path.join(codexRoot(), d)), read: syncCodex, only: (n) => (isSession(n) ? 'file' : /\.[a-z]+$/i.test(n) ? null : 'all') },
   { key: 'antigravity', name: 'Antigravity', provider: 'gemini', folders: () => [antigravityRoot()], read: () => { try { return syncAntigravity(); } finally { agyRead = agyMark(); } }, only: (n) => (/conversation_summaries\.db/.test(n) ? agyRead !== agyMark() && 'all' : /transcript\.jsonl$/.test(n) || !/\.[a-z]+$/i.test(n) ? 'all' : null) },
   { key: 'imports', name: 'Import folder', folders: () => [IMPORT_DIR], read: syncImportFolder, only: () => 'all', settle: 2.5 * SEC },
   { key: 'downloads', name: 'Downloads', folders: downloadsFolder, read: syncDownloads, only: (n) => (maybeExport(n) ? 'all' : null), settle: 2.5 * SEC },
-].map((s) => ({ ...s, watchers: new Map(), files: new Set(), all: false, busy: false, error: null, changedAt: null, checkedAt: null }));
+].map((s) => ({ ...s, watchers: new Map(), files: new Set(), all: false, busy: false, error: null, why: null, changedAt: null, checkedAt: null, asked: 0, fails: 0 }));
+const watched = sources.filter((s) => !s.pace), listed = sources.filter((s) => s.pace);
 
 const activeAt = {}; // when an AI last did something on this computer
 
@@ -49,14 +54,19 @@ async function read(s) {
   const only = s.all ? null : [...s.files];
   s.files.clear(); s.all = false;
   const failed = s.error;
+  s.asked = Date.now();
   try {
     const n = await s.read(only);
-    s.checkedAt = Date.now(); s.error = null;
+    s.checkedAt = Date.now(); s.error = s.why = null; s.fails = 0;
     if (n) { s.changedAt = s.checkedAt; if (s.provider) activeAt[s.provider] = s.checkedAt; emit('chats'); }
-  } catch (e) { s.error = e.message; }
+  } catch (e) { s.error = e.message; s.why = e.why || null; s.fails += 1; }
   if (failed !== s.error) emit('sync');
   s.busy = false;
   if (s.all || s.files.size) soon(s, [...s.files][0]);
+}
+function ask(s, who) {
+  const wait = s.pace(s, who) * PACE * 2 ** Math.min(3, s.fails);
+  if (!s.busy && Date.now() - s.asked >= wait) soon(s);
 }
 function watch(s) {
   const folders = s.folders();
@@ -73,6 +83,18 @@ function watch(s) {
     }, { onEnd: () => { s.watchers.delete(dir); emit('sync'); } });
     if (stop) { s.watchers.set(dir, stop); soon(s); emit('sync'); }
   }
+}
+
+let fetched = 0; // old chats that have come over since the pages last heard about it
+/** The messages of the cloud's chats come one chat at a time, whenever the list says there's something to fetch. */
+function fetchCloud(who) {
+  nextLoad(who, PACE)?.then(({ id, changed, quiet }) => {
+    if (!changed) return;
+    if (quiet && id !== front()) { fetched += 1; return; }
+    const s = sources.find((x) => x.key === CLOUD);
+    s.changedAt = activeAt.claude = Date.now();
+    emit('chats');
+  }).catch((e) => console.error('Cloud:', e));
 }
 
 // ---- Plan limits ----
@@ -104,8 +126,11 @@ const due = {};
 const every = (key, ms, fn) => { const now = Date.now(); if (now < (due[key] || 0)) return; due[key] = now + ms - 50; Promise.resolve(fn()).catch((e) => console.error(e)); };
 function tick() {
   const who = watching();
-  every('folders', 4 * SEC, () => sources.forEach(watch));
-  every('look', MIN, () => sources.forEach((s) => soon(s)));
+  every('folders', 4 * SEC, () => watched.forEach(watch));
+  every('look', MIN, () => watched.forEach((s) => soon(s)));
+  for (const s of listed) ask(s, who);
+  fetchCloud(who);
+  every('fetched', 10 * SEC * PACE, () => { if (fetched) { fetched = 0; emit('chats'); } });
   every('system', who === 'main' ? 2 * SEC : who ? 4 * SEC : 15 * SEC, readSystem);
   every('clock', 3 * SEC, readClock);
   readLimits(who);
@@ -116,17 +141,23 @@ function tick() {
 export function lookAgain(key) { const s = sources.find((x) => x.key === key); watch(s); soon(s); }
 
 export function startLive() {
-  sources.forEach(watch);
-  sources.forEach((s) => soon(s));
+  watched.forEach(watch);
+  watched.forEach((s) => soon(s));
   tick();
   setInterval(tick, SEC).unref();
   // Someone just opened the app, so nothing waits for its turn.
-  onArrival((kind) => { if (kind !== 'main') return; for (const k of ['system', 'clock', 'look']) due[k] = 0; for (const id in asked) if (Date.now() - asked[id] > MIN) asked[id] = 0; });
+  onArrival((kind) => {
+    if (kind !== 'main') return;
+    for (const k of ['system', 'clock', 'look']) due[k] = 0;
+    for (const id in asked) if (Date.now() - asked[id] > MIN) asked[id] = 0;
+    for (const s of listed) if (Date.now() - s.asked > 20 * SEC) s.asked = 0;
+  });
 }
 
+const stateOf = (s) => (s.why === 'missing' ? 'missing' : s.error ? 'error' : s.pace ? (s.checkedAt ? 'live' : 'connecting') : s.watchers.size ? 'live' : s.folders().length ? 'missing' : 'off');
 /** What each source is doing, for Settings. */
 export const syncState = () => ({
-  sources: sources.map((s) => ({ key: s.key, name: s.name, provider: s.provider || null, state: s.error ? 'error' : s.watchers.size ? 'live' : s.folders().length ? 'missing' : 'off', error: s.error, changedAt: s.changedAt, checkedAt: s.checkedAt, folder: s.folders()[0] || null })),
+  sources: sources.map((s) => ({ key: s.key, name: s.name, provider: s.provider || null, state: stateOf(s), error: s.error, why: s.why, changedAt: s.changedAt, checkedAt: s.checkedAt, folder: s.folders()[0] || null, ...(s.key === CLOUD && { count: cloudCount() }) })),
   limits: Object.keys(PROVIDERS).map((id) => ({ provider: id, checkedAt: Math.max(0, ...limitsFor(id).map((l) => l.checkedAt)) || null })),
   mailbox: mailboxState(), ...projects.checked(), system: systemNow()?.at || null,
 });

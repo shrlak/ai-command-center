@@ -3,7 +3,9 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { HOME } from '../config.mjs';
-import { q, tx } from '../db.mjs';
+import { kvGet, kvSet, q, tx } from '../db.mjs';
+import { readAgain } from '../store.mjs';
+import { noteCoworkProjects } from './app-projects.mjs';
 import { readSession, saveSession } from './claude-code.mjs';
 import { breathe, walk } from './jsonl.mjs';
 
@@ -19,7 +21,7 @@ function about(file) {
   let d;
   try { d = JSON.parse(fs.readFileSync(file, 'utf8')); } catch { return null; } // being written right now
   const text = (v) => (typeof v === 'string' && v.trim() ? v.trim() : null);
-  return { session: text(d.cliSessionId), title: text(d.title), chosen: d.titleSource !== 'auto', archived: !!d.isArchived, folder: text(d.userSelectedFolders?.[0]), createdAt: Number(d.createdAt) || null };
+  return { session: text(d.cliSessionId), title: text(d.title), chosen: d.titleSource !== 'auto', archived: !!d.isArchived, folder: text(d.userSelectedFolders?.[0]), space: text(d.spaceId), createdAt: Number(d.createdAt) || null };
 }
 /** A chat you archive or delete in Claude counts as done here. It stays findable, and it comes back by itself when something new happens in it. */
 function mark(id, archived, before) {
@@ -66,10 +68,29 @@ function chatsIn(root) {
   for (const a of dirs(root)) if (a.isDirectory()) for (const b of dirs(`${root}/${a.name}`)) if (b.isDirectory()) for (const c of dirs(`${root}/${a.name}/${b.name}`)) if (c.name.startsWith('local_')) out.add(`${root}/${a.name}/${b.name}/${c.name}`.match(CHAT)[1]);
   return out;
 }
+const READER = 1;
+/** After an update that reads more of a chat, every one that's still there is read once more. What you marked stays. Returns whether that's due now. */
+function startOver(root) {
+  if (kvGet('reader:cowork') === READER) return false;
+  const chats = new Map();
+  for (const { path: f } of q('SELECT path FROM files WHERE substr(path, 1, ?) = ?').all(root.length + 1, `${root}/`)) { const base = f.match(CHAT)?.[1]; if (base) chats.set(base, [...(chats.get(base) || []), f]); }
+  tx(() => {
+    for (const [base, files] of chats) {
+      if (!files.every((f) => fs.existsSync(f))) continue; // the app keeps what Claude no longer has
+      readAgain(`cowork:${path.basename(base).slice('local_'.length)}`);
+      for (const f of files) q(f.endsWith('.jsonl') ? 'DELETE FROM files WHERE path = ?' : 'UPDATE files SET size = -1 WHERE path = ?').run(f);
+    }
+    kvSet('reader:cowork', READER);
+  });
+  return true;
+}
 /** Reads every Cowork chat, or only those that own the files in `only`. */
 export async function syncCowork(only) {
   let changed = 0;
-  const root = coworkRoot(), bases = only ? new Set(only.map((f) => f.match(CHAT)?.[1]).filter(Boolean)) : chatsIn(root);
+  const root = coworkRoot();
+  if (startOver(root)) only = null;
+  noteCoworkProjects(root);
+  const bases = only ? new Set(only.map((f) => f.match(CHAT)?.[1]).filter(Boolean)) : chatsIn(root);
   // A chat you deleted in Claude leaves nothing in the folder.
   if (!only) for (const { path: f } of q('SELECT path FROM files WHERE substr(path, 1, ?) = ?').all(root.length + 1, `${root}/`)) if (/\/local_[^/]+\.json$/.test(f) && !fs.existsSync(f)) bases.add(f.slice(0, -'.json'.length));
   for (const base of bases) {
@@ -86,7 +107,7 @@ export async function syncCowork(only) {
     if (!q('SELECT 1 FROM chats WHERE id = ?').get(chat.id)) continue; // nothing said yet
     const all = parts.map(([f]) => saved(f)?.state).filter((s) => s && !s.own && s.updated).sort((a, b) => a.updated - b.updated), last = all.at(-1);
     tx(() => {
-      if (last) saveSession(chat, { ...last, notes: all.findLast((s) => s.notes)?.notes }, { title: now?.title || last.title, cwd: now?.folder || null, createdAt: Math.min(...all.map((s) => s.created), now?.createdAt || Infinity) });
+      if (last) saveSession(chat, { ...last, notes: all.findLast((s) => s.notes)?.notes }, { title: now?.title || last.title, cwd: now?.folder || null, projectKey: now?.space ? `claude:${now.space}` : null, createdAt: Math.min(...all.map((s) => s.created), now?.createdAt || Infinity) });
       if (now && now.archived !== !!old?.state.archived) mark(chat.id, now.archived, old?.state.archived);
       if (moved) remember(info, stat || { size: old.size, mtimeMs: old.mtime }, now);
     });

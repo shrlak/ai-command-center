@@ -94,7 +94,7 @@ export const AIS = ['claude', 'chatgpt', 'gemini'];
 export const MAY = { read: 'Only read', edit: 'Edit files', run: 'Edit files and run commands', all: 'Everything, without asking' };
 export const NAME = { claude: 'Claude', chatgpt: 'ChatGPT', gemini: 'Gemini' };
 export const SITE = { claude: 'https://claude.ai', chatgpt: 'https://chatgpt.com', gemini: 'https://gemini.google.com' };
-export const SOURCE = { 'claude-code': 'Claude Code', cowork: 'Claude Cowork', codex: 'Codex', antigravity: 'Antigravity', 'chatgpt-export': 'ChatGPT', 'claude-export': 'Claude', 'gemini-export': 'Gemini', 'claude-live': 'Claude', 'chatgpt-live': 'ChatGPT', 'gemini-live': 'Gemini', app: 'AI Command Center' };
+export const SOURCE = { 'claude-code': 'Claude Code', 'claude-cloud': 'Claude Code in the cloud', cowork: 'Claude Cowork', codex: 'Codex', antigravity: 'Antigravity', 'chatgpt-export': 'ChatGPT', 'claude-export': 'Claude', 'gemini-export': 'Gemini', 'claude-live': 'Claude', 'chatgpt-live': 'ChatGPT', 'gemini-live': 'Gemini', app: 'AI Command Center' };
 
 // ---- Words for numbers and times ----
 export const list = (items) => (items.length < 2 ? items.join('') : `${items.slice(0, -1).join(', ')} and ${items.at(-1)}`);
@@ -122,19 +122,21 @@ export const plural = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many
 export const since = (t) => { const a = ago(t), d = -days(t); return !t ? 'not yet' : a === 'now' ? 'just now' : a.endsWith(' min') ? `${a} ago` : d === 0 ? `at ${a}` : d === 1 ? 'yesterday' : `on ${a}`; };
 /** A worktree that Claude Code made belongs to its project. */
 export const folder = (p) => (p || '').replace(/[\\/]\.claude[\\/]worktrees[\\/].*$/, '').split(/[\\/]/).filter(Boolean).pop() || '';
-/** Where a chat belongs: its folder, its project at claude.ai, or neither. */
-export const place = (c) => folder(c.cwd) || c.project || (c.source === 'app' ? 'In this app' : /-(live|export)$/.test(c.source) ? 'On the web' : 'Without a folder');
 
-/** What GitHub, Cloudflare and Git say about a project, in a few words. */
+/** Where a chat is at home, in a word: its folder, its project on the website, or its repository. */
+export const home = (c) => folder(c.cwd) || c.project || c.repo?.split('/').pop() || '';
+
+/** A project in a few words: its chats, and what GitHub, Cloudflare and Git say about it. */
 export function facts(p) {
-  const n = p.now || {}, out = [];
-  if (n.run === 'failure' || n.run === 'timed_out') out.push('Build failed'); else if (n.run === 'in_progress' || n.run === 'queued') out.push('Building');
-  if (n.site?.state === 'failure') out.push('Deployment failed'); else if (n.site?.state === 'active') out.push('Deploying');
+  const n = p.now || {}, out = p.chats ? [plural(p.chats, 'chat')] : [];
+  if (p.unnamed && p.hint) out.push(`last “${p.hint}”`);
+  if (n.run === 'failure' || n.run === 'timed_out') out.push('build failed'); else if (n.run === 'in_progress' || n.run === 'queued') out.push('building');
+  if (n.site?.state === 'failure') out.push('deployment failed'); else if (n.site?.state === 'active') out.push('deploying');
   if (n.pulls) out.push(plural(n.pulls, 'pull request'));
   if (n.changed) out.push(`${plural(n.changed, 'file')} changed`);
   if (n.ahead) out.push(`${n.ahead} to push`);
-  if (!out.length) out.push(...[p.path && folder(p.path), p.repo && 'GitHub', p.cloudflare && 'Cloudflare'].filter(Boolean));
-  return out.slice(0, 3).join(', ');
+  if (!out.length) return p.about || [p.path && folder(p.path), p.repo && 'GitHub', p.cloudflare && 'Cloudflare'].filter(Boolean).join(', ') || 'No known chats';
+  return out.slice(0, 3).join(', ').replace(/^./, (c) => c.toUpperCase());
 }
 /** The two readings that matter for a plan: the short window and the week. */
 export function windows(limits = []) {

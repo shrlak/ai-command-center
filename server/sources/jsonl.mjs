@@ -1,5 +1,6 @@
 // Reads only what was added to a session file since last time.
 import fs from 'node:fs';
+import { pipeline } from 'node:stream';
 import { promisify } from 'node:util';
 import zlib from 'node:zlib';
 import { q, tx } from '../db.mjs';
@@ -58,6 +59,29 @@ export function readNew(file, stat, freshState, handle, unpacked = null) {
     });
   } finally { if (fd !== null) fs.closeSync(fd); }
   return true;
+}
+
+const line = (s) => { try { return JSON.parse(s); } catch { return null; } };
+/** The first line of a session file, also of a compressed one. */
+export async function firstLine(file) {
+  let s = '';
+  try {
+    const from = fs.createReadStream(file);
+    for await (const d of file.endsWith('.zst') ? pipeline(from, zlib.createZstdDecompress(), () => {}) : from) {
+      s += d.toString('latin1');
+      if (d.includes(10) || s.length > CHUNK) break;
+    }
+  } catch { /* gone, or damaged */ }
+  return line(Buffer.from(s.split('\n', 1)[0], 'latin1').toString());
+}
+/** What stands at the end of a session file, without reading all of it. */
+export async function lastLines(file, size = 64 * 1024) {
+  let f;
+  try {
+    f = await fs.promises.open(file);
+    const { size: end } = await f.stat(), from = Math.max(0, end - size), { buffer, bytesRead } = await f.read(Buffer.alloc(end - from), 0, end - from, from);
+    return buffer.toString('utf8', 0, bytesRead).split('\n').map(line).filter(Boolean);
+  } catch { return []; } finally { await f?.close(); }
 }
 
 let paused = 0;

@@ -7,6 +7,13 @@ const Out = ({ href, children, button }) => html`<a class=${button ? 'button' : 
 const Copy = ({ text, done, words }) => html`<span class="command">${words ? html`<span>${text}</span>` : html`<code>${text}</code>`}<button type="button" class="link" onClick=${async () => { await copy(text); toast(done); }}>Copy</button></span>`;
 const WORDS = { live: 'Live', missing: 'Not used yet', error: 'Problem', connecting: 'Connecting', off: 'Off' };
 const date = new Intl.DateTimeFormat(undefined, { month: 'long', day: 'numeric' }), dateYear = new Intl.DateTimeFormat(undefined, { month: 'long', day: 'numeric', year: 'numeric' });
+/** What the row of a source says below its name. */
+const latest = (x) => (x.error ? x.error : x.changedAt ? `Last change ${since(x.changedAt)}` : 'Watching its chats');
+function cloudLine(x) {
+  if (x.error || x.state !== 'live') return x.error || (x.state === 'missing' ? 'Appears here once you use Claude Code' : 'Looking for your chats');
+  const { total, here } = x.count;
+  return total > here ? `The messages of ${here} of ${total} chats are here. The rest follows by itself.` : total ? `All ${total} chats, checked ${since(x.checkedAt)}` : 'You have no chats there yet';
+}
 const longDate = (t) => (new Date(t).getFullYear() === new Date().getFullYear() ? date : dateYear).format(t);
 
 export function Sync({ state }) {
@@ -14,9 +21,8 @@ export function Sync({ state }) {
   const newest = (list) => Math.max(0, ...list.map((l) => l.checkedAt || 0)) || null;
   const service = (icon, name, at, idle) => html`<div class="line"><span>${icon}${name}</span><small>${at ? `Checked ${since(at)}` : idle}</small></div>`;
   return html`<p class="lead">Everything here updates by itself while the app is open, also when only the widget shows.</p>
-    ${!s ? html`<${Skeleton} rows=${4} />` : html`<section class="inset"><h2>Chats on this computer</h2><div>${s.sources.filter((x) => x.provider).map((x) => html`<${LitLine} key=${x.key} value=${x.changedAt} class="tall"><span class="with-face"><${Avatar} ai=${x.provider} size=${32} /><span><b>${x.name}</b><small>${x.state === 'missing' ? `Appears here once you use ${x.name}` : x.error || (x.changedAt ? `Last change ${since(x.changedAt)}` : 'Watching its chats')}</small></span></span><${Live} state=${x.state} words=${WORDS} /><//>`)}
-      <div class="line tall"><span class="with-face"><${Avatar} ai="claude" size=${32} /><span><b>Claude Code in the cloud</b><small>These chats run at claude.ai, not on this Mac. To bring one here, type /teleport in it, then run the command it gives you in Terminal, in the project’s folder.</small></span></span><${Out} href="https://claude.ai/code">Open<//></div></div>
-      <p>New messages show up within a second. Chats you archive in Claude count as done here.</p></section>`}
+    ${!s ? html`<${Skeleton} rows=${4} />` : html`<section class="inset"><h2>Chats on this computer and in the cloud</h2><div>${s.sources.filter((x) => x.provider).map((x) => html`<${LitLine} key=${x.key} value=${x.changedAt} class="tall"><span class="with-face"><${Avatar} ai=${x.provider} size=${32} /><span><b>${x.name}</b><small>${x.count ? cloudLine(x) : x.state === 'missing' ? `Appears here once you use ${x.name}` : latest(x)}</small></span></span>${x.why === 'ask' ? html`<button type="button" class="button" onClick=${() => attempt(() => call('cloud/allow', {}), 'Allowed. Your cloud chats are on their way.')}>Allow</button>` : html`<${Live} state=${x.state} words=${WORDS} />`}<//>`)}</div>
+      <p>New messages show up within a second. The cloud is checked every minute or so. Chats you archive in Claude count as done here.</p></section>`}
     <${Websites} />
     ${s && html`<section class="inset"><h2>Everything else</h2><div>
       ${service(html`<${Icon} name="usage" />`, 'Plan limits', newest(s.limits), 'Not checked yet')}
@@ -69,7 +75,7 @@ function Websites() {
   const newest = past.data?.history.find((i) => i.ok), told = useRef(null);
   useEffect(() => {
     if (!past.data) return;
-    if (told.current !== null && newest && newest.at > told.current) toast(`${say(newest)} from ${newest.name}.`, { label: 'Show chats', run: () => { sessionStorage.kind = 'regular'; go('#/chats?show='); } });
+    if (told.current !== null && newest && newest.at > told.current) toast(`${say(newest)} from ${newest.name}.`, count(newest) ? { label: 'Show chats', run: () => { sessionStorage.kind = 'regular'; go('#/chats?show='); } } : { label: 'Show projects', run: () => go('#/projects') });
     told.current = newest?.at || 0;
   }, [newest?.at, !!past.data]);
   if (!past.data || !box.data) return html`<${Skeleton} rows=${5} />`;
@@ -82,7 +88,7 @@ function Websites() {
 const Step = ({ n, title, text, children, action }) => html`<li class="how-step"><span class="how-n" aria-hidden="true">${n}</span><span class="how-text">${title && html`<b>${title}</b>`}<small>${text}</small>${children}</span>${action}</li>`;
 const count = (i) => i.ok.chatgpt + i.ok.claude + i.ok.gemini;
 /** "212 chats, 14 new" */
-const say = (i) => { const n = count(i), { added, changed } = i.ok; return `${plural(n, 'chat')}${added === undefined || added === n ? '' : added ? `, ${added} new` : changed ? `, ${changed} with news` : ', nothing new'}`; };
+const say = (i) => { const n = count(i), { added, changed, projects } = i.ok; return !n && projects ? plural(projects, 'project') : `${plural(n, 'chat')}${added === undefined || added === n ? '' : added ? `, ${added} new` : changed ? `, ${changed} with news` : ', nothing new'}`; };
 
 /** The chats from before, out of the AI's own export. The app finds the file by itself. */
 function Past({ ai, d }) {
@@ -117,9 +123,9 @@ function Past({ ai, d }) {
 }
 /** Claude first sends a small list. Its links open in the browser, where you're signed in. */
 function Links({ links }) {
-  const name = (n) => (/^design/.test(n) ? 'Claude Design chats' : `Chats${+(n.match(/-(\d+)/)?.[1] || 0) ? `, part ${+n.match(/-(\d+)/)[1] + 1}` : ''}`);
+  const name = (n) => (/^projects/.test(n) ? 'Projects' : /^design/.test(n) ? 'Claude Design chats' : `Chats${+(n.match(/-(\d+)/)?.[1] || 0) ? `, part ${+n.match(/-(\d+)/)[1] + 1}` : ''}`);
   if (links.expired) return html`<span class="notice">The links Claude sent have run out. Start again with step 1.</span>`;
-  if (!links.items.length) return html`<span class="notice">Claude sent a list of links as “manifest.json”. Open it and download the part called “conversations”.</span>`;
+  if (!links.items.length) return html`<span class="notice">Claude sent a list of links as “manifest.json”. Open it and download the parts called “conversations” and “projects”.</span>`;
   return html`<span class="notice"><span>Claude sent a list of links first. ${links.items.length === 1 ? 'Download this one' : 'Download these, one at a time'}:</span><span class="ways">${links.items.map((l) => html`<${Out} button key=${l.name} href=${l.url}>${name(l.name)}<//>`)}</span></span>`;
 }
 

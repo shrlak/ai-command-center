@@ -14,13 +14,14 @@ import { emit } from './events.mjs';
 import { readyOrWhy } from './limits.mjs';
 import { isDir } from './places.mjs';
 import { syncAntigravity } from './sources/antigravity.mjs';
+import { cloudView, sendToCloud, wantCloud } from './sources/claude-cloud.mjs';
 import { claudeCodeRoot, syncClaudeCode } from './sources/claude-code.mjs';
 import { codexRoot, syncCodex } from './sources/codex.mjs';
 import { walk } from './sources/jsonl.mjs';
-import { addMessages, addUsage, arrived, asking, statusOf, summarize, titleFrom, upsertChat } from './store.mjs';
+import { CLOUD, addMessages, addUsage, arrived, asking, statusOf, summarize, titleFrom, upsertChat } from './store.mjs';
 
 /** The chats that can be written back to, and how to read what the tool saved. */
-const SAME = { 'claude-code': (f) => syncClaudeCode(f), codex: (f) => syncCodex(f), antigravity: () => syncAntigravity() };
+const SAME = { 'claude-code': (f) => syncClaudeCode(f), codex: (f) => syncCodex(f), antigravity: () => syncAntigravity(), [CLOUD]: () => {} };
 /** What the AI may do in this chat: your choice for it, or the one in Settings. */
 const mayOf = (id) => kvGet(`may:${id}`) || settings().may;
 
@@ -42,7 +43,7 @@ const forget = (turnId) => q('DELETE FROM turns WHERE id = ?').run(turnId);
 function view(r) {
   const now = live.get(r.chat_id), t = now?.id === r.id ? now : null;
   const ask = t?.asks[0];
-  return { id: r.id, state: r.state, text: r.text, afterSeq: r.after_seq, at: r.created_at, error: r.error, gone: !!r.gone, parts: t ? t.parts : JSON.parse(r.parts), read: t ? t.read : r.parts !== '[]', activity: t?.activity || null, ask: ask ? { id: ask.id, verb: ask.verb, what: ask.what, why: ask.why } : null };
+  return { id: r.id, state: r.state, text: r.text, afterSeq: r.after_seq, at: r.created_at, error: r.error, gone: !!r.gone, exact: r.chat_id.startsWith(`${CLOUD}:`), parts: t ? t.parts : JSON.parse(r.parts), read: t ? t.read : r.parts !== '[]', activity: t?.activity || null, ask: ask ? { id: ask.id, verb: ask.verb, what: ask.what, why: ask.why } : null };
 }
 const show = (id, turnId) => { const r = q('SELECT * FROM turns WHERE id = ?').get(turnId); if (r) emit('chat-delta', { id, turn: view(r) }); };
 
@@ -58,8 +59,9 @@ export function continued(id) {
   });
   const next = kvGet(`next:${id}`), again = waitingFor('chat', id);
   const from = c.source === 'app' ? kvGet(`from:${id}`) : null;
+  if (c.source === CLOUD) wantCloud(id);
   return {
-    same: !!SAME[c.source], archived: c.source === 'codex' && walk(path.join(codexRoot(), 'archived_sessions'), 0, (n) => n.includes(c.native_id)).length > 0, turns, may: mayOf(id), elsewhere: live.has(id) ? null : openElsewhere(c),
+    same: goesOn(c), cloud: c.source === CLOUD ? cloudView(id) : null, archived: c.source === 'codex' && walk(path.join(codexRoot(), 'archived_sessions'), 0, (n) => n.includes(c.native_id)).length > 0, turns, may: mayOf(id), elsewhere: live.has(id) ? null : openElsewhere(c),
     next: next && q('SELECT 1 FROM chats WHERE id = ?').get(next.id) ? next.id : null,
     from: from && { ...from, gone: !q('SELECT 1 FROM chats WHERE id = ?').get(from.id), clipped: tooLong(id) },
     again, stopped: again || turns.length ? null : stoppedAtLimit(c.source, c.native_id),
@@ -78,7 +80,8 @@ function claudeWindow(sid) {
 }
 /** 'busy' while it's working somewhere else, 'open' if a window has it open, otherwise null. */
 function openElsewhere(c) {
-  if (!SAME[c.source]) return null;
+  // A chat in the cloud takes your message at any time.
+  if (!SAME[c.source] || c.source === CLOUD) return null;
   const w = c.source === 'claude-code' ? claudeWindow(c.native_id) : null;
   if (w) return w.status && w.status !== 'idle' ? 'busy' : 'open';
   // A window that was closed in the middle leaves its chat “working”, so only a recent sign counts.
@@ -96,12 +99,14 @@ async function refuseIfBusy(c) {
 
 // ---- Your message ----
 /** Sends your message. Returns the chat it went to, which is a new one if the old one can't be written back to. */
+/** Can the chat itself go on? Otherwise your message starts a new one that knows everything in it. */
+const goesOn = (c) => !!SAME[c.source] && !(c.source === CLOUD && cloudView(c.id)?.gone);
 export async function say(id, text, { may, fresh } = {}) {
   const c = chatOf(id), t = String(text || '').trim();
   if (!t) throw new Error('Write a message first.');
   if (may !== undefined) allow(id, may);
   busyHere(c);
-  if (SAME[c.source] && !fresh) { await refuseIfBusy(c); cancel('chat', id); begin(c, t); return { id }; }
+  if (goesOn(c) && !fresh) { await refuseIfBusy(c); cancel('chat', id); begin(c, t); return { id }; }
   const to = c.source === 'app' ? c : chatOf(carryOn(c));
   busyHere(to); cancel('chat', to.id);
   begin(to, t);
@@ -192,7 +197,7 @@ function begin(c, text, afterSeq = lastSeq(c.id), self = false) {
   const t = { id, text, afterSeq, parts: [], read: false, activity: null, asks: [], ctl: new AbortController(), self };
   live.set(c.id, t);
   setTurn(c.id, 'working');
-  t.over = work(c, t).catch((e) => console.error('Chat:', e));
+  t.over = (c.source === CLOUD ? pass : work)(c, t).catch((e) => console.error('Chat:', e));
 }
 
 async function work(c, t) {
@@ -232,13 +237,28 @@ async function work(c, t) {
     if (end.state === 'failed' && !end.gone) wait = limitStop(c.provider, e.message) || (t.self ? passing(e.message) : null);
   }
   clearTimeout(timer); clearInterval(beat);
+  finish(c, t, end, 'waiting', wait);
+}
+/** In the cloud a chat only takes your message. Claude answers there, and the answer arrives the way everything from the cloud does. */
+async function pass(c, t) {
+  let end = { state: 'done' };
+  try {
+    const why = await readyOrWhy(c.provider);
+    if (t.ctl.signal.aborted) throw new CliError('Stopped', { code: 'stopped' });
+    if (why) throw new Error(why);
+    await sendToCloud(c.native_id, t.text, t.ctl.signal);
+    wantCloud(c.id, { sent: true });
+  } catch (e) { end = t.ctl.signal.aborted ? { state: 'stopped' } : { state: 'failed', ...explain(c, e) }; }
+  finish(c, t, end, end.state === 'done' ? 'working' : c.turn || 'waiting');
+}
+function finish(c, t, end, turn, wait) {
   for (const a of t.asks) a.done(false);
   asking.delete(c.id);
   live.delete(c.id);
   q('UPDATE turns SET state = ?, parts = ?, error = ?, gone = ? WHERE id = ?').run(end.state, JSON.stringify(t.parts), end.error || null, end.gone ? 1 : 0, t.id);
   arrived(c.id);
   if (wait) later({ kind: 'chat', id: c.id, out: { [c.provider]: wait }, data: { turn: t.id }, progress: t.parts.length > 0 });
-  setTurn(c.id, 'waiting');
+  setTurn(c.id, turn);
 }
 
 /** Waits until the tool's own file has the whole turn, so the text on the page and the text in the chat change places without a gap. */

@@ -1,11 +1,11 @@
 // The group chat. You give the work, the AIs talk it through, and one of them writes the final answer.
 import { randomUUID } from 'node:crypto';
 import { cancel, goOn, later, limitStop, passing, waitingFor, whenDue } from './again.mjs';
-import { askAgent } from './agents.mjs';
+import { askAgent, refusedModel } from './agents.mjs';
 import { PROVIDERS, settings } from './config.mjs';
 import { kvGet, kvSet, q } from './db.mjs';
 import { emit } from './events.mjs';
-import { readyOrWhy } from './limits.mjs';
+import { modelName, readyOrWhy } from './limits.mjs';
 import { changesIn, isDir } from './places.mjs';
 import { addUsage, titleFrom } from './store.mjs';
 
@@ -60,6 +60,7 @@ export function createRoom({ seats, rounds, lead, projectId, contextChats, text 
   q('INSERT INTO rooms (id, title, project_id, seats, rounds, lead, context_chats, status, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
     .run(id, titleFrom(text), projectId || null, JSON.stringify(clean), Math.max(0, Math.min(4, rounds ?? 1)), last.provider, JSON.stringify((contextChats || []).slice(0, 5)), 'idle', now, now);
   kvSet('last-seats', { seats: clean, rounds, lead: last.provider });
+  emit('rooms');
   say(id, text);
   return id;
 }
@@ -71,6 +72,9 @@ export function updateRoom(id, { title, seats, rounds, lead }) {
   const s = seats ? cleanSeats(seats) : r.seats;
   const l = s.some((x) => x.provider === (lead || r.lead)) ? lead || r.lead : s[0].provider;
   q('UPDATE rooms SET title = ?, seats = ?, rounds = ?, lead = ? WHERE id = ?').run(String(title || r.title).trim().slice(0, 120) || r.title, JSON.stringify(s), Math.max(0, Math.min(4, rounds ?? r.rounds)), l, id);
+  // The next group starts with the model you picked last, also if that was here.
+  const picked = Object.fromEntries(s.filter((x) => r.seats.some((y) => y.provider === x.provider && (y.model || '') !== x.model)).map((x) => [x.provider, x.model]));
+  if (seats && Object.keys(picked).length) { const next = lastSetup(); kvSet('last-seats', { ...next, seats: next.seats.map((x) => ({ ...x, model: picked[x.provider] ?? x.model })) }); emit('rooms'); }
   emit('room', { id });
 }
 export function deleteRoom(id) {
@@ -256,6 +260,13 @@ ${log}
 ${ask}`;
 }
 
+/** What to say when a tool didn't take the model. Its own words name options that don't exist here. */
+function noModel(provider, model, why) {
+  const { tool } = PROVIDERS[provider], name = model ? `the model “${modelName(provider, model)}”` : 'its usual model';
+  if (why === 'old') return `${tool} is too old for ${name}. Update it in Settings, Updates, or pick another model in the group details.`;
+  return `${tool} didn’t accept ${name}, so pick ${model ? 'another one' : 'one'} in the group details.`;
+}
+
 async function turn(id, provider, step, ctl, filesBefore = null) {
   if (ctl.signal.aborted) return 'stopped';
   if (ctl.out[provider]) return 'out'; // its plan is used up, and it has already said so
@@ -266,7 +277,7 @@ async function turn(id, provider, step, ctl, filesBefore = null) {
     q('UPDATE rooms SET updated_at = ? WHERE id = ?').run(Date.now(), id);
     send(id, mid);
   };
-  let text = '', activity = null, timer = null, before = filesBefore, works = false;
+  let text = '', activity = null, timer = null, before = filesBefore, works = false, model = '';
   // At most ten updates a second reach the browser, however fast the tool writes.
   const push = () => { timer ??= setTimeout(() => { timer = null; emit('room-delta', { id, messageId: mid, text, activity }); }, 100); };
   try {
@@ -274,26 +285,27 @@ async function turn(id, provider, step, ctl, filesBefore = null) {
     if (why) throw new Error(why);
     const room = getRoom(id);
     if (room.projectId && !(room.project?.path && isDir(room.project.path)) && room.project?.path) throw new Error(`The project folder ${room.project.path} can’t be found.`);
-    const seat = room.seats.find((s) => s.provider === provider);
+    model = room.seats.find((s) => s.provider === provider)?.model || '';
     const may = free(room, step, ctl.alone);
     works = may || step === 'apply';
     if (works) before ??= await changesIn(room.project.path);
     const r = await askAgent(provider, {
-      prompt: buildPrompt(room, provider, step, may), cwd: room.project?.path || null, access: may ? 'all' : step === 'apply' ? 'write' : 'read', model: seat?.model, signal: ctl.signal,
+      prompt: buildPrompt(room, provider, step, may), cwd: room.project?.path || null, access: may ? 'all' : step === 'apply' ? 'write' : 'read', model, signal: ctl.signal,
       onText: (t) => { text = t; if (t) activity = null; push(); }, onActivity: (a) => { activity = a; push(); },
     });
-    addUsage({ id: `room:${mid}`, provider, source: 'group-chat', chatId: null, model: seat?.model || null, ts: Date.now(), ...r.usage });
+    addUsage({ id: `room:${mid}`, provider, source: 'group-chat', chatId: null, model: model || null, ts: Date.now(), ...r.usage });
     const tokens = r.usage.input + r.usage.output;
     ctl.wrote = true;
     if (step === 'discussion' && /^\W*PASS\W*$/i.test(r.text)) { finish({ status: 'done', stage: 'pass', tokens }); return 'passed'; }
-    const detail = works ? { before, after: await changesIn(room.project.path).catch(() => null), free: may } : null;
+    const detail = works ? { before, after: await changesIn(room.project.path).catch(() => null), free: may, note: r.note } : r.note ? { note: r.note } : null;
     finish({ text: r.text, status: 'done', tokens, detail });
     return 'spoke';
   } catch (e) {
     const stopped = e.code === 'stopped' || ctl.signal.aborted;
     const wait = stopped ? null : limitStop(provider, e.message) || (ctl.self && passing(e.message));
     if (wait) ctl.out[provider] = wait;
-    finish({ text, status: stopped ? 'stopped' : 'failed', error: stopped ? null : e.message, detail: wait ? { limit: true, busy: !!wait.busy, before } : works ? { before } : null });
+    const refused = stopped || wait ? null : refusedModel(e.message);
+    finish({ text, status: stopped ? 'stopped' : 'failed', error: stopped ? null : refused ? noModel(provider, model, refused) : e.message, detail: wait ? { limit: true, busy: !!wait.busy, before } : works || refused ? { before, refused: !!refused } : null });
     return stopped ? 'stopped' : 'failed';
   } finally { clearTimeout(timer); }
 }

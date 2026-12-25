@@ -66,7 +66,7 @@ function layout(messages) {
   return out;
 }
 
-function Bubble({ item, room, roles, fresh, onRetry, onApply, running }) {
+function Bubble({ item, room, roles, fresh, onRetry, onApply, onDetails, running }) {
   const { m, first, last, taps } = item;
   const ref = useRef(), was = useRef(null);
   const you = m.author === 'you', typing = m.status === 'writing' && !m.text;
@@ -97,9 +97,10 @@ function Bubble({ item, room, roles, fresh, onRetry, onApply, running }) {
         ${typing ? html`<span class="sr">${NAME[m.author]} is writing</span><${Dots} />` : you ? html`<span class="you-text">${m.text}</span>` : html`<${Markdown} text=${m.text} />`}</div>
         ${taps.length > 0 && html`<span class="taps" aria-hidden="true">${taps.map((a) => html`<i key=${a} data-ai=${a}><${Icon} name="check" size=${13} stroke-width="3" /></i>`)}</span>`}</div>`}
       ${!m.text && !typing && html`<div class="bubble-wrap" ref=${ref}>${(stopped || limit) && face}</div>`}
+      ${m.detail?.note && html`<small class="msg-note">${m.detail.note}</small>`}
       ${taps.length > 0 && html`<small class="msg-note">${list(taps.map((a) => NAME[a]))} ${taps.length === 1 ? 'has' : 'have'} nothing to add</small>`}
       ${m.status === 'writing' && m.activity && html`<small class="msg-note">${m.activity}</small>`}
-      ${failed && html`<div class="msg-error" role="alert">${!m.text && face}<${Icon} name="warn" size=${16} /><span><b>${NAME[m.author]} couldn’t answer.</b> ${m.error}</span>${!running && !covered && html`<button type="button" class="link" onClick=${() => onRetry(m)}>Try again</button>`}</div>`}
+      ${failed && html`<div class="msg-error" role="alert">${!m.text && face}<${Icon} name="warn" size=${16} /><span><b>${NAME[m.author]} couldn’t answer.</b> ${m.error}${(m.detail?.refused || (!running && !covered)) && html`<span class="ways-on">${m.detail?.refused && html`<button type="button" class="link" onClick=${onDetails}>Open details</button>`}${!running && !covered && html`<button type="button" class="link" onClick=${() => onRetry(m)}>Try again</button>`}</span>`}</span></div>`}
       ${limit && html`<small class="msg-note">No answer, the limit was used up. ${!running && !covered && html`<button type="button" class="link" onClick=${() => onRetry(m)}>Ask again</button>`}</small>`}
       ${stopped && html`<small class="msg-note">Stopped. ${!running && html`<button type="button" class="link" onClick=${() => onRetry(m)}>Ask again</button>`}</small>`}
       ${changed.length > 0 && html`<div class="files"><b>${plural(changed.length, 'file')} changed</b>${changed.slice(0, 8).map((f) => html`<code key=${f.file}>${f.file}</code>`)}${changed.length > 8 && html`<small>and ${changed.length - 8} more</small>`}</div>`}
@@ -134,7 +135,7 @@ function Thread({ id, state }) {
       <button type="button" class="icon-button" aria-label="Group details" title="Group details" aria-expanded=${info} onClick=${() => setInfo(!info)}><${Icon} name="info" size=${22} /></button>`}</header>
     <div class="scroller" ref=${scroller} tabindex="0" role="log" aria-label="Messages" aria-busy=${!room} onScroll=${(e) => { const el = e.currentTarget; stick.current = el.scrollHeight - el.scrollTop - el.clientHeight < 80; setAway(!stick.current); }}>
       <div class="messages">${!room ? html`<${Skeleton} kind="bubbles" rows=${5} />` : items.map((i) => (i.type === 'stamp' ? html`<p class="stamp" key=${i.key}>${i.label ? html`<b>${i.label}</b> ${clock(i.at)}` : stamp(i.at)}</p>`
-        : html`<${Bubble} key=${i.key} item=${i} room=${room} roles=${state?.roles} running=${running} fresh=${!seen.current.has(i.key)} onRetry=${(m) => attempt(() => call('room/retry', { id, messageId: m.id }))} onApply=${() => setApplying(true)} />${i === lastMine && html`<p class="receipt" key="receipt">${read ? 'Read' : 'Delivered'}</p>`}`))}
+        : html`<${Bubble} key=${i.key} item=${i} room=${room} roles=${state?.roles} running=${running} fresh=${!seen.current.has(i.key)} onRetry=${(m) => attempt(() => call('room/retry', { id, messageId: m.id }))} onApply=${() => setApplying(true)} onDetails=${() => setInfo(true)} />${i === lastMine && html`<p class="receipt" key="receipt">${read ? 'Read' : 'Delivered'}</p>`}`))}
         ${room && !running && html`<${Again} kind="room" id=${id} note=${room.again} />`}</div></div>
     ${away && html`<button type="button" class="to-end" aria-label="Go to the newest message" onClick=${() => scroller.current.scrollTo({ top: scroller.current.scrollHeight, behavior: calm() ? 'auto' : 'smooth' })}><${Icon} name="down" /></button>`}
     ${room && html`<${Composer} key=${id} placeholder=${running ? 'Add something while they talk' : 'Message the group'} label="Message the group" ais=${room.seats.map((s) => s.provider)} running=${running} onStop=${() => attempt(() => call('room/stop', { id }))} onSend=${say} draft=${`group-${id}`} />`}
@@ -167,17 +168,26 @@ function Details({ room, state, onClose }) {
 
 const blank = (provider) => ({ provider, role: { claude: 'planner', chatgpt: 'builder', gemini: 'critic' }[provider], roleName: '', instructions: '', model: '' });
 
+/** The menu with one AI's models, and what its tool says about the picked one. That one stays picked, also when the list has no such name any more. */
+function Model({ seat, state, onChange }) {
+  const ai = NAME[seat.provider], { state: now, models = [] } = state?.providers[seat.provider].status || {};
+  const picked = models.find((m) => m.id === seat.model), note = picked ? picked.text : seat.model && models.length > 0 && `Not on ${ai}’s list right now`;
+  const field = { class: 'field', 'aria-label': `Model of ${ai}`, 'aria-describedby': note ? `about-${seat.provider}` : null, value: seat.model, onChange: (e) => onChange({ ...seat, model: e.target.value.trim() }) };
+  return html`${models.length || now === 'checking' ? html`<select ...${field}><option value="">The usual one</option>${models.map((m) => html`<option value=${m.id} key=${m.id}>${m.name}</option>`)}${seat.model && !picked && html`<option value=${seat.model}>${seat.model}</option>`}</select>`
+    : html`<input ...${field} placeholder="The usual one" />`}${note && html`<small id=${`about-${seat.provider}`}>${note}</small>`}`;
+}
+
+/** plain: in a new group, where the models have a row of their own. */
 function Seat({ seat, state, onChange, onRemove, plain }) {
   const [more, setMore] = useState(!!plain);
-  const models = state?.providers[seat.provider].status.models || [];
   const roles = state?.roles || {};
   return html`<div class="seat"><div class="seat-head"><${Avatar} ai=${seat.provider} size=${30} /><b>${NAME[seat.provider]}</b>
       <select class="field" aria-label=${`Role of ${NAME[seat.provider]}`} value=${seat.role} onChange=${(e) => { onChange({ ...seat, role: e.target.value }); if (e.target.value === 'custom') setMore(true); }}>${Object.entries(roles).map(([k, r]) => html`<option value=${k} key=${k}>${r.name}</option>`)}<option value="custom">Own role</option></select></div>
     ${seat.role !== 'custom' && html`<p class="seat-text">${roles[seat.role]?.text}</p>`}
+    ${!plain && html`<div class="seat-model"><span>Model</span><${Model} seat=${seat} state=${state} onChange=${onChange} /></div>`}
     ${more && html`${seat.role === 'custom' && html`<label class="stack"><span>Role name</span><input class="field" value=${seat.roleName} maxlength="40" placeholder="Statistician" onChange=${(e) => onChange({ ...seat, roleName: e.target.value })} /></label>`}
-      <label class="stack"><span>Extra instructions</span><textarea class="field" rows="3" value=${seat.instructions} placeholder="Always check the units." onChange=${(e) => onChange({ ...seat, instructions: e.target.value })} /></label>
-      <label class="stack"><span>Model</span>${models.length ? html`<select class="field" value=${seat.model} onChange=${(e) => onChange({ ...seat, model: e.target.value })}><option value="">The usual one</option>${models.map((m) => html`<option value=${m.id} key=${m.id}>${m.name}</option>`)}</select>` : html`<input class="field" value=${seat.model} placeholder=${seat.provider === 'claude' ? 'The usual one, or: opus, sonnet, haiku' : 'The usual one'} onChange=${(e) => onChange({ ...seat, model: e.target.value.trim() })} />`}</label>`}
-    <div class="seat-links">${!plain && html`<button type="button" class="link" aria-expanded=${more} onClick=${() => setMore(!more)}>${more ? 'Show less' : 'Instructions and model'}</button>`}${onRemove && html`<button type="button" class="link danger" onClick=${onRemove}>Remove</button>`}</div></div>`;
+      <label class="stack"><span>Extra instructions</span><textarea class="field" rows="3" value=${seat.instructions} placeholder="Always check the units." onChange=${(e) => onChange({ ...seat, instructions: e.target.value })} /></label>`}
+    <div class="seat-links">${!plain && html`<button type="button" class="link" aria-expanded=${more} onClick=${() => setMore(!more)}>${more ? 'Show less' : 'Instructions'}</button>`}${onRemove && html`<button type="button" class="link danger" onClick=${onRemove}>Remove</button>`}</div></div>`;
 }
 
 // ---- New group, laid out like a new message ----
@@ -192,7 +202,7 @@ function NewGroup({ state, query }) {
   if (!s) return html`<${Skeleton} rows=${4} />`;
   const set = (patch) => setSetup({ ...s, ...patch });
   const missing = AIS.filter((a) => !s.seats.some((x) => x.provider === a));
-  const seat = s.seats.find((x) => x.provider === edit);
+  const seat = s.seats.find((x) => x.provider === edit), change = (x) => set({ seats: s.seats.map((y) => (y.provider === x.provider ? x : y)) });
   const lead = s.seats.some((x) => x.provider === s.lead) ? s.lead : s.seats[0]?.provider;
   const n = s.seats.length, replies = n < 2 ? n : n + n * s.rounds + 1;
   const start = async (text) => { const { id } = await call('rooms', { seats: s.seats, rounds: s.rounds, lead, projectId: projectId || null, contextChats: context.map((c) => c.id), text }); go(`#/groups/${id}`); };
@@ -200,9 +210,10 @@ function NewGroup({ state, query }) {
   return html`<div class="thread new"><header class="thread-head"><a class="icon-button back" href="#/groups" aria-label="Cancel"><${Icon} name="left" /></a><h1>New group</h1></header>
     <div class="scroller"><div class="to-line"><span id="to">To:</span><div class="tokens" role="list" aria-labelledby="to">${s.seats.map((x) => html`<span role="listitem" class="token" key=${x.provider} data-ai=${x.provider} data-on=${edit === x.provider}><button type="button" aria-expanded=${edit === x.provider} onClick=${() => setEdit(edit === x.provider ? null : x.provider)}><${Avatar} ai=${x.provider} size=${22} />${NAME[x.provider]}<em>${roleName(x, state.roles)}</em></button>${n > 1 && html`<button type="button" class="token-x" aria-label=${`Remove ${NAME[x.provider]}`} onClick=${() => { set({ seats: s.seats.filter((y) => y !== x) }); setEdit(null); }}><${Icon} name="close" size=${13} stroke-width="2.4" /></button>`}</span>`)}
         ${missing.map((a) => html`<button type="button" class="token add" key=${a} onClick=${() => set({ seats: [...s.seats, blank(a)] })}><${Icon} name="plus" size=${15} />${NAME[a]}</button>`)}</div></div>
-      ${seat && html`<div class="seat-pop"><${Seat} key=${seat.provider} plain seat=${seat} state=${state} onChange=${(x) => set({ seats: s.seats.map((y) => (y.provider === x.provider ? x : y)) })} /></div>`}
+      ${seat && html`<div class="seat-pop"><${Seat} key=${seat.provider} plain seat=${seat} state=${state} onChange=${change} /></div>`}
       <div class="options">
-        <label class="option"><span>Folder<small>${state.settings.may === 'all' ? 'They work in it and change files without asking' : 'They can read it. Nothing changes without your say.'}</small></span><select class="field" value=${projectId} onChange=${(e) => setProject(e.target.value)}><option value="">None</option>${state.projects.filter((p) => p.path).map((p) => html`<option value=${p.id} key=${p.id}>${p.name}</option>`)}</select></label>
+        <div class="option models"><span>Model<small>The usual one is each AI’s own choice</small></span><div class="picks">${s.seats.map((x) => html`<div class="pick" key=${x.provider}><${Avatar} ai=${x.provider} size=${24} /><b>${NAME[x.provider]}</b><${Model} seat=${x} state=${state} onChange=${change} /></div>`)}</div></div>
+        <label class="option"><span>Folder<small>${state.settings.may === 'all' ? 'They work in it and change files without asking' : 'They can read it. Nothing changes without your say.'}</small></span><select class="field" value=${projectId} onChange=${(e) => setProject(e.target.value)}><option value="">None</option>${state.projects.filter((p) => p.path && (p.there !== false || p.id === projectId)).map((p) => html`<option value=${p.id} key=${p.id}>${p.name}${p.owner ? `, ${p.owner}` : ''}</option>`)}</select></label>
         ${n > 1 && html`<div class="option"><span>Discussion<small>How often each one replies to the others</small></span><${Segments} label="Discussion" value=${s.rounds} onChange=${(rounds) => set({ rounds })} options=${[0, 1, 2, 3].map((v) => ({ value: v, label: v ? plural(v, 'round') : 'None' }))} /></div>
         <div class="option"><span>Final answer by</span><${Segments} label="Final answer by" value=${lead} onChange=${(l) => set({ lead: l })} options=${s.seats.map((x) => ({ value: x.provider, label: NAME[x.provider] }))} /></div>`}
         <div class="option"><span>Earlier chats<small>${context.length ? 'They read these first' : 'Let them read a chat you already had'}</small></span><div class="chips">${context.map((c) => html`<span class="token" key=${c.id}><button type="button" tabindex="-1"><${Avatar} ai=${c.provider} size=${22} />${c.title}</button><button type="button" class="token-x" aria-label=${`Remove ${c.title}`} onClick=${() => setContext(context.filter((x) => x !== c))}><${Icon} name="close" size=${13} stroke-width="2.4" /></button></span>`)}${context.length < 5 && html`<button type="button" class="button" onClick=${() => setPicking(true)}>Choose</button>`}</div></div>
@@ -214,7 +225,7 @@ function NewGroup({ state, query }) {
 
 function PickChat({ taken, onPick, onClose }) {
   const [search, setSearch] = useState('');
-  const chats = useApi(`chats?limit=30&search=${encodeURIComponent(search)}`);
+  const chats = useApi(`chats?ready=1&limit=30&search=${encodeURIComponent(search)}`);
   const rows = (chats.data?.chats || []).filter((c) => !taken.some((t) => t.id === c.id));
   return html`<${Sheet} title="Choose a chat" onClose=${onClose}><input class="field" type="search" placeholder="Search" aria-label="Search chats" autofocus value=${search} onInput=${(e) => setSearch(e.target.value)} />
     <ul class="rows picker">${rows.map((c) => html`<li key=${c.id}><button type="button" class="row" onClick=${() => onPick(c)}><${Avatar} ai=${c.provider} size=${34} /><span class="row-main"><span class="row-top"><b>${c.title}</b><time>${ago(c.updatedAt)}</time></span></span></button></li>`)}</ul>

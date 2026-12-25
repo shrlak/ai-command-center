@@ -6,7 +6,7 @@ A Mac app that shows your Claude, ChatGPT and Gemini work in one place: every ch
 
 You need macOS 13 or newer.
 
-1. Download `AI-Command-Center-1.3.1.dmg` from the newest release of this repository and open it.
+1. Download `AI-Command-Center-1.4.0.dmg` from the newest release of this repository and open it.
 2. Drag **AI Command Center** to Applications and open it there.
 
 You can also just open the app in the disk image's window. It then offers to move itself to Applications, and replaces an older version that is there, even one that is open. Your chats and settings stay. The app can only update itself from Applications.
@@ -19,10 +19,10 @@ gh release download --repo YOUR-NAME/ai-command-center --pattern '*.dmg' --dir ~
 
 ### With Terminal instead
 
-This builds the app on your own Mac. Download `ai-command-center-1.3.1.zip`, double-click it in Downloads to unpack it, then run this:
+This builds the app on your own Mac. Download `ai-command-center-1.4.0.zip`, double-click it in Downloads to unpack it, then run this:
 
 ```bash
-bash ~/Downloads/ai-command-center-1.3.1/install.sh
+bash ~/Downloads/ai-command-center-1.4.0/install.sh
 ```
 
 If macOS asks whether Terminal may open your Downloads folder, choose Allow.
@@ -76,10 +76,11 @@ Everything below arrives by itself. **Settings → Sync** shows when each part l
 | | How it arrives |
 |---|---|
 | Claude Code, Claude Cowork, Codex and Antigravity chats | From their folders on your Mac, about 0.1 seconds after a message is written. Names and the archive of the Claude app count here too: an archived chat is done |
+| Claude Code chats in the cloud | Claude Code on your Mac is asked for them every 1 to 3 minutes while you look at the app, and every 10 minutes otherwise. See below |
 | The chats you already have on claude.ai, chatgpt.com and gemini.google.com | From each company's own export. The app finds the file in Downloads and adds what's new |
 | New chats on claude.ai, gemini.google.com and your phone | Through a connector you add to each AI, right after a reply. See below |
 | Plan limits | Every 3 minutes while the app is open, 1.5 minutes after you use an AI on this Mac, and right after a reply in a group chat |
-| The project on your screen | Its folder every 2 seconds, GitHub and Cloudflare every 15 seconds. Other projects less often |
+| The project on your screen | Its folder every 2 seconds, GitHub and Cloudflare every 15 seconds. The ones you added every 2 minutes, the others you used last every 15 minutes |
 | Memory pressure, memory use, download and upload speed | Every 2 seconds |
 
 Two limits to know about: the ChatGPT number is the Codex limit of your plan, because OpenAI doesn't publish how many messages are left on chatgpt.com. The Gemini number is the Antigravity limit, because Google doesn't publish what is left in the Gemini app. Claude's limits cover claude.ai and Claude Code together.
@@ -92,7 +93,7 @@ The three companies don't allow other apps to read your chats on their websites,
 
 **The chats you already have: an export.** Ask the AI for your data, download the file from its email, and press **Look in Downloads**. The app recognises the export by what's in it, zipped or unpacked, and only reads it. A later export adds what's new and makes no copies.
 
-- [Claude](https://support.claude.com/en/articles/9450526-export-your-claude-data): the links work for 24 hours, and maybe only once. The first file is only a list of links. The app shows the ones to press. The part with your Claude Code chats from the web can't be read yet.
+- [Claude](https://support.claude.com/en/articles/9450526-export-your-claude-data): the links work for 24 hours, and maybe only once. The first file is only a list of links. The app shows the ones to press. The part named after Claude Code holds no chats, only what you've scheduled there, so you don't need it.
 - [ChatGPT](https://help.openai.com/en/articles/7260999-exporting-your-chatgpt-history-and-data): it can take up to 7 days to arrive, and the link works for 24 hours.
 - Gemini: Google Takeout, "My Activity", only "Gemini Apps", as JSON.
 
@@ -106,7 +107,31 @@ The three companies don't allow other apps to read your chats on their websites,
 
 An AI can forget to send a note, and each note uses a little of its plan. When a later export brings the full chat, it takes the place of the short one.
 
-**Claude Code in the cloud** runs at claude.ai/code, not on your Mac. Type `/teleport` in such a chat and run the command it gives you in Terminal, in the project's folder. From then on it is a chat on your Mac and shows up here.
+### Claude Code in the cloud
+
+These chats run at claude.ai/code, not on your Mac. The app gets them from Claude Code on your Mac, which is signed in with your plan: the list that `claude --teleport` shows, and then the messages of each chat that has something new. Reading them doesn't use your plan. What you write in one is sent with `claude --cloud`, and the work goes on in the cloud.
+
+- Claude Code only lists the 20 chats you used last. The app remembers every chat it has seen. An older one shows up once you use it again.
+- Very long chats start at their last summary, because Claude Code hands over nothing from before it. The website has the rest.
+- A chat you archived or deleted there stays here as it was.
+
+## Repositories and projects
+
+**Chats** is arranged by repository. A chat belongs to the repository its folder is in, or the one it was started with in the cloud. Without a repository it belongs to its folder, or to its project at claude.ai or chatgpt.com. The menu at the top arranges the chats by time or by app instead.
+
+**Projects** fills itself with the same places. Open one to see its chats, its changes, pull requests, builds and deployments. To give one another name, or to link a folder, a repository or a Cloudflare site, press **Edit**. Removing a project only takes it out of this app, and **Add project** brings it back.
+
+Projects you made in the AIs’ apps on this computer come in by themselves too: those in Codex, in Antigravity and in Claude’s Cowork. One with a single folder is that folder, under the name you gave it there. Every other one stands under its AI.
+
+What the websites tell about projects differs, and none of them has a live list for other apps:
+
+| | What its export says |
+|---|---|
+| Claude | The names, descriptions, instructions and file names of your projects, but usually not which chat belongs to which. You can choose the project at the end of a chat |
+| ChatGPT | Which chats belong together, but not what the project is called. You can name it |
+| Gemini | Nothing about notebooks |
+
+To find a chat's repository, the app reads Git's own files in its folder. macOS asks you before an app may look into Desktop, Documents, Downloads, iCloud Drive or another disk, so the app looks there only when you open that folder's project.
 
 ## Going on with a chat
 

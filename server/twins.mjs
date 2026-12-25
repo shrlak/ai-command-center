@@ -31,6 +31,7 @@ export function join(live, id, exportedAt = null) {
       if (newer.length) { addMessages(id, newer); q('UPDATE chats SET turn = ?, updated_at = ? WHERE id = ?').run(c.turn, c.updated_at, id); summarize(id); }
     }
     q("UPDATE chats SET pinned = MAX(COALESCE(pinned, 0), ?), note = COALESCE(NULLIF(note, ''), ?), done_at = COALESCE(done_at, ?) WHERE id = ?").run(c.pinned || 0, c.note, c.done_at, id);
+    if (c.placed) q('UPDATE chats SET placed = 1, project_key = ? WHERE id = ? AND placed IS NULL').run(c.project_key, id);
     q('DELETE FROM messages WHERE chat_id = ?').run(live);
     q('DELETE FROM chats WHERE id = ?').run(live);
   });

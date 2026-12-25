@@ -48,11 +48,30 @@ CREATE TABLE IF NOT EXISTS turns (
 );
 CREATE INDEX IF NOT EXISTS turns_chat ON turns(chat_id, id);
 CREATE TABLE IF NOT EXISTS replaced (chat_id TEXT NOT NULL, mid TEXT NOT NULL, PRIMARY KEY (chat_id, mid)) WITHOUT ROWID;
+CREATE TABLE IF NOT EXISTS cloud (
+  id TEXT PRIMARY KEY, title TEXT, repo TEXT, lo INTEGER, hi INTEGER, place INTEGER, missed INTEGER NOT NULL DEFAULT 0, gone INTEGER NOT NULL DEFAULT 0, stale INTEGER NOT NULL DEFAULT 0,
+  loaded_at INTEGER, took INTEGER, cut INTEGER NOT NULL DEFAULT 0, tries INTEGER NOT NULL DEFAULT 0, next_at INTEGER, error TEXT
+);
 CREATE TABLE IF NOT EXISTS kv (key TEXT PRIMARY KEY, value TEXT);
 `);
-// Columns that came later, for a database an older version made. project: its project at claude.ai. exported_at: how new the export was that a chat came from. archived: what that export said. read_to: what stood at its end when you last saw it.
-const has = new Set(db.prepare('PRAGMA table_info(chats)').all().map((c) => c.name));
-for (const [name, type] of [['project', 'TEXT'], ['exported_at', 'INTEGER'], ['archived', 'INTEGER'], ['read_to', 'TEXT']]) if (!has.has(name)) db.exec(`ALTER TABLE chats ADD COLUMN ${name} ${type}`);
+// cloud: what is known about the chats of Claude Code in the cloud. repo: null as long as nobody knows, empty if it has none. lo to hi: when something last happened there, as far as the list says.
+// place: where it stands in the newest list. missed: how often it wasn't there although it should be. gone: 1 archived or deleted there, 2 no chat of the cloud. stale: there may be more in it than what's here.
+// loaded_at: when its messages were last fetched, took: how long that took. cut: the part before Claude's last summary is missing.
+// Columns that came later, for a database an older version made.
+// chats: project: its project at claude.ai or chatgpt.com, by name. project_key: the same project for certain, like “claude:<its id>”. placed: you chose that one yourself. repo: the repository its folder belongs to,
+// like “owner/name” (GitHub) or “gitlab.com/owner/name”. exported_at: how new the export was that a chat came from. archived: what that export said.
+// read_to: what stood at its end when you last saw it, or “until <time>” if the app has read it anew since.
+// projects: auto: who added it: nobody (you did), “repo” or “folder” (found through your chats), “claude”, “chatgpt” or “gemini” (a project there).
+// key: what it stands for, like “repo:owner/name” or “claude:<its id>”, so that it's found again. url: its page there. hidden: you removed one that would come back by itself.
+const LATER = {
+  chats: { project: 'TEXT', exported_at: 'INTEGER', archived: 'INTEGER', read_to: 'TEXT', repo: 'TEXT', project_key: 'TEXT', placed: 'INTEGER' },
+  projects: { auto: 'TEXT', key: 'TEXT', url: 'TEXT', hidden: 'INTEGER' },
+};
+for (const [table, columns] of Object.entries(LATER)) {
+  const has = new Set(db.prepare(`PRAGMA table_info(${table})`).all().map((c) => c.name));
+  for (const [name, type] of Object.entries(columns)) if (!has.has(name)) db.exec(`ALTER TABLE ${table} ADD COLUMN ${name} ${type}`);
+}
+db.exec('CREATE INDEX IF NOT EXISTS chats_place ON chats(cwd, repo, project_key)');
 
 const cache = new Map();
 /** Prepared statement, cached by its SQL. */

@@ -43,6 +43,24 @@ test('Claude Code: the chat stays with the folder it started in, and only your o
   assert.equal(chat('claude-code:s1').cwd, '/work/app');
   assert.equal(listChats().counts.all, 1);
 });
+test('Claude Code: what you write while Claude is still at work is there too', async () => {
+  const later = (prompt, t, more) => ({ type: 'attachment', uuid: randomUUID(), timestamp: iso(t), attachment: { type: 'queued_command', prompt, commandMode: 'prompt', origin: { kind: 'human' }, ...more } });
+  write(session('s2'), lines([
+    you('Build the page', T, { cwd: '/work/app' }), { ...ai('On it.', T + 1), message: { id: 'x', role: 'assistant', stop_reason: 'tool_use', content: [{ type: 'text', text: 'On it.' }] } },
+    later('Make it blue', T + 2), later([{ type: 'text', text: 'And <system-reminder>no</system-reminder>round' }, { type: 'image', source: {} }], T + 3),
+    later('An older version writes less', T + 4, { commandMode: undefined, origin: undefined }),
+    later([{ type: 'image', source: {} }], T + 4), { ...you('', T + 4), message: { role: 'user', content: [{ type: 'text', text: '[Image #1] Like this' }, { type: 'image', source: {} }] } },
+    { ...you('', T + 4), message: { role: 'user', content: [{ type: 'image', source: {} }, { type: 'image', source: {} }, { type: 'document', title: 'Sizes.pdf', source: {} }] } },
+    // None of these are yours: a helper that's done, another chat, a reminder, a picture that a tool shows Claude, and what a helper was told.
+    later('<task-notification>done</task-notification>', T + 5, { commandMode: 'task-notification', origin: { kind: 'task-notification' } }), later('Hello from another chat', T + 5, { origin: { kind: 'peer' }, isMeta: true }),
+    later('Remember the list', T + 5, { isMeta: true }), { ...you('', T + 5), message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: 't', content: 'ok' }, { type: 'image', source: {} }] } }, { ...later('For the helper', T + 5), isSidechain: true }, { type: 'attachment', uuid: 'a', timestamp: iso(T + 5), attachment: { type: 'todo_reminder' } },
+  ]));
+  await syncClaudeCode();
+  assert.deepEqual(said('claude-code:s2'), ['user: Build the page', 'assistant: On it.', 'user: Make it blue', 'user: And round\n\nAttached: an image', 'user: An older version writes less', 'user: Attached: an image', 'user: [Image #1] Like this', 'user: Attached: Sizes.pdf']);
+  add(session('s2'), ai('A blue, round page is ready.', T + 6)); await syncClaudeCode();
+  assert.equal(said('claude-code:s2').length, 9); assert.equal(chat('claude-code:s2').status, 'waiting');
+  fs.rmSync(session('s2')); q("DELETE FROM chats WHERE id = 'claude-code:s2'").run(); q("DELETE FROM messages WHERE chat_id = 'claude-code:s2'").run();
+});
 test('Claude Code: what this app asks Claude itself is no chat of yours', async () => {
   const cwd = path.join(process.env.ACC_HOME, 'scratch');
   write(session('own', '-scratch'), lines([you('Say hello', T, { cwd }), ai('Hello', T + 1, { cwd })]));
@@ -147,7 +165,7 @@ test('Claude export: a file of many pieces is taken apart without losing a chara
   await assert.rejects(importFile(file), /incomplete/);
 });
 test('Claude export: a part without chats says so', async () => {
-  for (const [f, inside] of [['claude_code_cloud-000.zip', 'sessions/1.json'], ['renamed.zip', 'claude_code_cloud/1.json']]) await assert.rejects(importFile(zip(at('x', f), { [inside]: { id: 'x' } })), /Claude Code chats from the web.*can’t read them yet/);
+  for (const [f, inside] of [['claude_code_cloud-000.zip', 'sessions/1.json'], ['renamed.zip', 'claude_code_cloud/1.json']]) await assert.rejects(importFile(zip(at('x', f), { [inside]: { id: 'x' } })), /holds no chats, only what you’ve scheduled/);
   await assert.rejects(importFile(zip(at('x', 'memories-000.zip'), { 'memories/1.json': { conversations_memory: 'x' } })), /holds no chats/);
   await assert.rejects(importFile(zip(at('x', 'broken.zip'), { 'conversations.json': '[{"uuid":"a","chat_mess' })), /isn’t complete/);
 });
@@ -200,15 +218,19 @@ test('Downloads: nothing is looked at before you press the button, then exports 
   assert.equal(await syncDownloads(), 0, 'each file is read once');
   assert.ok(have().claude.chats > 160);
 });
-test('Downloads: Claude’s list of links leads to the part with the chats, and goes away when it’s here', async () => {
+test('Downloads: Claude’s list of links leads to the parts with chats and projects, and goes away when they’re here', async () => {
   const link = (name, url) => ({ category: name.replace(/-\d+\.zip$/, ''), filename: name, export_url: url });
   write(down('manifest-1.json'), JSON.stringify({ created_at: iso(Date.now() - 30_000), total_files: 4, version: '1.0', data_files: [link('conversations-000.zip', 'https://claude.ai/export/1'), link('conversations-003.zip', 'https://claude.ai/export/2'), link('projects-000.zip', 'https://claude.ai/export/3'), link('conversations-004.zip', 'https://example.com/x')] }));
   await calm(); await syncDownloads();
-  assert.deepEqual(openLinks().items.map((i) => i.name), ['conversations-003.zip'], 'the first part came in a moment ago, and strange addresses are left out');
+  assert.deepEqual(openLinks().items.map((i) => i.name), ['conversations-003.zip', 'projects-000.zip'], 'the first part came in a moment ago, and strange addresses are left out');
   assert.equal(openLinks(Date.now() + 25 * 3_600_000).expired, true);
   zip(down('conversations-003.zip'), { 'conversations.json': [conversation('dl4', 'Last part', [msg('1', TOP, 'human', 'Last', T)], T)] });
   await calm(); await syncDownloads();
-  assert.ok(chat('claude-export:dl4')); assert.equal(openLinks(), null);
+  assert.ok(chat('claude-export:dl4')); assert.deepEqual(openLinks().items.map((i) => i.name), ['projects-000.zip']);
+  // This part has no chats at all, and that's fine.
+  zip(down('projects-000.zip'), { 'projects/0c1f0000-0000-4000-8000-00000000000a.json': { uuid: '0c1f0000-0000-4000-8000-00000000000a', name: 'Garden', prompt_template: '', docs: [] } });
+  await calm(); await syncDownloads();
+  assert.equal(openLinks(), null); assert.deepEqual(importHistory()[0].ok, { chatgpt: 0, claude: 0, gemini: 0, added: 0, changed: 0, projects: 1 });
 });
 test('Downloads: changes worth a look', () => {
   for (const n of ['a.zip', 'conversations.json', 'conversations-000', 'Takeout/My Activity']) assert.ok(maybeExport(n), n);

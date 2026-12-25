@@ -6,9 +6,9 @@ const bare = (s) => (s || '').replace(/\s+/g, '');
  *  echo: what went wrong, which some tools also write into the chat as if it were a reply. */
 export function place(turn, messages) {
   const after = messages.filter((m) => m.seq > turn.afterSeq);
-  // While a turn runs, nobody else writes to the chat. Once it has ended, a later message may come from another window.
+  // While a turn runs, nobody else writes to the chat. Once it has ended, a later message may come from another window. exact: that can happen at any time.
   const over = turn.state === 'failed' || turn.state === 'stopped';
-  const i = after.findIndex((m) => m.role === 'user' && (!over || bare(m.text) === bare(turn.text)));
+  const i = after.findIndex((m) => m.role === 'user' && (!(over || turn.exact) || bare(m.text) === bare(turn.text)));
   const you = after[i] || null;
   const rest = you ? after.slice(i + 1) : over ? [] : after;
   const next = rest.findIndex((m) => m.role === 'user');

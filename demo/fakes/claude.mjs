@@ -1,9 +1,14 @@
 // Stands in for Claude Code in the demo and the tests. Same output format as the real tool.
-import { answer, backAt, broken, edit, outOf, print, readAll, record, signedOut, stepOf, stream, update, versionOf, wait, world, works } from './script.mjs';
+import { createInterface } from 'node:readline';
+import { answer, backAt, broken, edit, outOf, print, readAll, record, refused, signedOut, stepOf, stream, update, versionOf, wait, world, works } from './script.mjs';
+import * as cloud from './cloud.mjs';
 import * as resume from './resume.mjs';
 const args = process.argv.slice(2);
+const MODELS = [['default', 'claude-opus-9-6', 'Default (recommended)', 'Opus 9.6 · For complex work and everyday tasks'], ['opus', 'claude-opus-9-6', 'Opus', 'Opus 9.6 · For complex work and everyday tasks'], ['fable', 'claude-fable-9-2', 'Fable', 'Fable 9.2 · For your toughest challenges'], ['sonnet', 'claude-sonnet-9-6', 'Sonnet', 'Sonnet 9.6 · Most efficient for simpler tasks'], ['haiku', 'claude-haiku-9-5', 'Haiku', 'Haiku 9.5 · Fastest for quick answers']]
+  .map(([value, resolvedModel, displayName, description]) => ({ value, resolvedModel, displayName, description, supportsEffort: true }));
 if (args[0] === '--version') print(`${versionOf('claude', '2.1.357')} (Claude Code)`);
 else if (args[0] === 'update') await update('claude', '2.1.357');
+else if (cloud.here(args)) await cloud.claude(args);
 else if (args[0] === 'auth') print({ loggedIn: !signedOut('claude'), authMethod: 'claude.ai', apiProvider: 'firstParty', email: 'you@example.com', subscriptionType: 'pro' });
 else if (args[0] === '-p' && args[1] === '/usage' && world().claude?.old) print({ type: 'result', subtype: 'success', is_error: false, num_turns: 1, result: 'I can’t see your plan’s limits.' }); // a version that passes the command on to the model
 else if (args[0] === '-p' && args[1] === '/usage') {
@@ -11,11 +16,21 @@ else if (args[0] === '-p' && args[1] === '/usage') {
   const at = (t) => `${new Date(t).toLocaleString('en-US', { timeZone: 'America/New_York', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }).replace(/[\s\u202f](AM|PM)/, (_, h) => h.toLowerCase())} (America/New_York)`;
   print({ type: 'result', subtype: 'success', is_error: false, duration_ms: 14, num_turns: 0, total_cost_usd: 0, local_command: 'usage', result: `You are currently using your subscription to power your Claude Code usage\n\nCurrent session: ${short}% used · 2h 36m of 5h · resets ${at(shortEnds)}\nCurrent week (all models): ${week}% used · day 4 of 7 · resets ${at(weekEnds)}\n` });
 } else if (args.includes('--resume')) await resume.claude(args);
-else {
+else if (args.join(' ').includes('--input-format stream-json')) {
+  // A program says hello, and Claude Code answers with what it offers. It goes on listening until its input is closed.
+  if (world().claude?.old) { process.stderr.write("error: unknown option '--input-format'\n"); process.exit(1); }
+  print({ type: 'system', subtype: 'ui_invalidate', session_id: 'sample' });
+  for await (const line of createInterface({ input: process.stdin })) {
+    const m = JSON.parse(line);
+    if (m.type === 'control_request' && m.request.subtype === 'initialize') print({ type: 'control_response', response: { subtype: 'success', request_id: m.request_id, response: { commands: [], models: world().claude?.models || MODELS, account: { email: 'you@example.com', subscriptionType: 'pro' } } } });
+  }
+} else {
   const prompt = await readAll();
   await record('claude', args, prompt);
   const text = answer('claude', prompt);
   print({ type: 'system', subtype: 'init', session_id: 'sample' });
+  if (refused('claude', args)) { print({ type: 'result', subtype: 'success', is_error: true, result: refused('claude', args) }); process.exit(1); }
+  if (world().claude?.switched) print({ type: 'system', subtype: 'model_fallback', trigger: 'model_not_found', original_model: 'claude-opus-9-6', fallback_model: 'claude-opus-9-5', content: world().claude.switched });
   if (args.includes('Read,Glob,Grep') && stepOf(prompt) === 'opening') { await wait(500); print({ type: 'assistant', message: { content: [{ type: 'tool_use', name: 'Read', input: { file_path: 'src/logger.c' } }] } }); await wait(900); }
   if (broken('claude')) {
     const resetsAt = Math.round(backAt('claude') / 1000), result = outOf('claude');

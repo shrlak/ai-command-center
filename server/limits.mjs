@@ -1,16 +1,17 @@
 // Finds out whether each plan's tool is ready, and how much of the plan is left.
 import fs from 'node:fs';
 import path from 'node:path';
-import { askAgent } from './agents.mjs';
+import { MODEL_NAME, askAgent } from './agents.mjs';
 import { NODE, launch, lastLine, parseLine, providerBin, run, stopTree } from './cli.mjs';
 import { DATA_DIR, HOME, PROVIDERS, SCRATCH_DIR, VERSION } from './config.mjs';
 import { kvGet, kvSet } from './db.mjs';
 import { emit } from './events.mjs';
 import { antigravityWindows, claudeUsageText, claudeWindows, codexWindows, limitsFor, recordLimits } from './limit-store.mjs';
+import { CODEX_PROJECTS, noteCodexProjects } from './sources/app-projects.mjs';
 
 const status = { claude: null, chatgpt: null, gemini: null };
 
-/** A short conversation with `codex app-server`, the same service the Codex apps use. No model is called. */
+/** A short conversation with `codex app-server`, the same service the Codex apps use. No model is called. The answers come by method, or by `as` where one is asked several times. */
 export function codexRpc(bin, calls, timeout = 20_000) {
   return new Promise((resolve, reject) => {
     const child = launch(bin, ['app-server'], { cwd: SCRATCH_DIR });
@@ -31,11 +32,11 @@ export function codexRpc(bin, calls, timeout = 20_000) {
         if (!m || m.id === undefined || m.method) continue;
         if (m.id === 0) { send({ method: 'initialized' }); calls.forEach((c, n) => send({ id: n + 1, method: c.method, params: c.params ?? {} })); continue; }
         const c = calls[m.id - 1];
-        if (c) out[c.method] = m.error ? { error: m.error.message } : m.result;
+        if (c) out[c.as || c.method] = m.error ? { error: m.error.message } : m.result;
         if (Object.keys(out).length === calls.length) end(() => resolve(out));
       }
     });
-    send({ id: 0, method: 'initialize', params: { clientInfo: { name: 'ai_command_center', title: 'AI Command Center', version: VERSION } } });
+    send({ id: 0, method: 'initialize', params: { clientInfo: { name: 'ai_command_center', title: 'AI Command Center', version: VERSION }, capabilities: { experimentalApi: true } } }); // its list of projects is still a preview
   });
 }
 
@@ -59,27 +60,64 @@ async function readClaudeUsage(bin, version) {
   return null;
 }
 
+// ---- The models you can pick in a group ----
+const plain = (s) => (typeof s === 'string' ? s.trim() : '');
+/** What a tool says about a model. One sentence needs no full stop in a menu. */
+const about = (s) => (/[.!?] /.test(plain(s)) ? plain(s) : plain(s).replace(/\.$/, ''));
+
+/** Claude Code calls its models Opus or Haiku. Which one that is right now, it says first in the description: “Opus 9.6 · For complex work”. */
+export function claudeModelList(models) {
+  const list = (Array.isArray(models) ? models : []).map((m) => {
+    const [first, ...rest] = plain(m?.description).split(' · '), named = /^[A-Z][a-z]+(?: [A-Z][a-z]+)* \d+(?:\.\d+)*$/.test(first), short = plain(m?.displayName) || plain(m?.value);
+    return { id: plain(m?.value), short, name: named ? first : short, text: about((named ? rest : [first, ...rest]).join(' · ')) };
+  }).filter((m) => m.id !== 'default' && MODEL_NAME.test(m.id)); // the default is “The usual one”
+  return list.map(({ id, short, name, text }) => ({ id, name: list.filter((m) => m.name === name).length > 1 ? short : name, text }));
+}
+
+/** Claude Code names its models when a program says hello, which is how Anthropic's own SDK asks for them. No model is called. Without an answer the list is empty. */
+const askClaudeModels = (bin, safe = true) => new Promise((done) => {
+  const args = ['-p', '--input-format', 'stream-json', '--output-format', 'stream-json', '--verbose', '--strict-mcp-config', '--no-session-persistence', ...(safe ? ['--safe-mode'] : [])];
+  let pipe;
+  run(bin, args, {
+    cwd: SCRATCH_DIR, timeout: 10_000, input: `${JSON.stringify({ type: 'control_request', request_id: 'models', request: { subtype: 'initialize' } })}\n`, talk: (p) => { pipe = p; },
+    onLine: (line) => { const d = parseLine(line); if (d?.type === 'control_response') { done(claudeModelList(d.response?.response?.models)); pipe.end(); } },
+  }).then((r) => done(safe && /unknown option.*safe-mode/i.test(r.stderr) ? askClaudeModels(bin, false) : []), () => done([]));
+});
+
+/** These names work in every version of Claude Code. */
+const ALWAYS = { claude: [{ id: 'opus', name: 'Opus' }, { id: 'sonnet', name: 'Sonnet' }, { id: 'haiku', name: 'Haiku' }] };
+/** What a tool has just listed. If it couldn't say, the last list it gave, also from before the app was closed. */
+function modelsOf(id, list) {
+  const key = `models-${id}`, last = kvGet(key);
+  if (!list?.length) return last || ALWAYS[id] || [];
+  if (JSON.stringify(list) !== JSON.stringify(last)) kvSet(key, list);
+  return list;
+}
+export const modelName = (id, model) => modelsOf(id).find((m) => m.id === model)?.name || model;
+
 /** full: also asks about the account and the models, which change rarely. */
 const check = {
   async claude(bin, { full, version }) {
     if (!full) { readStatusLine(); return { ...status.claude, limitsError: status.claude.apiKey ? null : await readClaudeUsage(bin, version) }; }
     const r = await run(bin, ['auth', 'status'], { cwd: SCRATCH_DIR });
     let d;
-    try { d = JSON.parse(r.stdout); } catch { return { state: 'ready', detail: 'Installed. This version can’t report whether you’re signed in.' }; }
+    try { d = JSON.parse(r.stdout); } catch { return { state: 'ready', detail: 'Installed. This version can’t report whether you’re signed in.', models: await askClaudeModels(bin) }; }
     if (!d.loggedIn) return { state: 'signed-out' };
     readStatusLine();
     const apiKey = /api.?key/i.test(d.authMethod || '');
-    return { state: 'ready', account: d.email || null, plan: d.subscriptionType ? `Claude ${d.subscriptionType[0].toUpperCase()}${d.subscriptionType.slice(1)}` : null, apiKey, limitsError: apiKey ? null : await readClaudeUsage(bin, version) };
+    const [limitsError, models] = await Promise.all([apiKey ? null : readClaudeUsage(bin, version), askClaudeModels(bin)]);
+    return { state: 'ready', account: d.email || null, plan: d.subscriptionType ? `Claude ${d.subscriptionType[0].toUpperCase()}${d.subscriptionType.slice(1)}` : null, apiKey, limitsError, models };
   },
   async chatgpt(bin, { full }) {
     // Codex can also be set up with other companies' models and local ones. This seat is ChatGPT's.
-    const r = await codexRpc(bin, [{ method: 'account/read' }, { method: 'account/rateLimits/read' }, ...(full ? [{ method: 'model/list' }] : [])]);
+    const r = await codexRpc(bin, [{ method: 'account/read' }, { method: 'account/rateLimits/read' }, CODEX_PROJECTS, ...(full ? [{ method: 'model/list' }] : [])]);
+    noteCodexProjects(r[CODEX_PROJECTS.method], (calls) => codexRpc(bin, calls)).catch(() => {}); // the next look tries again
     const l = r['account/rateLimits/read'], who = r['account/read'], was = status.chatgpt?.state === 'ready' ? status.chatgpt : {};
     // An error only means that ChatGPT didn't confirm the account just now, for example without internet. That isn't the same as being signed out.
     const a = who?.account || (who?.error ? { email: was.account, planType: l?.rateLimits?.planType } : null);
     if (!a) return { state: 'signed-out' };
     if (l && !l.error) recordLimits('chatgpt', codexWindows(l.rateLimitsByLimitId ? Object.values(l.rateLimitsByLimitId) : [l.rateLimits || {}]), 'Codex', Date.now(), { replace: true });
-    return { state: 'ready', account: a.email || null, plan: PLAN_NAMES[a.planType] || (who.error && was.plan) || null, apiKey: a.type === 'apiKey', limitsError: l?.error ? (who.error ? 'ChatGPT can’t be reached right now.' : l.error) : null, models: full ? (r['model/list']?.data || []).filter((m) => !m.hidden && /^(gpt|codex|o\d)/i.test(m.model || m.id)).map((m) => ({ id: m.model || m.id, name: m.displayName || m.id })) : status.chatgpt.models };
+    return { state: 'ready', account: a.email || null, plan: PLAN_NAMES[a.planType] || (who.error && was.plan) || null, apiKey: a.type === 'apiKey', limitsError: l?.error ? (who.error ? 'ChatGPT can’t be reached right now.' : l.error) : null, models: (r['model/list']?.data || []).filter((m) => !m.hidden && /^(gpt|codex|o\d)/i.test(m.model || m.id)).map((m) => ({ id: m.model || m.id, name: m.displayName || m.id, text: about(m.description) })) };
   },
   async gemini(bin, { full }) {
     const r = await run(bin, ['usage', '--json'], { cwd: SCRATCH_DIR, timeout: 30_000 });
@@ -88,7 +126,7 @@ const check = {
     if (r.code !== 0) return { state: 'ready', limitsError: lastLine(r.stderr) || lastLine(r.stdout) || 'Antigravity couldn’t report your quota' };
     const windows = antigravityWindows(parseLine(r.stdout) || {});
     if (windows.length) recordLimits('gemini', windows, 'Antigravity CLI', Date.now(), { replace: true });
-    return { state: 'ready', limitsError: windows.length ? null : 'Antigravity didn’t say how much is left.', models: full ? await agyModels(bin) : status.gemini.models };
+    return { state: 'ready', limitsError: windows.length ? null : 'Antigravity didn’t say how much is left.', models: full && await agyModels(bin) };
   },
 };
 
@@ -115,7 +153,7 @@ export function checkProvider(id, { full = true } = {}) {
       else try { s = await check[id](bin, { full, version }); if (full) fullAt[id] = Date.now(); } catch (e) { s = { state: 'error', detail: e.message }; }
       Object.assign(s, { version, bin });
     }
-    status[id] = { ...s, checkedAt: Date.now() };
+    status[id] = { ...s, models: modelsOf(id, full && s.models), checkedAt: Date.now() };
     emit('limits');
     return status[id];
   })().finally(() => { delete running[id]; });
@@ -143,7 +181,7 @@ export async function checkClaudeNow() {
   return limitsFor('claude');
 }
 
-export const overview = () => Object.fromEntries(Object.keys(PROVIDERS).map((id) => [id, { ...PROVIDERS[id], status: status[id] || { state: 'checking' }, limits: limitsFor(id) }]));
+export const overview = () => Object.fromEntries(Object.keys(PROVIDERS).map((id) => [id, { ...PROVIDERS[id], status: status[id] || { state: 'checking', models: modelsOf(id) }, limits: limitsFor(id) }]));
 
 // ---- Claude Code status line: a free, live reading while Claude Code is in use ----
 const CLAUDE_DIR = () => process.env.CLAUDE_CONFIG_DIR || path.join(HOME, '.claude');

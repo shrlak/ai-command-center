@@ -33,7 +33,7 @@ function TabBar({ tab, waiting, update }) {
 function App() {
   const [route, setRoute] = useState(parse);
   const [offline, setOffline] = useState(false);
-  const state = useApi('state', ['settings', 'limits', 'projects', 'chats']);
+  const state = useApi('state', ['settings', 'limits', 'projects', 'chats', 'rooms']);
   const live = useLive();
   const main = useRef();
   useEffect(() => {

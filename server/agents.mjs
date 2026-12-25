@@ -11,6 +11,11 @@ import { rememberOwn } from './sources/antigravity.mjs';
 
 const TURN_LIMIT = 15 * 60_000;
 export const MODEL_NAME = /^[\w][\w.:\-[\]() ]{0,80}$/;
+/** The tools' own words when they don't take the model you picked. 'old': a newer version of the tool would. */
+export function refusedModel(text) {
+  if (/does not support this model; version|model requires a newer version/i.test(text)) return 'old';
+  return /issue with the selected model|Claude \w+ is not available with the Claude|model is not supported when using Codex|model [`'"][^`'"]+[`'"] does not exist|invalid model selection|requested model is not available/i.test(text) ? 'no' : null;
+}
 
 const LONG_TURN = 2 * 60 * 60_000; // work in a chat of your own can take a while, and you can stop it
 /** A reply in a group is short, unless the AI does the whole work in it. */
@@ -38,7 +43,7 @@ async function claude(bin, { prompt, cwd, access, model, resume, signal, onRead,
     // A chat of your own keeps the project's instructions, and asks you before it does something it isn't allowed to.
     ...(resume ? ['--resume', resume, '--input-format', 'stream-json', '--permission-prompt-tool', 'stdio'] : ['--no-session-persistence', ...(safe ? ['--safe-mode'] : [])]),
     ...(mode ? ['--permission-mode', mode] : []), ...(model ? ['--model', model] : [])];
-  let text, part = -1, fresh = true, result, pipe;
+  let text, part = -1, fresh = true, result, pipe, note;
   const answer = async (id, request) => {
     const yes = await onAsk(question(request));
     pipe?.write(`${JSON.stringify({ type: 'control_response', response: { subtype: 'success', request_id: id, response: yes ? { behavior: 'allow', updatedInput: request.input } : { behavior: 'deny', message: 'The user didn’t allow this.' } } })}\n`);
@@ -58,7 +63,8 @@ async function claude(bin, { prompt, cwd, access, model, resume, signal, onRead,
       const i = d.rate_limit_info || {};
       const w = claudeWindows(i.unifiedWindows || (i.rateLimitType && i.utilization != null ? { [i.rateLimitType]: i } : {}));
       recordLimits('claude', w, 'Claude Code');
-    } else if (d.type === 'result') { result = d; pipe?.end(); }
+    } else if (d.type === 'system' && d.fallback_model) note = clip(d.content, 200); // “Switched to Opus 9.5 because Opus 9.6 is not available”
+    else if (d.type === 'result') { result = d; pipe?.end(); }
   };
   const opts = { cwd, signal, onLine, ...(resume ? { timeout: LONG_TURN, input: `${JSON.stringify({ type: 'user', message: { role: 'user', content: prompt } })}\n`, talk: (p) => { pipe = p; } } : { timeout: limitOf(access), input: prompt }) };
   let r = await run(bin, args(true), opts);
@@ -66,7 +72,7 @@ async function claude(bin, { prompt, cwd, access, model, resume, signal, onRead,
   if (!result) throw new Error(lastLine(r.stderr) || `Claude Code stopped without an answer (code ${r.code})`);
   if (result.is_error) throw new Error(String(result.result || result.errors?.[0] || lastLine(r.stderr) || 'Claude Code reported an error').slice(0, 400));
   const u = result.usage || {};
-  return { text: result.result || text || '', usage: { input: (u.input_tokens || 0) + (u.cache_creation_input_tokens || 0), cached: u.cache_read_input_tokens || 0, output: u.output_tokens || 0 } };
+  return { text: result.result || text || '', note, usage: { input: (u.input_tokens || 0) + (u.cache_creation_input_tokens || 0), cached: u.cache_read_input_tokens || 0, output: u.output_tokens || 0 } };
 }
 
 /** How long Codex may look for a connection before the turn ends with a clear message. By itself it would wait forever. */
