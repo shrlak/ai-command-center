@@ -1,5 +1,5 @@
 // Stands in for Claude Code's chats in the cloud: the list, bringing a chat over, and writing into one. Same screens and files as the real tool.
-// ACC_FAKE_CLOUD is a file with { chats: [{ id, title, repo, branch, archived, updated, cut, lines: [{ by, text, at, midway, cut }], next }] }. next: what Claude answers next.
+// ACC_FAKE_CLOUD is a file with { chats: [{ id, title, repo, branch, archived, trusted, updated, cut, lines: [{ by, text, at, midway, cut }], next }] }. next: what Claude answers next.
 import { randomUUID } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -56,6 +56,7 @@ function bring(id, args) {
   const c = read().chats.find((x) => x.id === id), w = world().cloud || {}, at = repoHere();
   if (w.fails) return fail('Error: Unable to connect to API');
   if (!c) return fail(`Error: Session not found: ${id}`);
+  if (c.trusted) return fail('Error: elevated session requires a trusted device');
   if (c.repo && at !== c.repo) return fail(`Error: ${elsewhere(c)}${at ? `\nThis repo is ${at}.` : ''}`);
   const sid = randomUUID(), file = path.join(process.env.CLAUDE_CONFIG_DIR, 'projects', process.cwd().replace(/[^a-z\d]/gi, '-'), `${sid}.jsonl`);
   const of = (o, more) => JSON.stringify({ ...o, sessionId: sid, cwd: process.cwd(), gitBranch: 'HEAD', version: '2.1.358', ...more });

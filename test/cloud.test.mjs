@@ -155,6 +155,17 @@ test('a chat that can’t be fetched says why, in Claude Code’s own words, and
   assert.deepEqual([texts(300), (await chatOf(300)).cloud.error], [['you: Question 300', 'claude: Answer 300'], null]);
 });
 
+test('a chat that Claude opens only on trusted devices says what to do, and holds nothing up', async () => {
+  set([{ ...chat(310, 'On my computer', 'sample/old-things', 5 * MIN), trusted: true }, chat(311, 'The next one', 'sample/old-things', 6 * MIN), ...there()]);
+  await cloud.syncClaudeCloud(); await fetchAll();
+  assert.match((await chatOf(310)).cloud.error, /only on devices you trust.*type \/login/);
+  assert.deepEqual(texts(311), ['you: Question 311', 'claude: Answer 311']);
+  change(310, (c) => { c.trusted = false; });
+  await post('cloud/fetch', { id: id(310) });
+  await until(async () => { await cloud.nextLoad('main', 0.0001); return texts(310).length; });
+  assert.equal((await chatOf(310)).cloud.error, null);
+});
+
 test('asks before it lets Claude Code use its folder, unless the AIs may do everything', async () => {
   saveSettings({ may: 'read' });
   world({ cloud: { trust: true } });

@@ -31,6 +31,7 @@ const WHY = {
   old: 'This version of Claude Code is too old for it. Update it under Settings, Updates.',
   changed: 'Claude Code shows the list in a way this version of the app can’t read.',
   gone: 'This chat is no longer at claude.ai.',
+  trusted: 'Claude can use your computer in this chat, so it opens it only on devices you trust. To make this computer one, open Claude Code in Terminal, type /login and sign in again.',
 };
 /** words: what Claude Code says itself. That's the best there is when the app doesn't know the reason. */
 const problem = (why, words) => { const said = why === 'service' && lastLine(words, 200).replace(/^error:\s*/i, ''); return Object.assign(new Error(said ? `Claude Code couldn’t fetch this chat. It says: “${said}” The app tries again by itself.` : WHY[why]), { why }); };
@@ -228,7 +229,7 @@ function standIn(repo) {
   fs.writeFileSync(path.join(COPY, '.git', 'config'), `[core]\n\trepositoryformatversion = 0\n\tbare = false\n[remote "origin"]\n\turl = https://github.com/${repo}\n\tfetch = +refs/heads/*:refs/remotes/origin/*\n`);
   return COPY;
 }
-const reasonOf = (text) => (/session not found/i.test(text) ? 'gone' : /unknown option/i.test(text) ? 'old' : /not logged in|log ?in|sign.?in|\bauth/i.test(text) ? 'signed-out' : 'service');
+const reasonOf = (text) => (/session not found/i.test(text) ? 'gone' : /trusted.device/i.test(text) ? 'trusted' : /unknown option/i.test(text) ? 'old' : /not logged in|log ?in|sign.?in|\bauth/i.test(text) ? 'signed-out' : 'service');
 /** Claude Code saves its copy where it saves every chat: in a folder named after the one it ran in. */
 const copies = (dir) => path.join(claudeCodeRoot(), real(dir).replace(/[^a-z\d]/gi, '-'));
 const toss = (copy) => { fs.rmSync(copy, { force: true }); fs.rmSync(copy.slice(0, -'.jsonl'.length), { recursive: true, force: true }); };
@@ -316,9 +317,9 @@ export function nextLoad(who, pace = 1) {
     if (!wanted.get(k.id)?.sent || (!onItsWay(at) && q('SELECT turn FROM chats WHERE id = ?').get(at)?.turn !== 'working')) wanted.delete(k.id);
     return { id: chatId(k.id), changed: !!changed, quiet: k.quiet };
   }, (e) => {
-    const gone = e.why === 'gone', tries = k.tries + 1;
-    fails += gone ? 0 : 1; rest = Date.now() + Math.min(30 * MIN, 15 * SEC * 2 ** Math.min(7, fails)) * pace;
-    q('UPDATE cloud SET tries = ?, next_at = ?, error = ?, gone = MAX(gone, ?) WHERE id = ?').run(tries, Date.now() + (gone ? 365 * DAY : Math.min(DAY, MIN * 2 ** tries) * pace), e.why ? e.message : WHY.service, gone ? 1 : 0, k.id);
+    const gone = e.why === 'gone', only = gone || e.why === 'trusted', tries = k.tries + 1; // only: this one chat, so the others needn't wait
+    fails += only ? 0 : 1; rest = Date.now() + (only ? 2.5 * SEC : Math.min(30 * MIN, 15 * SEC * 2 ** Math.min(7, fails))) * pace;
+    q('UPDATE cloud SET tries = ?, next_at = ?, error = ?, gone = MAX(gone, ?) WHERE id = ?').run(tries, Date.now() + (gone ? 365 * DAY : (only ? 6 * HOUR : Math.min(DAY, MIN * 2 ** tries)) * pace), e.why ? e.message : WHY.service, gone ? 1 : 0, k.id);
     if (gone) q('UPDATE chats SET done_at = ? WHERE id = ? AND done_at IS NULL').run(Date.now(), chatId(k.id));
     const w = wanted.get(k.id);
     if (w?.sent && !gone) w.every *= 2; else wanted.delete(k.id);
