@@ -1,7 +1,7 @@
 // Is every chat in the app, with every message? Compares what the AI tools keep on this computer with what the app shows.
 //   node tools/check.mjs                 asks the app that's running
 //   node tools/check.mjs --copy          first starts this version on a copy of the app's data, to try it before it's installed
-//   node tools/check.mjs --copy --add f  the copy also takes in the export f
+//   node tools/check.mjs --copy --add f  the copy also takes in the export f; --add can be there more than once
 // It reads the tools' files with its own few lines, so a mistake in the app's code can't hide itself. It changes nothing in your
 // chats and prints only numbers and the names of models.
 import { spawn, spawnSync } from 'node:child_process';
@@ -14,7 +14,7 @@ import zlib from 'node:zlib';
 
 process.removeAllListeners('warning'); // Node's notice about its built-in database means nothing here
 
-const H = os.homedir(), E = process.env, START = Date.now(), option = (name) => process.argv.find((_, i) => process.argv[i - 1] === name);
+const H = os.homedir(), E = process.env, START = Date.now(), options = (name) => process.argv.filter((_, i) => process.argv[i - 1] === name), option = (name) => options(name)[0];
 const DATA = E.ACC_HOME || path.join(H, '.ai-command-center'), PORT = Number(E.PORT) || 4820;
 const CLAUDE = E.CLAUDE_CONFIG_DIR || path.join(H, '.claude'), CLAUDE_APP = E.ACC_CLAUDE_APP_DIR || path.join(H, 'Library', 'Application Support', 'Claude');
 const CODEX = E.CODEX_HOME || path.join(H, '.codex'), ANTIGRAVITY = E.ACC_AGY_DIR || path.join(H, '.gemini', 'antigravity-cli');
@@ -154,7 +154,7 @@ async function comparison(port) {
 
 // ---- This version on a copy of the data ----
 /** In the copy nothing goes on by itself: no continuing, no updates, no tokens. It lies where the app keeps its own questions to the tools, so the installed app takes nothing of it for a chat of yours. */
-async function onCopy(export_) {
+async function onCopy(exports) {
   const { DatabaseSync } = await import('node:sqlite'), home = path.join(DATA, 'scratch', 'check'), port = Number(option('--port')) || 4899, settings = path.join(CLAUDE, 'settings.json');
   if (await ask('live', port).catch(() => null)) throw new Error('Another check is still running.');
   const sum = () => { try { return createHash('sha256').update(fs.readFileSync(settings)).digest('hex'); } catch { return ''; } }, before = sum();
@@ -166,7 +166,7 @@ async function onCopy(export_) {
     const db = new DatabaseSync(path.join(home, 'data.db')); db.prepare("DELETE FROM kv WHERE key = 'again'").run(); console.log('Chats and messages before:', perSource(db)); db.close();
     fs.writeFileSync(path.join(home, 'settings.json'), JSON.stringify({ ...json(path.join(DATA, 'settings.json')), autoContinue: false, updates: { auto: false }, githubToken: '', cloudflareToken: '', mailbox: null }), { mode: 0o600 });
     fs.mkdirSync(path.join(home, 'import'), { mode: 0o700 });
-    for (const f of [...below(path.join(DATA, 'import'), 0, /./), ...(export_ ? [export_] : [])]) { const to = path.join(home, 'import', path.basename(f)); fs.copyFileSync(f, to); fs.utimesSync(to, 1, 1); } // it waits with new files, in case they're still being copied
+    for (const f of [...below(path.join(DATA, 'import'), 0, /./), ...exports]) { const to = path.join(home, 'import', path.basename(f)); fs.copyFileSync(f, to); fs.utimesSync(to, 1, 1); } // it waits with new files, in case they're still being copied
     let log = '';
     child = spawn(process.execPath, [path.join(import.meta.dirname, '..', 'bin', 'start.mjs')], { env: { ...E, ACC_HOME: home, PORT: String(port), ACC_NO_OPEN: '1' }, stdio: ['ignore', 'ignore', 'pipe'] });
     child.stderr.setEncoding('utf8').on('data', (d) => { log = (log + d).slice(-4000); });
@@ -196,5 +196,5 @@ async function onCopy(export_) {
   }
 }
 
-try { process.exitCode = (await (process.argv.includes('--copy') ? onCopy(option('--add')) : comparison(PORT))) ? 1 : 0; } catch (e) { console.error(e.code === 'ECONNREFUSED' ? `The app isn't running on port ${PORT}.` : e.message); process.exitCode = 2; }
+try { process.exitCode = (await (process.argv.includes('--copy') ? onCopy(options('--add')) : comparison(PORT))) ? 1 : 0; } catch (e) { console.error(e.code === 'ECONNREFUSED' ? `The app isn't running on port ${PORT}.` : e.message); process.exitCode = 2; }
 console.log(`Took ${after()}.`);
