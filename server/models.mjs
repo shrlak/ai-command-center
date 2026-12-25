@@ -2,7 +2,7 @@
 import { find, levelName, LEVELS, next, readable, worthKeeping } from '../web/js/pick.js';
 import { MODEL_NAME } from './agents.mjs';
 import { parseLine, run } from './cli.mjs';
-import { PROVIDERS, SCRATCH_DIR } from './config.mjs';
+import { MEMBERS, SCRATCH_DIR } from './config.mjs';
 import { kvGet, kvSet } from './db.mjs';
 
 const plain = (s) => (typeof s === 'string' ? s.trim() : '');
@@ -102,6 +102,16 @@ export function grokModelList(state) {
   });
 }
 
+// ---- Muse Code ----
+/** Muse Code lists its models for other programs, from the newest to the oldest, each with the levels it takes. */
+export function museModelList(models) {
+  const list = (Array.isArray(models) ? models : []).filter((m) => MODEL_NAME.test(plain(m?.modelId))), usual = list.find((m) => m.isDefault) || list[0];
+  return list.map((m) => {
+    const said = Array.isArray(m.reasoningEffortVariants) ? m.reasoningEffortVariants : [], levels = (Array.isArray(m.variants) ? m.variants : said.map((l) => l?.tier)).filter((l) => typeof l === 'string' && LEVEL_NAME.test(l) && l !== 'none');
+    return model({ id: m.modelId, name: plain(m.displayLabel) || m.modelId, text: about(m.description), usual: m === usual, levels: inOrder(levels.map((id) => ({ id, name: levelName(id), ...only({ text: about(said.find((l) => l?.tier === id)?.description) }) }))), level: levels.includes(m.defaultReasoningEffort) ? m.defaultReasoningEffort : null });
+  });
+}
+
 async function askAntigravity(bin) {
   try { const r = await run(bin, ['models'], { cwd: SCRATCH_DIR, timeout: 20_000 }); return r.code === 0 ? agyModelList(r.stdout) : []; } catch { return []; }
 }
@@ -131,7 +141,7 @@ export function choice(id, { model: name, level } = {}, noted = null) {
 
 /** What to say when a tool didn't take the model. Its own words name options that don't exist here. why: from refusedModel(). */
 export function noModel(id, now, why) {
-  const { tool } = PROVIDERS[id], name = now.name ? `the model “${now.name}”` : 'its usual model';
+  const { tool } = MEMBERS[id], name = now.name ? `the model “${now.name}”` : 'its usual model';
   if (why === 'old') return `${tool} is too old for ${name}. Update it in Settings, Updates, or pick another model below.`;
   return `${tool} didn’t accept ${name}. Pick another one below.`;
 }

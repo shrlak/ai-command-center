@@ -1,17 +1,17 @@
 // Finds out whether each plan's tool is ready, and how much of the plan is left.
 import fs from 'node:fs';
 import path from 'node:path';
-import { askAgent } from './agents.mjs';
+import { askAgent, musePlan } from './agents.mjs';
 import { NODE, converse, lastLine, parseLine, providerBin, run } from './cli.mjs';
-import { DATA_DIR, HOME, PROVIDERS, SCRATCH_DIR, VERSION } from './config.mjs';
+import { DATA_DIR, GUESTS, HOME, MEMBERS, PROVIDERS, SCRATCH_DIR, VERSION } from './config.mjs';
 import { kvGet, kvSet, q } from './db.mjs';
 import { emit } from './events.mjs';
 import { antigravityWindows, claudeUsageText, claudeWindows, codexWindows, grokWindows, limitsFor, recordLimits } from './limit-store.mjs';
-import { askModels, codexModelList, grokModelList, modelsOf } from './models.mjs';
+import { askModels, codexModelList, grokModelList, modelsOf, museModelList } from './models.mjs';
 import { CODEX_PROJECTS, noteCodexProjects } from './sources/app-projects.mjs';
 import { GROK_PLAN, GROK_SERVICE } from './sources/grok.mjs';
 
-const status = Object.fromEntries(Object.keys(PROVIDERS).map((id) => [id, null]));
+const status = Object.fromEntries(Object.keys(MEMBERS).map((id) => [id, null]));
 
 /** Asks a tool's service a few things and says goodbye. The answers come by method, or by `as` where one is asked several times. */
 async function talk(bin, args, { calls, ...how }) {
@@ -95,6 +95,14 @@ const check = {
       limitsError: apiKey || windows.length ? null : bill?.error && /authenticat/i.test(bill.error) ? 'Grok only reports this when you’re signed in with your Grok account.' : bill?.error ? 'Grok can’t be reached right now.' : 'Grok didn’t say how much is left.',
     };
   },
+  async muse(bin, { full }) {
+    const plan = await musePlan(bin);
+    if (plan.out) return { state: 'signed-out' };
+    const LIST = 'model/list', PLAN = 'usage/read', was = status.muse?.state === 'ready' ? status.muse : {};
+    const r = full ? await talk(bin, ['serve', '--no-session-log', '--contributor-mode', 'off'], { name: 'Muse Code', calls: [{ method: LIST }, { method: PLAN }], ready: { method: 'initialized' }, hello: { clientInfo: { name: 'ai_command_center', version: VERSION } } }).catch(() => ({})) : {};
+    const tier = String(plan.tier || r[PLAN]?.usage?.tier || '').replace(/[_-]+/g, ' ').trim();
+    return { state: 'ready', plan: tier ? `Muse Code ${tier[0].toUpperCase()}${tier.slice(1)}` : was.plan || null, limitsError: plan.error || null, models: museModelList(r[LIST]?.models) };
+  },
 };
 /** “supergrok_heavy”, “SuperGrok Heavy”, “X Premium+”, or just “Premium” in the new Grok. A free account has no plan's name. */
 const grokPlan = (tier) => {
@@ -119,7 +127,7 @@ export function checkProvider(id, { full = true, now = false } = {}) {
     else {
       let version = before?.version;
       if (full) { try { version = (await run(bin, ['--version'], { cwd: SCRATCH_DIR })).stdout.match(/\d+\.\d+\.\d+/)?.[0]; } catch { /* only informative */ } }
-      const { oldest } = PROVIDERS[id];
+      const { oldest } = MEMBERS[id];
       if (oldest && version && older(version, oldest)) s = { state: 'outdated', updating: !!onOutdated(id) };
       else try { s = await check[id](bin, { full, version }); if (full) fullAt[id] = Date.now(); } catch (e) { s = { state: 'error', detail: e.message }; }
       Object.assign(s, { version, bin });
@@ -139,7 +147,7 @@ export async function readyOrWhy(id) {
   let s = status[id];
   if (!s || s.state !== 'ready' || Date.now() - s.checkedAt > 15 * 60_000) s = await checkProvider(id);
   if (s.state === 'ready') return null;
-  const p = PROVIDERS[id];
+  const p = MEMBERS[id];
   if (s.state === 'missing') return `${p.tool} isn’t installed on this computer. Settings shows how to set it up.`;
   if (s.state === 'signed-out') return `${p.tool} isn’t signed in. Sign in once with your ${p.plan} account.`;
   if (s.state === 'outdated') return `${p.tool} ${s.version} is too old for this app. ${s.updating ? 'It’s being updated, so try again in a minute.' : 'Update it in Settings, Updates.'}`;
@@ -156,7 +164,10 @@ export async function checkClaudeNow() {
 export const here = (id) => !PROVIDERS[id].optional || !!providerBin(id) || !!q('SELECT 1 FROM chats WHERE provider = ? LIMIT 1').get(id);
 /** The widget and the menu bar stay small: Grok gets its ring once there's something to show in it. */
 export const ringed = (id) => !PROVIDERS[id].optional || (limitsFor(id).length > 0 && status[id]?.state !== 'missing');
-export const overview = () => Object.fromEntries(Object.keys(PROVIDERS).map((id) => [id, { ...PROVIDERS[id], here: here(id), status: status[id] || { state: 'checking', models: modelsOf(id) }, limits: limitsFor(id) }]));
+const view = (id) => ({ ...MEMBERS[id], status: status[id] || { state: 'checking', models: modelsOf(id) }, limits: limitsFor(id) });
+export const overview = () => Object.fromEntries(Object.keys(PROVIDERS).map((id) => [id, { ...view(id), here: here(id) }]));
+/** Those that only sit in group chats. */
+export const guests = () => Object.fromEntries(Object.keys(GUESTS).map((id) => [id, view(id)]));
 
 // ---- Claude Code status line: a free, live reading while Claude Code is in use ----
 const CLAUDE_DIR = () => process.env.CLAUDE_CONFIG_DIR || path.join(HOME, '.claude');

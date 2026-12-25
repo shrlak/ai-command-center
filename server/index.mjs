@@ -5,7 +5,7 @@ import { randomUUID } from 'node:crypto';
 import * as again from './again.mjs';
 import * as appUpdate from './app-update.mjs';
 import { inUse, providerBin } from './cli.mjs';
-import { DATA_DIR, IMPORT_DIR, MAY, PROVIDERS, publicSettings, saveSettings, settings } from './config.mjs';
+import { DATA_DIR, IMPORT_DIR, MAY, MEMBERS, PROVIDERS, publicSettings, saveSettings, settings } from './config.mjs';
 import { q } from './db.mjs';
 import { emit, subscribe } from './events.mjs';
 import * as go from './continue.mjs';
@@ -67,7 +67,7 @@ function applySettings(b) {
   const patch = {};
   if (typeof b.name === 'string') patch.name = b.name.trim().slice(0, 60);
   for (const k of ['githubToken', 'cloudflareToken']) if (typeof b[k] === 'string') { need(!/\s/.test(b[k].trim()), 'A token has no spaces in it. Copy it again.'); patch[k] = b[k].trim(); }
-  for (const group of ['binPaths', 'plans']) if (b[group]) { patch[group] = {}; for (const id of Object.keys(PROVIDERS)) if (b[group][id] !== undefined) patch[group][id] = b[group][id]; }
+  for (const group of ['binPaths', 'plans']) if (b[group]) { patch[group] = {}; for (const id of Object.keys(group === 'binPaths' ? MEMBERS : PROVIDERS)) if (b[group][id] !== undefined) patch[group][id] = b[group][id]; }
   for (const p of Object.values(patch.binPaths || {})) need(p === '' || (typeof p === 'string' && fs.existsSync(p)), 'There’s no program at that location.');
   for (const p of Object.values(patch.plans || {})) { need(p.price == null || (typeof p.price === 'number' && p.price >= 0), 'The price has to be a number.'); need(p.renewsOn == null || (Number.isInteger(p.renewsOn) && p.renewsOn >= 1 && p.renewsOn <= 31), 'The renewal day has to be between 1 and 31.'); }
   if (b.ui) {
@@ -96,11 +96,11 @@ export function live() {
   return { sessions: [...groups, ...chats.chats.map((c) => ({ kind: 'chat', id: c.id, title: c.title, detail: folderName(c.cwd) || c.project || '', providers: [c.provider], tasks: c.tasks }))], working: groups.length + chats.counts.working, waiting: chats.counts.unread, limits: limitsNow, system: systemNow(), update: appUpdate.announced(), ui: publicSettings().ui };
 }
 
-const provider = (id) => need(PROVIDERS[id] && id, 'Unknown AI.');
+const provider = (id) => need(Object.hasOwn(MEMBERS, id) && id, 'Unknown AI.');
 const room = (id) => need(rooms.getRoom(id), 'This group chat no longer exists.');
 
 const routes = {
-  'GET /api/state': () => ({ demo: DEMO, settings: publicSettings(), providers: limits.overview(), projects: projects.list(), removed: removed(), fromGemini: projects.fromGemini(), roles: rooms.ROLES, setup: rooms.lastSetup(), github: places.githubNow(), cloudflare: { connected: !!publicSettings().hasCloudflareToken }, statusLine: limits.statusLineOn(), imports: importHistory(), counts: listChats({ limit: 0 }).counts }),
+  'GET /api/state': () => ({ demo: DEMO, settings: publicSettings(), providers: limits.overview(), guests: limits.guests(), projects: projects.list(), removed: removed(), fromGemini: projects.fromGemini(), roles: rooms.ROLES, setup: rooms.lastSetup(), github: places.githubNow(), cloudflare: { connected: !!publicSettings().hasCloudflareToken }, statusLine: limits.statusLineOn(), imports: importHistory(), counts: listChats({ limit: 0 }).counts }),
   'GET /api/live': () => live(),
   'GET /api/system': () => ({ now: systemNow(), history: systemHistory(), name: systemName }),
   'GET /api/sync': () => syncState(),
@@ -224,7 +224,7 @@ limits.whenOutdated((id) => {
   return now.busy;
 });
 /** A reply that's being written is never cut off. */
-const busy = () => go.working() || rooms.listRooms().some((r) => r.status === 'running') || Object.keys(PROVIDERS).some((id) => inUse(providerBin(id)));
+const busy = () => go.working() || rooms.listRooms().some((r) => r.status === 'running') || Object.keys(MEMBERS).some((id) => inUse(providerBin(id)));
 export const restartToUpdate = (on) => appUpdate.restart(busy, on).catch((e) => console.error(e));
 /** Nobody is asked first, so an import isn't cut off either. And what goes on by itself once a limit has reset comes first: after an
  *  update macOS may ask for folder access again, and with nobody there to answer, that would hold it up. */

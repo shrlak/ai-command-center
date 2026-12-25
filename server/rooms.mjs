@@ -2,7 +2,7 @@
 import { randomUUID } from 'node:crypto';
 import { cancel, goOn, later, limitStop, passing, waitingFor, whenDue } from './again.mjs';
 import { askAgent, refusedModel } from './agents.mjs';
-import { PROVIDERS, settings } from './config.mjs';
+import { GUESTS, MEMBERS, settings } from './config.mjs';
 import { kvGet, kvSet, q } from './db.mjs';
 import { emit } from './events.mjs';
 import { readyOrWhy } from './limits.mjs';
@@ -50,7 +50,7 @@ const withModel = (s) => ({ ...s, model: '', level: '', ...choice(s.provider, s)
 /** What's already kept is never a reason to fail. */
 const keptModel = (s) => { try { return withModel(s); } catch { return { ...s, model: '', level: '' }; } };
 function cleanSeats(seats) {
-  const out = (Array.isArray(seats) ? seats : []).filter((s) => PROVIDERS[s?.provider]).map((s) => withModel({ provider: s.provider, role: ROLES[s.role] ? s.role : 'custom', roleName: String(s.roleName || '').slice(0, 40), instructions: String(s.instructions || '').slice(0, 4000), model: s.model, level: s.level }));
+  const out = (Array.isArray(seats) ? seats : []).filter((s) => MEMBERS[s?.provider]).map((s) => withModel({ provider: s.provider, role: ROLES[s.role] ? s.role : 'custom', roleName: String(s.roleName || '').slice(0, 40), instructions: String(s.instructions || '').slice(0, 4000), model: s.model, level: s.level }));
   if (new Set(out.map((s) => s.provider)).size !== out.length) throw new Error('Each AI can join a group once.');
   if (!out.length) throw new Error('Pick at least one AI for the group.');
   return out;
@@ -101,7 +101,7 @@ function add(roomId, m) {
 }
 const send = (roomId, id) => emit('room-message', { id: roomId, message: msg(q('SELECT * FROM room_messages WHERE id = ?').get(id)) });
 
-const NAMES = Object.fromEntries(Object.values(PROVIDERS).map((p) => [p.name.toLowerCase(), p.id]));
+const NAMES = Object.fromEntries(Object.values(MEMBERS).map((p) => [p.name.toLowerCase(), p.id]));
 export function mentioned(text, seats) {
   const ids = new Set([...text.matchAll(/(?:^|\s)@(\w+)/g)].map((m) => NAMES[m[1].toLowerCase()]).filter(Boolean));
   return seats.filter((s) => ids.has(s.provider)).map((s) => s.provider);
@@ -157,7 +157,7 @@ whenDue('room', (item, { self }) => {
     await Promise.all(here.map((m) => turn(id, m.author, m.stage === 'opening' ? 'discussion' : m.stage || 'reply', ctl, m.detail?.before)));
   }, { out: item.out, self });
 });
-const list = (ids) => ids.map((p) => PROVIDERS[p].name).join(' and ');
+const list = (ids) => ids.map((p) => MEMBERS[p].name).join(' and ');
 function stage(id, name) { q('UPDATE rooms SET stage = ? WHERE id = ?').run(name, id); emit('room', { id }); }
 
 async function answer(id, providers, ctl) {
@@ -197,7 +197,7 @@ async function discuss(id, { rounds, first, from }, ctl, late = null, before = n
   const since = room.messages.findLastIndex((m) => m.author === 'you');
   if (!room.messages.slice(since < 0 ? 0 : since).some((m) => m.author !== 'you' && m.status === 'done' && m.kind === 'message') && !first) return;
   if (!room.messages.some((m) => m.author !== 'you' && m.status === 'done')) return;
-  if (room.seats.length > 1) { stage(id, free(room, 'final') ? `${PROVIDERS[room.lead].name} is doing the work` : 'Writing the final answer'); await turn(id, room.lead, 'final', ctl, before); }
+  if (room.seats.length > 1) { stage(id, free(room, 'final') ? `${MEMBERS[room.lead].name} is doing the work` : 'Writing the final answer'); await turn(id, room.lead, 'final', ctl, before); }
 }
 
 /** You allow everything, and only one AI is at work: it may do what the work takes, right away. While several write at once they only read, so nobody's changes get in another's way. */
@@ -209,7 +209,7 @@ export function apply(id, provider) {
   if (!room.seats.some((s) => s.provider === provider)) throw new Error('That AI isn’t in this group.');
   if (live.has(id)) throw new Error('Wait for the group to finish, or stop it first.');
   cancel('room', id);
-  start(id, { type: 'apply', from: lastId(id) }, async (ctl) => { stage(id, `${PROVIDERS[provider].name} is changing files`); await turn(id, provider, 'apply', ctl); });
+  start(id, { type: 'apply', from: lastId(id) }, async (ctl) => { stage(id, `${MEMBERS[provider].name} is changing files`); await turn(id, provider, 'apply', ctl); });
 }
 
 /** Asks one AI again after its message failed or was stopped. */
@@ -230,8 +230,8 @@ function background(room) {
   return room.context.map((c) => {
     const rows = q('SELECT role, text FROM messages WHERE chat_id = ? ORDER BY seq DESC LIMIT 60').all(c.id);
     let out = '', cut = false;
-    for (const m of rows) { const line = `${m.role === 'user' ? 'Human' : PROVIDERS[c.provider].name}: ${m.text}\n\n`; if (out.length + line.length > PER_CHAT) { cut = true; break; } out = line + out; }
-    return `<earlier_chat title="${c.title.replace(/["<>]/g, '')}" with="${PROVIDERS[c.provider].name}"${cut ? ' note="only the most recent part"' : ''}>\n${out.trim()}\n</earlier_chat>`;
+    for (const m of rows) { const line = `${m.role === 'user' ? 'Human' : MEMBERS[c.provider].name}: ${m.text}\n\n`; if (out.length + line.length > PER_CHAT) { cut = true; break; } out = line + out; }
+    return `<earlier_chat title="${c.title.replace(/["<>]/g, '')}" with="${MEMBERS[c.provider].name}"${cut ? ' note="only the most recent part"' : ''}>\n${out.trim()}\n</earlier_chat>`;
   }).join('\n\n');
 }
 
@@ -247,10 +247,10 @@ export function buildPrompt(room, provider, step, may = false) {
     final: may ? 'The discussion is over, and the human wants the result carried out right away, without being asked first. If the work means changing something in the project folder, do that now: stay within what was agreed, finish it, and check it, for example with the project’s tests. Then write the final answer for the human on behalf of the group: what you decided, what you changed and what is left for them to do or check. If they only wanted an answer, or asked you not to change anything yet, leave every file as it is and write the finished answer itself, complete and ready to use, not a report about the discussion. Where the group disagreed, choose, and say why in a sentence.' : 'The discussion is over. Write the final answer for the human on behalf of the group: the finished work itself, complete and ready to use, not a report about the discussion. Where the group disagreed, choose, and say why in a sentence. End with anything the human still has to decide or check, if there is something.',
     apply: 'The human approved the group’s result. Carry it out now in the project folder you are in. Stay within what was agreed. Then say in a few lines what you changed and what is left to do.',
   }[step];
-  const log = room.messages.filter((m) => m.text && m.status !== 'writing' && m.stage !== 'pass').map((m) => `[${m.author === 'you' ? me : PROVIDERS[m.author].name}${m.stage === 'final' ? ', final answer' : ''}]\n${m.text}`).join('\n\n');
+  const log = room.messages.filter((m) => m.text && m.status !== 'writing' && m.stage !== 'pass').map((m) => `[${m.author === 'you' ? me : MEMBERS[m.author].name}${m.stage === 'final' ? ', final answer' : ''}]\n${m.text}`).join('\n\n');
   const bg = background(room);
-  return `You are ${PROVIDERS[provider].name}, taking part in a group chat between ${me} and ${room.seats.length} AI assistant${room.seats.length > 1 ? 's' : ''}:
-${room.seats.map((s) => `- ${PROVIDERS[s.provider].name}: ${roleOf(s)}${s.provider === provider ? ' (you)' : ''}`).join('\n')}
+  return `You are ${MEMBERS[provider].name}, taking part in a group chat between ${me} and ${room.seats.length} AI assistant${room.seats.length > 1 ? 's' : ''}:
+${room.seats.map((s) => `- ${MEMBERS[s.provider].name}: ${roleOf(s)}${s.provider === provider ? ' (you)' : ''}`).join('\n')}
 
 Your role: ${roleOf(seat)}. ${seat.role === 'custom' ? '' : ROLES[seat.role].text}${seat.instructions ? `\nExtra instructions from ${me}: ${seat.instructions}` : ''}
 
@@ -294,7 +294,7 @@ async function turn(id, provider, step, ctl, filesBefore = null) {
       prompt: buildPrompt(room, provider, step, may), cwd: room.project?.path || null, access: may ? 'all' : step === 'apply' ? 'write' : 'read', ...now.say, signal: ctl.signal,
       onText: (t) => { text = t; if (t) activity = null; push(); }, onActivity: (a) => { activity = a; push(); },
     });
-    addUsage({ id: `room:${mid}`, provider, source: 'group-chat', chatId: null, model: now.real, ts: Date.now(), ...r.usage });
+    if (!GUESTS[provider]) addUsage({ id: `room:${mid}`, provider, source: 'group-chat', chatId: null, model: now.real, ts: Date.now(), ...r.usage });
     const tokens = r.usage.input + r.usage.output;
     ctl.wrote = true;
     if (step === 'discussion' && /^\W*PASS\W*$/i.test(r.text)) { finish({ status: 'done', stage: 'pass', tokens }); return 'passed'; }

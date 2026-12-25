@@ -1,7 +1,7 @@
 // Keeps everything up to date by itself. Chats are read the moment a file changes; services that can't call us are asked at a steady pace.
 import fs from 'node:fs';
 import path from 'node:path';
-import { IMPORT_DIR, PROVIDERS } from './config.mjs';
+import { GUESTS, IMPORT_DIR, PROVIDERS } from './config.mjs';
 import { emit, onArrival, watching } from './events.mjs';
 import { limitsFor } from './limit-store.mjs';
 import { mailboxState } from './mailbox.mjs';
@@ -136,6 +136,7 @@ function tick() {
   every('system', who === 'main' ? 2 * SEC : who ? 4 * SEC : 15 * SEC, readSystem);
   every('clock', 3 * SEC, readClock);
   readLimits(who);
+  every('guests', 60 * MIN, () => Promise.all(Object.keys(GUESTS).map((id) => limits.checkProvider(id, { full: false }))));
   if (who === 'main') projects.refresh();
 }
 

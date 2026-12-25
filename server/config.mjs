@@ -21,6 +21,12 @@ export const PROVIDERS = {
   gemini: { id: 'gemini', name: 'Gemini', company: 'Google', plan: 'Google AI Pro', tool: 'Antigravity CLI', bin: 'agy', oldest: '1.5.22', update: 'agy update' },
   grok: { id: 'grok', name: 'Grok', company: 'xAI', plan: 'SuperGrok', tool: 'Grok Build', bin: 'grok', oldest: '1.0.0', update: 'grok update', optional: true },
 };
+/** They only sit in group chats: no chats of their own here, no ring, and no place in your use. */
+export const GUESTS = {
+  muse: { id: 'muse', name: 'Muse', company: 'Meta', plan: 'Muse Code', tool: 'Muse Code', bin: 'muse' },
+};
+/** Whoever can sit in a group. */
+export const MEMBERS = { ...PROVIDERS, ...GUESTS };
 
 /** What you allow, and what that means to the tools. With 'all' nobody asks first; with 'run' Claude does. */
 export const MAY = { read: 'read', edit: 'write', run: 'run', all: 'all' };
@@ -35,7 +41,7 @@ const DEFAULTS = {
   may: 'all', // what the AIs may do in a folder, unless a chat has a choice of its own
   autoContinue: true, // what stopped at a plan's limit goes on by itself when the limit resets
   updates: { auto: true }, // new versions of this app and of the AIs' tools, by themselves
-  binPaths: { claude: '', chatgpt: '', gemini: '', grok: '' },
+  binPaths: { claude: '', chatgpt: '', gemini: '', grok: '', muse: '' },
   plans: {
     claude: { name: PROVIDERS.claude.plan, price: null, renewsOn: null },
     chatgpt: { name: PROVIDERS.chatgpt.plan, price: null, renewsOn: null },

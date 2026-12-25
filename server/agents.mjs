@@ -1,4 +1,4 @@
-// Runs one turn of Claude, ChatGPT, Gemini or Grok through its own command-line tool, on the user's plan.
+// Runs one turn of Claude, ChatGPT, Gemini, Grok or Muse through its own command-line tool, on the user's plan.
 // access: 'none' (just talk), 'read' (may read the project folder), 'write' (may also edit files in it), 'run' (and run commands there),
 // 'all' (anything on this computer, and nobody asks first).
 // resume: goes on with one of the tool's own chats and saves it there. Without it, nothing is saved.
@@ -7,8 +7,8 @@ import { randomUUID } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { CliError, lastLine, parseLine, providerBin, run } from './cli.mjs';
-import { DATA_DIR, PROVIDERS, SCRATCH_DIR } from './config.mjs';
-import { claudeWindows, recordLimits } from './limit-store.mjs';
+import { DATA_DIR, MEMBERS, SCRATCH_DIR } from './config.mjs';
+import { claudeWindows, museWindows, recordLimits } from './limit-store.mjs';
 import { rememberOwn } from './sources/antigravity.mjs';
 import { notOwn, own as ownGrok, ownSessions } from './sources/grok.mjs';
 
@@ -26,8 +26,8 @@ const limitOf = (access) => (access === 'all' ? LONG_TURN : TURN_LIMIT);
 const clip = (s, n = 60) => { s = String(s || '').replace(/\s+/g, ' ').trim(); return s.length > n ? `${s.slice(0, n - 1).trimEnd()}…` : s; };
 
 const FILE_NAMES = { Read: 'Reading', Grep: 'Searching', Glob: 'Looking for', Edit: 'Editing', Write: 'Writing', NotebookEdit: 'Editing' };
-/** What Antigravity or Grok is doing, from the name of its tool. */
-const STEPS = [[/todo|plan/, 'Making a plan'], [/web|url|browser/, 'Looking on the web'], [/^(read|view|list|glob)/, 'Reading files'], [/write|edit|replace/, 'Editing files'], [/search|grep|find/, 'Searching files'], [/command/, 'Running a command']];
+/** What Antigravity, Grok or Muse is doing, from the name of its tool. */
+const STEPS = [[/todo|plan/, 'Making a plan'], [/web|url|browser/, 'Looking on the web'], [/^(read|view|list|glob)/, 'Reading files'], [/write|edit|replace/, 'Editing files'], [/search|grep|find/, 'Searching files'], [/command|bash|monitor/, 'Running a command']];
 export const stepWords = (tool) => STEPS.find(([name]) => name.test(tool || ''))?.[1] || 'Working';
 const base = (p) => String(p || '').split(/[\\/]/).pop();
 
@@ -191,6 +191,13 @@ function grokStep({ toolName, title, rawInput }) {
 }
 const ASKED = path.join(DATA_DIR, 'asked');
 const asking = new Set(); // sessions of questions that are being answered right now
+/** Grok and Muse take a question from a file, not from what a program hands them. Only you can read this one, and it's gone after the turn. */
+async function inFile(prompt, work) {
+  const file = path.join(ASKED, `${randomUUID()}.txt`);
+  fs.mkdirSync(ASKED, { recursive: true, mode: 0o700 });
+  fs.writeFileSync(file, prompt, { mode: 0o600 });
+  try { return await work(file); } finally { fs.rmSync(file, { force: true }); }
+}
 /** Grok saves everything. What this app asks for itself doesn't belong among your chats, so it's deleted afterwards, also what a crash left behind. */
 async function tidy(bin) {
   for (const id of ownSessions().filter((x) => !asking.has(x))) {
@@ -200,9 +207,8 @@ async function tidy(bin) {
 }
 
 async function grok(bin, { prompt, cwd, access, model, level, resume, signal, onRead, onText, onActivity }) {
-  // Grok takes a question from a file, not from what a program hands it. Only you can read this one, and it's gone after the turn.
-  const chat = resume || randomUUID(), file = path.join(ASKED, `${randomUUID()}.txt`);
-  const args = ['--prompt-file', file, '--output-format', 'streaming-json', '--no-auto-update', '--cwd', cwd, ...grokLimits(access, cwd, resume), ...(resume ? ['-r', resume] : ['-s', chat]), ...(model ? ['-m', model] : []), ...(level ? ['--effort', level] : [])];
+  const chat = resume || randomUUID();
+  const args = (file) => ['--prompt-file', file, '--output-format', 'streaming-json', '--no-auto-update', '--cwd', cwd, ...grokLimits(access, cwd, resume), ...(resume ? ['-r', resume] : ['-s', chat]), ...(model ? ['-m', model] : []), ...(level ? ['--effort', level] : [])];
   let text = '', part = -1, next = true, end, failed, refused = false;
   const onLine = (line) => {
     const d = parseLine(line);
@@ -218,19 +224,17 @@ async function grok(bin, { prompt, cwd, access, model, level, resume, signal, on
     else if (d?.type === 'usage') next = true;
     else if (d?.type === 'end') end = d;
   };
-  fs.mkdirSync(ASKED, { recursive: true, mode: 0o700 });
-  fs.writeFileSync(file, prompt, { mode: 0o600 });
   if (!resume) { asking.add(chat); ownGrok(chat); }
   let r;
   try {
-    const go = () => run(bin, args, { cwd, env: NO_EXTRAS, timeout: resume ? LONG_TURN : limitOf(access), signal, onLine });
-    r = await go();
-    // Two Groks that close their boxes at the same moment can get in each other's way. The one that gave up hasn't done anything yet.
-    if (!end && !failed && /refusing to start/i.test(r.stderr)) { await new Promise((done) => setTimeout(done, 400)); r = await go(); }
-  } finally {
-    fs.rmSync(file, { force: true });
-    if (!resume) { asking.delete(chat); await tidy(bin); }
-  }
+    r = await inFile(prompt, async (file) => {
+      const go = () => run(bin, args(file), { cwd, env: NO_EXTRAS, timeout: resume ? LONG_TURN : limitOf(access), signal, onLine }), first = await go();
+      // Two Groks that close their boxes at the same moment can get in each other's way. The one that gave up hasn't done anything yet.
+      if (end || failed || !/refusing to start/i.test(first.stderr)) return first;
+      await new Promise((done) => setTimeout(done, 400));
+      return go();
+    });
+  } finally { if (!resume) { asking.delete(chat); await tidy(bin); } }
   if (!end) throw new Error(grokError(failed || lastLine(r.stderr) || `Grok Build stopped without an answer (code ${r.code})`));
   const cut = { cancelled: refused ? 'Grok stopped here, because the next step isn’t allowed in this chat.' : 'Grok stopped here.', max_tokens: 'The answer got too long, so it ends here.', max_turn_requests: 'Grok stopped here after many steps.' }[end.stopReason];
   if (end.stopReason === 'cancelled' && signal?.aborted) throw new CliError('Stopped', { code: 'stopped' });
@@ -244,14 +248,71 @@ export function grokError(said) {
   if (/^Not signed in/i.test(s)) return 'Grok Build isn’t signed in. Settings shows how.';
   return `${status === '402' && !/credit|limit/i.test(s) ? 'You’re out of credits. ' : ''}${s}`.slice(0, 400);
 }
+
+/**
+ * What's switched off here doesn't exist for Muse: it can't change files unless it may, and it runs commands and uses the web only if you allow everything.
+ * Muse can read files all over this computer, so it gets no way to send something away.
+ */
+export const museLimits = (access) => (access === 'all' ? ['--yolo'] : ['--approval-mode', 'never', '--approval-judge', 'off', '--disable-web-tools', '--disable-shell', ...(access === 'write' ? [] : ['--disable-write'])]);
+/** Nothing is saved, Meta doesn't train on it and gets no notes about it, and no helper asks a model for more on its own. */
+const MUSE = ['--no-session-log', '--contributor-mode', 'off'], MUSE_TURN = [...MUSE, '-c', 'telemetry.enabled=false', '--disable-reminders', '--disable-request-user-input', '--no-foreign-personal-context'];
+/** What Meta says about your Muse plan, without asking a model: { out } if nobody is signed in, or { error } if it doesn't say. */
+export async function musePlan(bin) {
+  const r = await run(bin, ['usage', '--json'], { cwd: SCRATCH_DIR, timeout: 30_000 }), said = lastLine(r.stderr) || lastLine(r.stdout);
+  if (r.code !== 0) return NO_MUSE.test(said) ? { out: true } : { error: museError(said || 'Muse Code couldn’t report your limits') };
+  let d; try { d = JSON.parse(r.stdout); } catch { /* then it didn't say */ }
+  const windows = museWindows(d);
+  if (windows.length) recordLimits('muse', windows, 'Muse Code', Date.now(), { replace: true });
+  return windows.length ? { tier: d.tier ?? d.allowance?.tier } : { error: 'Muse didn’t say how much is left.' };
+}
+const NO_MUSE = /not logged in|muse login|missing meta credentials|(?:API error|status) 401\b|unauthorized/i;
+
+async function muse(bin, { prompt, cwd, access, model, level, signal, onRead, onText, onActivity }) {
+  const args = (file) => ['exec', '--json', '--prompt-file', file, ...MUSE_TURN, ...museLimits(access), ...(model ? ['--model', model] : []), ...(level ? ['--reasoning-effort', level] : [])];
+  let text = '', part = -1, next = true, end, models = [], late = null;
+  const stop = new AbortController(), back = () => { clearTimeout(late); late = null; };
+  const onLine = (line) => {
+    const d = parseLine(line), p = d?.payload, e = p?.event, what = String(e?.task_kind || '');
+    if (d?.payload_type === 'run.output.delta') {
+      back(); onRead();
+      if (next && !String(p.text).trim()) return;
+      if (next) { next = false; text = ''; part++; }
+      text += p.text;
+      onText(text, part);
+    } else if (/^model\./.test(what)) next = true; // what it writes from here on is a new message
+    else if (/^tool\./.test(what)) { back(); onRead(); onActivity(stepWords(what.slice(5))); }
+    // By itself it would keep trying for many minutes.
+    else if (e?.details?.phase === 'retry_scheduled') { onActivity('Muse is busy, so it’s trying again'); late ??= setTimeout(() => stop.abort(), OFFLINE_LIMIT); }
+    else if (d?.payload_type === 'run.usage') { models = p.models || []; const w = museWindows(p); if (w.length) recordLimits('muse', w, 'Muse Code'); }
+    else if (/^run\.terminal\./.test(d?.payload_type)) end = p;
+  };
+  let r;
+  try { r = await inFile(prompt, (file) => run(bin, args(file), { cwd, timeout: limitOf(access), signal: signal ? AbortSignal.any([signal, stop.signal]) : stop.signal, onLine })); }
+  catch (e) { if (stop.signal.aborted && !signal?.aborted) throw new Error('Muse can’t be reached right now. Try again in a few minutes.'); throw e; }
+  finally { back(); }
+  if (end?.terminal !== 'completed') {
+    const said = String(end?.reason || lastLine(r.stderr) || `Muse Code stopped without an answer (code ${r.code})`);
+    throw new Error(museError(said));
+  }
+  const answer = String(end.text || text).trim(), sum = (k) => models.reduce((n, m) => n + (m[k] || 0), 0);
+  if (!answer) throw new Error('Muse ended without an answer.');
+  return { text: answer, usage: { input: Math.max(0, sum('input_tokens') - sum('cached_tokens')), cached: sum('cached_tokens'), output: sum('output_tokens') } };
+}
+/** “API error 429: You have used all of your allowance. (rate_limit_error)” */
+export function museError(said) {
+  if (NO_MUSE.test(said)) return 'Muse Code isn’t signed in. Settings shows how.';
+  const [, status, s] = /^(?:error: |muse(?: \w+)?: )?(?:API error (\d+)(?: type=\w+)?: )?([\s\S]*?)(?: \(\w+_error\))?$/i.exec(said);
+  if (status === '402' || /no active subscription/i.test(s)) return `Muse Code needs a plan of its own from Meta, and there’s none on this account. ${s}`.slice(0, 400);
+  return `${status === '429' && !/limit|allowance/i.test(s) ? 'Muse’s limit is used up for now. ' : ''}${s}`.slice(0, 400);
+}
 /** What a crash left behind. */
 fs.rmSync(ASKED, { recursive: true, force: true });
 
-const RUN = { claude, chatgpt, gemini, grok };
+const RUN = { claude, chatgpt, gemini, grok, muse };
 
 export async function askAgent(id, opts) {
   const bin = providerBin(id);
-  if (!bin) throw new Error(`${PROVIDERS[id].tool} isn’t installed on this computer. See Settings.`);
+  if (!bin) throw new Error(`${MEMBERS[id].tool} isn’t installed on this computer. See Settings.`);
   if (opts.resume && !/^[\w-]+$/.test(opts.resume)) throw new Error('This chat has a number the app can’t use.');
   const { model = '', level = '' } = opts;
   if (model && !MODEL_NAME.test(model)) throw new Error('That model name has characters that aren’t allowed.');

@@ -1,6 +1,6 @@
 // What stopped because a plan was used up goes on by itself once the limit has reset.
 import fs from 'node:fs';
-import { PROVIDERS } from './config.mjs';
+import { MEMBERS, PROVIDERS } from './config.mjs';
 import { kvGet, kvSet, q } from './db.mjs';
 import { emit } from './events.mjs';
 import { AGAIN as KEY, limitsFor, mayRun, resetTime } from './limit-store.mjs';
@@ -21,6 +21,7 @@ const LIMIT = {
   claude: /You[’']ve (?:hit|reached) your|You[’']re out of (?:usage credits|extra usage)|(?:usage|hour|weekly|session|opus|sonnet) limit reached/i,
   chatgpt: /You[’']ve hit your usage limit/i,
   gemini: /You[’']ve reached your|quota (?:limit )?(?:reached|exhausted|exceeded|is used up)|exhausted your (?:quota|capacity)|out of quota|usage limit reached/i,
+  muse: /used up for now|(?:usage|rate|hour|weekly) limit\b|allowance/i,
   grok: /(?:rate|credit) limit for your plan|(?:usage|weekly|monthly) limit\b|out of credits|spending cap|status 402/i,
 };
 /** Waiting doesn't help here: money, an account or an administrator does. Or it has nothing to do with the plan. */
@@ -100,7 +101,7 @@ export function waitingFor(kind, id) {
   const item = get(kind, id);
   if (!item || item.running) return null;
   const at = dueAt(item), first = Object.values(item.out).find((o) => o.at === at);
-  return { providers: Object.keys(PROVIDERS).filter((p) => item.out[p]), at: first.guess ? null : at, busy: !!first.busy, held: !!item.held, auto: mayRun(item), step: item.data?.type || null, from: item.data?.from ?? null, turn: item.data?.turn ?? null };
+  return { providers: Object.keys(MEMBERS).filter((p) => item.out[p]), at: first.guess ? null : at, busy: !!first.busy, held: !!item.held, auto: mayRun(item), step: item.data?.type || null, from: item.data?.from ?? null, turn: item.data?.turn ?? null };
 }
 export const waiting = () => Object.values(all());
 /** After the switch was turned on or off. */

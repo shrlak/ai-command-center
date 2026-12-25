@@ -97,8 +97,19 @@ Loggers that cope with it all do the same: the interrupt fills buffers, and the 
     work: `I changed \`src/logger.c\`: two buffers of 512 samples, the card write is in the main loop, and overruns are counted.`,
     apply: `I changed \`src/logger.c\` the way the group agreed.`,
   },
+  muse: {
+    opening: `Whoever runs the test only sees a file with gaps in it. So besides the fix, the logger should say when it lost something: a counter in the file’s last line, or a light that stays on.`,
+    discussion: [
+      `The counter that ChatGPT suggests is right. Put it where people look: \`samples lost: 0\` as the last line of the file. Then nobody has to search for gaps.`,
+      'PASS',
+    ],
+    reply: `Show the number of lost samples at the end of the file. A zero there is worth more than any promise in the readme.`,
+    final: `The group agrees: two buffers of 512 samples, writes in the main loop, and the file says at the end how many samples were lost.`,
+    work: `I changed \`src/logger.c\`: two buffers of 512 samples, the card write is in the main loop, and overruns are counted.`,
+    apply: `I changed \`src/logger.c\` the way the group agreed.`,
+  },
 };
-export const NAME = { claude: 'Claude', chatgpt: 'ChatGPT', gemini: 'Gemini', grok: 'Grok' };
+export const NAME = { claude: 'Claude', chatgpt: 'ChatGPT', gemini: 'Gemini', grok: 'Grok', muse: 'Muse' };
 
 export function stepOf(prompt) {
   const ask = prompt.trim().split('\n\n').pop();
@@ -181,6 +192,7 @@ export const refused = (id, args) => {
     claude: `There's an issue with the selected model (${model}). It may not exist or you may not have access to it. Run --model to pick a different model.`,
     chatgpt: `{"detail":"The '${model}' model is not supported when using Codex with a ChatGPT account."}`,
     gemini: `invalid model selection (--model "${model}" --effort ""): model ${model} is not recognized as a known model or custom model in settings\nAvailable models:\n  Gemini Neon (High)`,
+    muse: `API error 404: The model '${model}' does not exist or you do not have access to it. (invalid_request_error)`,
     grok: `Couldn't set model '${model}': Invalid params: "unknown model id". Run \`grok models\` to see what you can use.`,
   }[id];
 };
@@ -189,6 +201,7 @@ export const outOf = (id) => world()[id]?.says || {
   claude: `You've hit your 5-hour limit · resets ${clock(backAt('claude')).replace(/ (AM|PM)/, (_, h) => h.toLowerCase())} (${Intl.DateTimeFormat().resolvedOptions().timeZone})`,
   chatgpt: `You’ve hit your usage limit. Upgrade to Pro (https://chatgpt.com/explore/pro), visit https://chatgpt.com/settings/usage to purchase more credits or try again at ${clock(backAt('chatgpt'))}.`,
   gemini: `You've reached your quota limit. Resets ${clock(backAt('gemini'))}.`,
+  muse: 'API error 429: You have used all of your 5-hour allowance. (rate_limit_error)',
   // The real tool passes on what the service said just like this.
   grok: `Internal error: ${JSON.stringify({ message: 'API error (status 402 Payment Required): You have run out of credits or need a subscription.', http_status: 402 }, null, 2)}`,
 }[id];
