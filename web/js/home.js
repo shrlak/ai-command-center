@@ -1,8 +1,9 @@
 import { AIS, NAME, ago, call, facts, go, list, onDay, plural, useApi, when, windows, windowTitle } from './data.js';
-import { useMemo, useRef } from '/lib/preact.js';
+import { useMemo, useRef, useState } from '/lib/preact.js';
 import { Avatar, Bar, Dots, Failed, Gauge, GroupAvatar, Icon, Num, ProjectIcon, Skeleton, html, plain, useGlide, useLit } from './ui.js';
 import { MacDial } from './mac.js';
 import { Composer } from './composer.js';
+import { Models } from './models.js';
 import { DayChart } from './chart.js';
 import { againLine } from './again.js';
 
@@ -55,7 +56,8 @@ export function Home({ state, live }) {
   const rooms = useApi('rooms', ['rooms', 'room', 'room-message']);
   const usage = useApi('usage?days=14', ['chats', 'room-message']);
   const head = useMemo(() => headline(live, state?.counts.all), [live, state?.counts.all]);
-  const setup = state?.setup, busy = busyOnes(live);
+  const [seats, setSeats] = useState(null); // the models you picked for the next group
+  const setup = state?.setup && { ...state.setup, seats: seats || state.setup.seats }, busy = busyOnes(live);
   const names = (setup?.seats || AIS.map((provider) => ({ provider }))).map((s) => NAME[s.provider]);
   const start = async (text) => { const { id } = await call('rooms', { ...setup, text }); go(`#/groups/${id}`); };
   return html`<div class="page home"><header class="page-head"><h1>${head ? head.title : html`<span class="ghost" />`}</h1><p>${head?.text || (head ? '' : html`<span class="ghost small" />`)}</p>
@@ -80,5 +82,6 @@ export function Home({ state, live }) {
         ${!state ? html`<${Skeleton} rows=${2} />` : state.projects.length ? html`<ul>${state.projects.slice(0, 4).map((p) => html`<li key=${p.id}><a class="now pressable" href=${`#/projects/${p.id}`}><${ProjectIcon} p=${p} /><span><b>${p.name}</b><small>${facts(p)}</small></span></a></li>`)}</ul>`
           : html`<p class="quiet">Folders and repositories show up here once an AI works in them.</p><a class="button" href="#/projects?add=1">Add project</a>`}</section>
     </div>
-    <div class="dock"><${Composer} placeholder=${innerWidth < 480 && names.length > 2 ? 'Message all three' : `Message ${list(names)}`} label=${`Start a group chat with ${list(names)}`} ais=${(setup?.seats || []).map((s) => s.provider)} onSend=${start} draft="home" /></div></div>`;
+    <div class="dock"><${Composer} placeholder=${innerWidth < 480 && names.length > 2 ? 'Message all three' : `Message ${list(names)}`} label=${`Start a group chat with ${list(names)}`} ais=${(setup?.seats || []).map((s) => s.provider)} onSend=${start} draft="home"
+      tools=${setup && html`<${Models} who=${setup.seats.map((s) => ({ ai: s.provider, picked: s }))} state=${state} onPick=${(ai, choice) => setSeats(setup.seats.map((s) => (s.provider === ai ? { ...s, ...choice } : s)))} />`} /></div></div>`;
 }

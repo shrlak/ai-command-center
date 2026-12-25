@@ -1,12 +1,13 @@
 import { useState } from '/lib/preact.js';
-import { AIS, NAME, SITE, ago, call, go, plural, short, since, useApi, useSystem, when, windowTitle } from './data.js';
+import { AIS, NAME, SITE, SOURCE, ago, call, go, plural, short, since, useApi, useSystem, when, windowTitle } from './data.js';
 import { Avatar, Bar, Failed, Gauge, Icon, Num, Segments, html, toast } from './ui.js';
 import { DayChart, DayTable } from './chart.js';
 import { Mac } from './mac.js';
+import { find, levelName, readable } from './pick.js';
 
 const money = (n) => new Intl.NumberFormat(undefined, { style: 'currency', currency: 'USD', maximumFractionDigits: n % 1 ? 2 : 0 }).format(n);
 function renewal(day) { const d = new Date(); const at = (y, m) => new Date(y, m, Math.min(day, new Date(y, m + 1, 0).getDate())); let r = at(d.getFullYear(), d.getMonth()); if (r < new Date(d.getFullYear(), d.getMonth(), d.getDate())) r = at(d.getFullYear(), d.getMonth() + 1); return new Intl.DateTimeFormat(undefined, { month: 'long', day: 'numeric' }).format(r); }
-const FROM = { 'claude-code': 'Claude Code', codex: 'Codex', antigravity: 'Antigravity', 'group-chat': 'Group chats' };
+const FROM = { ...SOURCE, app: 'Chats in this app', 'group-chat': 'Group chats' };
 
 function Limits({ p, big, busy: working }) {
   const [busy, setBusy] = useState(false), [error, setError] = useState(null);
@@ -27,6 +28,18 @@ function Limits({ p, big, busy: working }) {
     ${error && html`<p class="error-text" role="alert">${error}</p>`}</section>`;
 }
 
+/** Models under the names that their menus use. One that was noted with and without its date is one row. */
+function byName(models, state) {
+  const rows = new Map();
+  for (const m of models) {
+    const hit = find(state?.providers[m.provider]?.status.models || [], m.model), name = hit ? [hit.m.name, levelName(hit.level)].filter(Boolean).join(' ') : readable(m.model) || 'Usual model';
+    const key = [m.provider, name, m.source].join(), row = rows.get(key) || { ...m, key, name, replies: 0, input: 0, cached: 0, output: 0 };
+    for (const k of ['replies', 'input', 'cached', 'output']) row[k] += m[k] || 0;
+    rows.set(key, row);
+  }
+  return [...rows.values()];
+}
+
 export function Usage({ state, id, live }) {
   const only = AIS.includes(id) ? id : null, mac = id === 'mac';
   const machine = useSystem().name;
@@ -34,7 +47,7 @@ export function Usage({ state, id, live }) {
   const [days, setDays] = useState(14), [table, setTable] = useState(false);
   const usage = useApi(`usage?days=${days}`, ['chats', 'room-message']);
   const providers = (only ? [only] : AIS).map((a) => state && { ...state.providers[a], settings: state.settings.plans[a] });
-  const models = (usage.data?.models || []).filter((m) => !only || m.provider === only);
+  const models = usage.data ? byName(usage.data.models.filter((m) => !only || m.provider === only), state) : [];
   const sum = usage.data ? usage.data.days.reduce((s, d) => s + (only ? d[only] : AIS.reduce((t, a) => t + d[a], 0)), 0) : 0;
   const today = usage.data?.days.at(-1), todaySum = today ? (only ? today[only] : AIS.reduce((t, a) => t + today[a], 0)) : 0;
   const plan = only && state?.settings.plans[only];
@@ -51,6 +64,6 @@ export function Usage({ state, id, live }) {
       <div class="widget-tools"><${Segments} label="Period" value=${days} onChange=${setDays} options=${[7, 14, 30].map((d) => ({ value: d, label: `${d} days` }))} /><button type="button" class="link" aria-pressed=${table} onClick=${() => setTable(!table)}>${table ? 'Show chart' : 'Show table'}</button></div></header>
       ${usage.error ? html`<${Failed} error=${usage.error} retry=${usage.reload} />` : !usage.data ? html`<div class="chart-ghost" />` : table ? html`<${DayTable} days=${usage.data.days} only=${only} />` : html`<${DayChart} days=${usage.data.days} only=${only} height=${210} />`}</section>
     ${models.length > 0 && html`<section class="widget"><h2>By model</h2><div class="scroll"><table class="table"><thead><tr><th scope="col">Model</th><th scope="col" class="hide-s">Used in</th><th scope="col" class="r">Replies</th><th scope="col" class="r hide-s">Read</th><th scope="col" class="r hide-s">Reread from cache</th><th scope="col" class="r">Written</th></tr></thead>
-      <tbody>${models.map((m) => html`<tr key=${`${m.provider}${m.model}${m.source}`}><th scope="row"><span class="cell"><${Avatar} ai=${m.provider} size=${22} />${m.model || 'The usual one'}</span></th><td class="hide-s">${FROM[m.source] || m.source}</td><td class="r num">${m.replies.toLocaleString()}</td><td class="r num hide-s">${short(m.input)}</td><td class="r num hide-s">${short(m.cached)}</td><td class="r num">${short(m.output)}</td></tr>`)}</tbody></table></div>
+      <tbody>${models.map((m) => html`<tr key=${m.key}><th scope="row"><span class="cell"><${Avatar} ai=${m.provider} size=${22} />${m.name}</span></th><td class="hide-s">${FROM[m.source] || m.source}</td><td class="r num">${m.replies.toLocaleString()}</td><td class="r num hide-s">${short(m.input)}</td><td class="r num hide-s">${short(m.cached)}</td><td class="r num">${short(m.output)}</td></tr>`)}</tbody></table></div>
       <p class="quiet">Counted on this computer, from the coding tools and the chats in this app. Chats on the websites aren’t included.</p></section>`}</div>`;
 }

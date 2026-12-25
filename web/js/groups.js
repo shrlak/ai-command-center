@@ -3,7 +3,11 @@ import { AIS, NAME, ago, call, clock, folder, go, list, on, plural, stamp, useAp
 import { Avatar, Confirm, Dots, Empty, Failed, GroupAvatar, Icon, Markdown, Segments, Sheet, Skeleton, attempt, calm, copy, html, spring, toast, useGlide, useLit } from './ui.js';
 import { Composer, fly } from './composer.js';
 import { Again, againLine } from './again.js';
+import { Models } from './models.js';
 
+/** The members of a group with their models, as the menu wants them, and the members after a choice in it. */
+const whose = (seats) => seats.map((s) => ({ ai: s.provider, picked: s }));
+const chosen = (seats, ai, choice) => seats.map((s) => (s.provider === ai ? { ...s, ...choice } : s));
 const roleName = (seat, roles) => (seat ? (seat.role === 'custom' ? seat.roleName || 'Own role' : roles?.[seat.role]?.name) || '' : '');
 
 export function Groups({ state, id, query }) {
@@ -66,7 +70,7 @@ function layout(messages) {
   return out;
 }
 
-function Bubble({ item, room, roles, fresh, onRetry, onApply, onDetails, running }) {
+function Bubble({ item, room, roles, fresh, onRetry, onApply, running }) {
   const { m, first, last, taps } = item;
   const ref = useRef(), was = useRef(null);
   const you = m.author === 'you', typing = m.status === 'writing' && !m.text;
@@ -100,7 +104,7 @@ function Bubble({ item, room, roles, fresh, onRetry, onApply, onDetails, running
       ${m.detail?.note && html`<small class="msg-note">${m.detail.note}</small>`}
       ${taps.length > 0 && html`<small class="msg-note">${list(taps.map((a) => NAME[a]))} ${taps.length === 1 ? 'has' : 'have'} nothing to add</small>`}
       ${m.status === 'writing' && m.activity && html`<small class="msg-note">${m.activity}</small>`}
-      ${failed && html`<div class="msg-error" role="alert">${!m.text && face}<${Icon} name="warn" size=${16} /><span><b>${NAME[m.author]} couldn’t answer.</b> ${m.error}${(m.detail?.refused || (!running && !covered)) && html`<span class="ways-on">${m.detail?.refused && html`<button type="button" class="link" onClick=${onDetails}>Open details</button>`}${!running && !covered && html`<button type="button" class="link" onClick=${() => onRetry(m)}>Try again</button>`}</span>`}</span></div>`}
+      ${failed && html`<div class="msg-error" role="alert">${!m.text && face}<${Icon} name="warn" size=${16} /><span><b>${NAME[m.author]} couldn’t answer.</b> ${m.error}${!running && !covered && html`<span class="ways-on"><button type="button" class="link" onClick=${() => onRetry(m)}>Try again</button></span>`}</span></div>`}
       ${limit && html`<small class="msg-note">No answer, the limit was used up. ${!running && !covered && html`<button type="button" class="link" onClick=${() => onRetry(m)}>Ask again</button>`}</small>`}
       ${stopped && html`<small class="msg-note">Stopped. ${!running && html`<button type="button" class="link" onClick=${() => onRetry(m)}>Ask again</button>`}</small>`}
       ${changed.length > 0 && html`<div class="files"><b>${plural(changed.length, 'file')} changed</b>${changed.slice(0, 8).map((f) => html`<code key=${f.file}>${f.file}</code>`)}${changed.length > 8 && html`<small>and ${changed.length - 8} more</small>`}</div>`}
@@ -130,15 +134,18 @@ function Thread({ id, state }) {
     setRoom((r) => ({ ...r, messages: [...r.messages, { id: key, key, pending: true, author: 'you', kind: 'message', text, status: 'done', at: Date.now() }] }));
     try { await call('room/say', { id, text }); } catch (e) { setRoom((r) => ({ ...r, messages: r.messages.filter((m) => m.id !== key) })); throw e; }
   };
+  // The page shows your choice at once, without waiting for the server.
+  const seat = async (ai, choice) => { const seats = chosen(room.seats, ai, choice); setRoom((r) => ({ ...r, seats })); if (!(await attempt(() => call('room/update', { id, seats })))) load(); };
   return html`<div class="thread" data-info=${info}><header class="thread-head"><a class="icon-button back" href="#/groups" onClick=${(e) => { e.preventDefault(); go('#/groups'); }} aria-label="All groups"><${Icon} name="left" /></a>
       ${room && html`<h1 class="holds"><button type="button" class="thread-title pressable" aria-expanded=${info} onClick=${() => setInfo(!info)}><${GroupAvatar} ais=${room.seats.map((s) => s.provider)} size=${40} /><span><b>${room.title}</b><small>${running ? room.stage || 'Starting' : room.again ? againLine(room.again) : list(room.seats.map((s) => NAME[s.provider]))}</small></span></button></h1>
       <button type="button" class="icon-button" aria-label="Group details" title="Group details" aria-expanded=${info} onClick=${() => setInfo(!info)}><${Icon} name="info" size=${22} /></button>`}</header>
     <div class="scroller" ref=${scroller} tabindex="0" role="log" aria-label="Messages" aria-busy=${!room} onScroll=${(e) => { const el = e.currentTarget; stick.current = el.scrollHeight - el.scrollTop - el.clientHeight < 80; setAway(!stick.current); }}>
       <div class="messages">${!room ? html`<${Skeleton} kind="bubbles" rows=${5} />` : items.map((i) => (i.type === 'stamp' ? html`<p class="stamp" key=${i.key}>${i.label ? html`<b>${i.label}</b> ${clock(i.at)}` : stamp(i.at)}</p>`
-        : html`<${Bubble} key=${i.key} item=${i} room=${room} roles=${state?.roles} running=${running} fresh=${!seen.current.has(i.key)} onRetry=${(m) => attempt(() => call('room/retry', { id, messageId: m.id }))} onApply=${() => setApplying(true)} onDetails=${() => setInfo(true)} />${i === lastMine && html`<p class="receipt" key="receipt">${read ? 'Read' : 'Delivered'}</p>`}`))}
+        : html`<${Bubble} key=${i.key} item=${i} room=${room} roles=${state?.roles} running=${running} fresh=${!seen.current.has(i.key)} onRetry=${(m) => attempt(() => call('room/retry', { id, messageId: m.id }))} onApply=${() => setApplying(true)} />${i === lastMine && html`<p class="receipt" key="receipt">${read ? 'Read' : 'Delivered'}</p>`}`))}
         ${room && !running && html`<${Again} kind="room" id=${id} note=${room.again} />`}</div></div>
     ${away && html`<button type="button" class="to-end" aria-label="Go to the newest message" onClick=${() => scroller.current.scrollTo({ top: scroller.current.scrollHeight, behavior: calm() ? 'auto' : 'smooth' })}><${Icon} name="down" /></button>`}
-    ${room && html`<${Composer} key=${id} placeholder=${running ? 'Add something while they talk' : 'Message the group'} label="Message the group" ais=${room.seats.map((s) => s.provider)} running=${running} onStop=${() => attempt(() => call('room/stop', { id }))} onSend=${say} draft=${`group-${id}`} />`}
+    ${room && html`<${Composer} key=${id} placeholder=${running ? 'Add something while they talk' : 'Message the group'} label="Message the group" ais=${room.seats.map((s) => s.provider)} running=${running} onStop=${() => attempt(() => call('room/stop', { id }))} onSend=${say} draft=${`group-${id}`}
+      tools=${html`<${Models} who=${whose(room.seats)} state=${state} onPick=${seat} running=${running} />`} />`}
     ${info && room && html`<${Details} room=${room} state=${state} onClose=${() => setInfo(false)} />`}
     ${applying && html`<${Apply} room=${room} free=${state?.settings.may === 'all'} onClose=${() => setApplying(false)} />`}</div>`;
 }
@@ -166,16 +173,7 @@ function Details({ room, state, onClose }) {
     ${gone && html`<${Confirm} title="Delete this group?" text=${`“${room.title}” and its ${plural(room.messages.length, 'message')} are removed from this computer. This can’t be undone.`} action="Delete group" cancel="Keep group" onClose=${() => setGone(false)} onConfirm=${async () => { await call('room/delete', { id: room.id }); go('#/groups'); toast('Group deleted.'); }} />`}</aside>`;
 }
 
-const blank = (provider) => ({ provider, role: { claude: 'planner', chatgpt: 'builder', gemini: 'critic' }[provider], roleName: '', instructions: '', model: '' });
-
-/** The menu with one AI's models, and what its tool says about the picked one. That one stays picked, also when the list has no such name any more. */
-function Model({ seat, state, onChange }) {
-  const ai = NAME[seat.provider], { state: now, models = [] } = state?.providers[seat.provider].status || {};
-  const picked = models.find((m) => m.id === seat.model), note = picked ? picked.text : seat.model && models.length > 0 && `Not on ${ai}’s list right now`;
-  const field = { class: 'field', 'aria-label': `Model of ${ai}`, 'aria-describedby': note ? `about-${seat.provider}` : null, value: seat.model, onChange: (e) => onChange({ ...seat, model: e.target.value.trim() }) };
-  return html`${models.length || now === 'checking' ? html`<select ...${field}><option value="">The usual one</option>${models.map((m) => html`<option value=${m.id} key=${m.id}>${m.name}</option>`)}${seat.model && !picked && html`<option value=${seat.model}>${seat.model}</option>`}</select>`
-    : html`<input ...${field} placeholder="The usual one" />`}${note && html`<small id=${`about-${seat.provider}`}>${note}</small>`}`;
-}
+const blank = (provider) => ({ provider, role: { claude: 'planner', chatgpt: 'builder', gemini: 'critic' }[provider], roleName: '', instructions: '', model: '', level: '' });
 
 /** plain: in a new group, where the models have a row of their own. */
 function Seat({ seat, state, onChange, onRemove, plain }) {
@@ -184,7 +182,7 @@ function Seat({ seat, state, onChange, onRemove, plain }) {
   return html`<div class="seat"><div class="seat-head"><${Avatar} ai=${seat.provider} size=${30} /><b>${NAME[seat.provider]}</b>
       <select class="field" aria-label=${`Role of ${NAME[seat.provider]}`} value=${seat.role} onChange=${(e) => { onChange({ ...seat, role: e.target.value }); if (e.target.value === 'custom') setMore(true); }}>${Object.entries(roles).map(([k, r]) => html`<option value=${k} key=${k}>${r.name}</option>`)}<option value="custom">Own role</option></select></div>
     ${seat.role !== 'custom' && html`<p class="seat-text">${roles[seat.role]?.text}</p>`}
-    ${!plain && html`<div class="seat-model"><span>Model</span><${Model} seat=${seat} state=${state} onChange=${onChange} /></div>`}
+    ${!plain && html`<div class="seat-model"><span>Model</span><${Models} field who=${whose([seat])} state=${state} onPick=${(_, choice) => onChange({ ...seat, ...choice })} /></div>`}
     ${more && html`${seat.role === 'custom' && html`<label class="stack"><span>Role name</span><input class="field" value=${seat.roleName} maxlength="40" placeholder="Statistician" onChange=${(e) => onChange({ ...seat, roleName: e.target.value })} /></label>`}
       <label class="stack"><span>Extra instructions</span><textarea class="field" rows="3" value=${seat.instructions} placeholder="Always check the units." onChange=${(e) => onChange({ ...seat, instructions: e.target.value })} /></label>`}
     <div class="seat-links">${!plain && html`<button type="button" class="link" aria-expanded=${more} onClick=${() => setMore(!more)}>${more ? 'Show less' : 'Instructions'}</button>`}${onRemove && html`<button type="button" class="link danger" onClick=${onRemove}>Remove</button>`}</div></div>`;
@@ -212,7 +210,7 @@ function NewGroup({ state, query }) {
         ${missing.map((a) => html`<button type="button" class="token add" key=${a} onClick=${() => set({ seats: [...s.seats, blank(a)] })}><${Icon} name="plus" size=${15} />${NAME[a]}</button>`)}</div></div>
       ${seat && html`<div class="seat-pop"><${Seat} key=${seat.provider} plain seat=${seat} state=${state} onChange=${change} /></div>`}
       <div class="options">
-        <div class="option models"><span>Model<small>The usual one is each AI’s own choice</small></span><div class="picks">${s.seats.map((x) => html`<div class="pick" key=${x.provider}><${Avatar} ai=${x.provider} size=${24} /><b>${NAME[x.provider]}</b><${Model} seat=${x} state=${state} onChange=${change} /></div>`)}</div></div>
+        <div class="option"><span>${n > 1 ? 'Models' : 'Model'}<small>You can switch any time in the chat</small></span><div class="picks">${s.seats.map((x) => html`<${Models} key=${x.provider} field face who=${whose([x])} state=${state} onPick=${(ai, choice) => set({ seats: chosen(s.seats, ai, choice) })} />`)}</div></div>
         <label class="option"><span>Folder<small>${state.settings.may === 'all' ? 'They work in it and change files without asking' : 'They can read it. Nothing changes without your say.'}</small></span><select class="field" value=${projectId} onChange=${(e) => setProject(e.target.value)}><option value="">None</option>${state.projects.filter((p) => p.path && (p.there !== false || p.id === projectId)).map((p) => html`<option value=${p.id} key=${p.id}>${p.name}${p.owner ? `, ${p.owner}` : ''}</option>`)}</select></label>
         ${n > 1 && html`<div class="option"><span>Discussion<small>How often each one replies to the others</small></span><${Segments} label="Discussion" value=${s.rounds} onChange=${(rounds) => set({ rounds })} options=${[0, 1, 2, 3].map((v) => ({ value: v, label: v ? plural(v, 'round') : 'None' }))} /></div>
         <div class="option"><span>Final answer by</span><${Segments} label="Final answer by" value=${lead} onChange=${(l) => set({ lead: l })} options=${s.seats.map((x) => ({ value: x.provider, label: NAME[x.provider] }))} /></div>`}

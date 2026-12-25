@@ -50,7 +50,7 @@ test('Claude Code’s own list: names with a version, what it says about each, a
 test('Codex’s list: only ChatGPT’s own models, with their levels, and older ones apart', () => {
   const gpt = (id, description, more) => ({ id, model: id, displayName: id.replace('gpt', 'GPT'), description, ...more }), effort = (reasoningEffort) => ({ reasoningEffort, description: 'Thinks a bit.' });
   assert.deepEqual(codexModelList([{ id: 'local', isDefault: true }, gpt('gpt-9.6-sun', 'For everyday work.', { supportedReasoningEfforts: [effort('high'), effort('endless'), effort('low')], defaultReasoningEffort: 'low' }), gpt('gpt-9.7', 'Hidden.', { hidden: true }), gpt('gpt-9.4', 'Legacy coding model.'), null]), [
-    { id: 'gpt-9.6-sun', name: 'GPT-9.6 sun', text: 'For everyday work', usual: true, levels: [{ id: 'low', name: 'Low', text: 'Thinks a bit' }, { id: 'high', name: 'High', text: 'Thinks a bit' }, { id: 'endless', name: 'Endless', text: 'Thinks a bit' }], level: 'low' },
+    { id: 'gpt-9.6-sun', name: 'GPT-9.6 sun', text: 'For everyday work', usual: true, levels: [{ id: 'low', name: 'Low', text: 'Quick answers' }, { id: 'high', name: 'High', text: 'Deeper, for complex problems' }, { id: 'endless', name: 'Endless', text: 'Thinks a bit' }], level: 'low' },
     { id: 'gpt-9.4', name: 'GPT-9.4', text: 'Legacy coding model', more: true },
   ]);
   assert.deepEqual(codexModelList(undefined), []);

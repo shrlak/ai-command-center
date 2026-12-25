@@ -25,7 +25,7 @@ export function readable(id) {
   let m;
   if ((m = s.match(/^claude-([a-z]+)-(\d+)(?:-(\d{1,2}))?$/))) return `${cap(m[1])} ${m[2]}${m[3] ? `.${m[3]}` : ''}`;
   if ((m = s.match(/^claude-(\d+)(?:-(\d{1,2}))?-([a-z]+)$/))) return `${cap(m[3])} ${m[1]}${m[2] ? `.${m[2]}` : ''}`;
-  if ((m = s.match(/^gpt-(\d[\w.]*)((?:-[a-z]+)*)$/))) return `GPT-${m[1]}${m[2].split('-').map(cap).join(' ')}`;
+  if ((m = s.match(/^gpt-(\d[a-z\d.]*)(?:-(\d{1,2}))?((?:-[a-z]+)*)$/))) return `GPT-${m[1]}${m[2] ? `.${m[2]}` : ''}${m[3].split('-').map(cap).join(' ')}`;
   if ((m = s.match(/^gemini-(\d[\d.]*)-([a-z]+(?:-[a-z]+)*)$/))) { const parts = m[2].split('-'), level = LEVEL[parts.at(-1)] && parts.length > 1 ? ` ${levelName(parts.pop())}` : ''; return `${parts.map(cap).join(' ')}${level}`; }
   return String(id ?? '').trim();
 }

@@ -12,8 +12,8 @@ export function fly(el) {
   el.animate([{ transform: `translate(${f.left - r.left}px, ${f.top - r.top}px) scale(${Math.min(1.6, Math.max(0.7, f.width / r.width))}, 1)`, borderRadius: '18px' }, { transform: 'none' }], { duration: 560, easing: spring('soft') });
 }
 
-export function Composer({ placeholder, onSend, onStop, running, ais = [], autofocus, label = 'Message', draft, stopLabel = 'Stop the group', hold }) {
-  // hold: why you can't send right now. Your text stays in the box.
+export function Composer({ placeholder, onSend, onStop, running, ais = [], autofocus, label = 'Message', draft, stopLabel = 'Stop the group', hold, tools }) {
+  // hold: why you can't send right now. Your text stays in the box. tools: what stands next to the send button.
   // Drafts are kept on the disk, so they also survive an update.
   const kept = draft && `draft-${draft}`, [text, setText] = useState(() => (kept && localStorage[kept]) || '');
   const [busy, setBusy] = useState(false);
@@ -55,7 +55,7 @@ export function Composer({ placeholder, onSend, onStop, running, ais = [], autof
   return html`<div class="composer">
     ${error && html`<p class="error-text" role="alert">${error}</p>`}
     ${matches.length > 0 && html`<ul class="mentions" role="listbox" id="mentions" aria-label="Ask only one AI">${matches.map((a, i) => html`<li key=${a} id=${`mention-${a}`} role="option" aria-selected=${i === at.pick} onPointerDown=${(e) => { e.preventDefault(); mention(a); }}><${Avatar} ai=${a} size=${24} />${NAME[a]}<small>answers alone</small></li>`)}</ul>`}
-    <div class="composer-field"><textarea ref=${area} rows="1" value=${text} placeholder=${placeholder} aria-label=${label} aria-controls=${matches.length ? 'mentions' : null} aria-activedescendant=${matches.length ? `mention-${matches[at.pick]}` : null} onInput=${type} onKeyDown=${key} onBlur=${() => setAt(null)} />
+    <div class="composer-field"><textarea ref=${area} rows="1" value=${text} placeholder=${placeholder} aria-label=${label} aria-controls=${matches.length ? 'mentions' : null} aria-activedescendant=${matches.length ? `mention-${matches[at.pick]}` : null} onInput=${type} onKeyDown=${key} onBlur=${() => setAt(null)} />${tools}
       ${running && (hold || !text.trim()) ? html`<button type="button" class="send stop" aria-label=${stopLabel} title=${stopLabel} onClick=${onStop}><${Icon} name="stop" size=${18} fill="currentColor" /></button>`
         : html`<button type="button" class="send" aria-label="Send" data-ready=${!!text.trim()} onClick=${send}><${Icon} name="up" size=${18} stroke-width="2.4" /></button>`}</div></div>`;
 }

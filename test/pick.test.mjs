@@ -84,5 +84,5 @@ test('names', () => {
   assert.equal(find(LIST.claude, 'claude-haiku-8-5').m.id, 'claude-haiku-8-5', 'with or without its date');
   assert.equal(find(LIST.claude, ''), null);
   assert.equal(find(LIST.claude, undefined), null);
-  for (const [id, name] of [['claude-opus-9-5', 'Opus 9.5'], ['claude-opus-9', 'Opus 9'], ['claude-sonnet-9-5-20260101', 'Sonnet 9.5'], ['claude-3-5-haiku-20241022', 'Haiku 3.5'], ['gpt-9.1', 'GPT-9.1'], ['gpt-9.1-codex-max', 'GPT-9.1 Codex Max'], ['gemini-9-neon-high', 'Neon High'], ['gemini-9.5-neon', 'Neon'], ['something else', 'something else'], ['', '']]) assert.equal(readable(id), name);
+  for (const [id, name] of [['claude-opus-9-5', 'Opus 9.5'], ['claude-opus-9', 'Opus 9'], ['claude-sonnet-9-5-20260101', 'Sonnet 9.5'], ['claude-3-5-haiku-20241022', 'Haiku 3.5'], ['gpt-9.1', 'GPT-9.1'], ['gpt-9.1-codex-max', 'GPT-9.1 Codex Max'], ['gpt-9-1-thinking', 'GPT-9.1 Thinking'], ['gpt-9o-mini', 'GPT-9o Mini'], ['gemini-9-neon-high', 'Neon High'], ['gemini-9.5-neon', 'Neon'], ['something else', 'something else'], ['', '']]) assert.equal(readable(id), name);
 });

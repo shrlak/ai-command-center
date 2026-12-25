@@ -57,10 +57,12 @@ const askClaude = (bin, safe = true) => new Promise((done) => {
 
 // ---- Codex ----
 /** Codex can also be set up with other companies' models and local ones. This seat is ChatGPT's. */
+/** What Codex says about its usual levels, in so few words that each fits on one line. */
+const DEEP = { low: 'Quick answers', medium: 'Balanced, for everyday tasks', high: 'Deeper, for complex problems', xhigh: 'Even deeper', max: 'For the hardest problems' };
 export function codexModelList(data) {
   const list = (Array.isArray(data) ? data : []).filter((m) => m && !m.hidden && /^(gpt|codex|o\d)/i.test(m.model || m.id)), usual = list.find((m) => m.isDefault) || list[0];
   return list.map((m) => {
-    const levels = (m.supportedReasoningEfforts || []).filter((l) => LEVEL_NAME.test(l?.reasoningEffort)).map((l) => ({ id: l.reasoningEffort, name: levelName(l.reasoningEffort), ...only({ text: about(l.description) }) }));
+    const levels = (m.supportedReasoningEfforts || []).filter((l) => LEVEL_NAME.test(l?.reasoningEffort)).map((l) => ({ id: l.reasoningEffort, name: levelName(l.reasoningEffort), ...only({ text: DEEP[l.reasoningEffort] || about(l.description) }) }));
     return model({ id: m.model || m.id, name: (m.displayName || m.id).replace(/^(GPT-\d[\d.]*)-(?=[A-Za-z])/, '$1 '), text: about(m.description), usual: m === usual, more: m !== usual && /^(previous generation|legacy)/i.test(plain(m.description)), levels: inOrder(levels), level: levels.some((l) => l.id === m.defaultReasoningEffort) ? m.defaultReasoningEffort : null });
   });
 }

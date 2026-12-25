@@ -93,7 +93,7 @@ The three companies don't allow other apps to read your chats on their websites,
 
 **The chats you already have: an export.** Ask the AI for your data, download the file from its email, and press **Look in Downloads**. The app recognises the export by what's in it, zipped or unpacked, and only reads it. A later export adds what's new and makes no copies.
 
-- [Claude](https://support.claude.com/en/articles/9450526-export-your-claude-data): the links work for 24 hours, and maybe only once. The first file is only a list of links. The app shows the ones to press. The part named after Claude Code holds no chats, only what you've scheduled there, so you don't need it.
+- [Claude](https://support.claude.com/en/articles/9450526-export-your-claude-data): the links work for 24 hours, and maybe only once. The first file is only a list of links. The app shows the ones to press. The part named after Claude Code holds no chats, only what you've scheduled there, so you don't need it. The part named after design holds your chats with Claude Design.
 - [ChatGPT](https://help.openai.com/en/articles/7260999-exporting-your-chatgpt-history-and-data): it can take up to 7 days to arrive, and the link works for 24 hours.
 - Gemini: Google Takeout, "My Activity", only "Gemini Apps", as JSON.
 
@@ -146,6 +146,17 @@ A blue dot in the list marks a reply you haven't read, and opening the chat take
 
 If your plan runs out, your message waits and is answered by itself once the limit has reset. A chat from Terminal that stopped at the limit gets a button for this, **Continue at the reset**. Both work like in the groups, described below.
 
+### Which model answers
+
+Next to the send button it says which model answers next, and how much it thinks. Press it to change that, as in the AIs' own apps:
+
+- **The models your plan has**, each with a line on what it's good for. The older ones are under **More models**. If a model has a limit of its own and it's used up, the menu says until when.
+- **Effort** for Claude, **Thinking** for ChatGPT, **Thinking level** for Gemini. The one its maker recommends is marked **Default**. A higher level takes longer and uses more of your plan.
+
+A change counts from the next reply and stays with the chat. If you switch the model in Terminal, the menu follows. The lists come from Claude Code, Codex and Antigravity themselves, so new models show up without an update of this app. The arrow keys, first letters, Return and Escape work as in every Mac menu.
+
+Chats in Claude's cloud keep their model, because Claude Code can't change it from here. You can at claude.ai/code.
+
 ### What the AIs may do
 
 The app starts with everything allowed. **Settings → AIs** changes that for all chats, and the menu below the message box for one chat.
@@ -159,7 +170,7 @@ The app starts with everything allowed. **Settings → AIs** changes that for al
 
 ## Group chats
 
-Press **⌘N**, give each AI a role, and describe the work. They first write their own view at the same time, then reply to each other, then one of them writes the final answer. Write in between at any time. `@Claude`, `@ChatGPT` or `@Gemini` asks only that one.
+Press **⌘N**, give each AI a role, and describe the work. They first write their own view at the same time, then reply to each other, then one of them writes the final answer. Write in between at any time. `@Claude`, `@ChatGPT` or `@Gemini` asks only that one. **Models** next to the send button sets the model of each one, also in the middle of a discussion. The next group starts with the ones you picked last.
 
 If you pick a folder, they work in it. With **Everything, without asking**, the one that writes the final answer also does the work, and you see which files changed. The same goes for one AI you ask by name. While several write at once, they only read. With any other choice, files change only when you press **Make these changes**, and only in that folder.
 

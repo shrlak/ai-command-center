@@ -4,6 +4,8 @@ import { MAY, NAME, SOURCE, call, go, home, on, stamp, useApi } from './data.js'
 import { Again } from './again.js';
 import { Avatar, Bar, Dots, Empty, Icon, Markdown, Skeleton, attempt, calm, copy, html, spring, toast } from './ui.js';
 import { Composer, fly, takeOff } from './composer.js';
+import { Models } from './models.js';
+import { readable } from './pick.js';
 import { compose } from './turns.js';
 
 const HOW = { claude: 'Claude asks before most commands.', chatgpt: 'ChatGPT’s commands can only change this folder.', gemini: 'Gemini’s commands run closed off from the rest of your computer.' };
@@ -94,10 +96,10 @@ function note(d) {
   return `Your message starts a new chat in this app that knows everything above.${c.source.endsWith('-live') ? ` ${ai} sent only a short version of its replies, so it starts from that.` : ' The original stays as it is.'}`;
 }
 
-export function Chat({ id, projects }) {
+export function Chat({ id, state }) {
   const chat = useChat(id), { d, turns, messages, more, quiet } = chat, c = d?.chat;
   const box = useRef(), stick = useRef(true), keep = useRef(null), keys = useRef(new Map()), seen = useRef(null);
-  const [away, setAway] = useState(false);
+  const [away, setAway] = useState(false), [picked, setPicked] = useState(null);
   useReading(id, !!d);
   const end = () => { const el = box.current; if (el && keep.current == null && stick.current) el.scrollTop = el.scrollHeight; };
   useLayoutEffect(() => { const el = box.current; if (el && keep.current != null) { el.scrollTop = el.scrollHeight - keep.current; keep.current = null; } else end(); });
@@ -112,9 +114,11 @@ export function Chat({ id, projects }) {
   const loadOlder = () => attempt(() => chat.older((list) => { const el = box.current; keep.current = el.scrollHeight - el.scrollTop; for (const m of list) seen.current.add(`m${m.seq}`); }));
   const mark = async (done) => { await attempt(() => call('chat/mark', { id, done })); toast(done ? 'Marked as done.' : 'Moved back to your chats.', { label: 'Undo', run: () => call('chat/mark', { id, done: !done }) }); };
   const say = async (text) => { stick.current = true; const r = await call('chat/say', { id, text }); if (r.id === id) await chat.reload(); else { takeOff(); go(to(r.id)); } };
+  // The menu shows your choice at once, without waiting for the server.
+  const pick = async (_, choice) => { setPicked(choice); if (await attempt(() => call('chat/pick', { id, ...choice }))) await chat.reload(); setPicked(null); };
   const answer = (ask, yes) => { box.current.focus({ preventScroll: true }); attempt(() => call('chat/answer', { id, ask, yes })); };
   // A chat from a website can be in one of the projects there. Exports often don't say which, so you can.
-  const web = /-(export|live)$/.test(c?.source) ? (projects || []).filter((p) => p.web === ai).sort((a, b) => a.name.localeCompare(b.name)) : [];
+  const web = /-(export|live)$/.test(c?.source) ? (state?.projects || []).filter((p) => p.web === ai).sort((a, b) => a.name.localeCompare(b.name)) : [];
   const about = d && note(d), dropIn = d?.from ? messages.findLast((m) => m.seq <= d.from.seq)?.seq : null;
   // As in the groups: under your newest message, whether the AI has seen it. If it couldn't, the reason stands there instead.
   const yours = items.findLast((i) => i.role === 'user'), after = yours ? items.slice(items.indexOf(yours) + 1) : [];
@@ -133,7 +137,7 @@ export function Chat({ id, projects }) {
       ${item.seq != null && item.seq === dropIn && html`<p class="stamp" key="from"><b>Continued here</b>${!d.from.gone && html`<a class="link" href=${to(d.from.id)}>See the original</a>`}</p>`}`;
   };
   return html`<div class="thread"><header class="thread-head"><a class="icon-button back" href="#/chats" aria-label="All chats"><${Icon} name="left" /></a>
-      ${c && html`<div class="thread-title"><${Avatar} ai=${ai} size=${40} /><span><b role="heading" aria-level="1">${c.title}</b><small>${[SOURCE[c.source] || NAME[ai], home(c), c.branch, c.source === 'chatgpt-export' && c.model].filter(Boolean).join(', ')}</small></span></div>
+      ${c && html`<div class="thread-title"><${Avatar} ai=${ai} size=${40} /><span><b role="heading" aria-level="1">${c.title}</b><small>${[SOURCE[c.source] || NAME[ai], home(c), c.branch, c.source === 'chatgpt-export' && readable(c.model)].filter(Boolean).join(', ')}</small></span></div>
       <a class="icon-button" href=${`#/groups/new?chat=${encodeURIComponent(id)}`} aria-label="Ask the group about this chat" title="Ask the group about this chat"><${Icon} name="groups" size=${21} /></a>
       <button type="button" class="icon-button" aria-label=${c.pinned ? 'Unpin chat' : 'Pin chat'} aria-pressed=${c.pinned} title=${c.pinned ? 'Unpin chat' : 'Pin chat'} onClick=${() => attempt(() => call('chat/mark', { id, pinned: !c.pinned }))}><${Icon} name="pin" size=${20} fill=${c.pinned ? 'currentColor' : 'none'} /></button>
       <button type="button" class="button mark-done" onClick=${() => mark(c.status !== 'done')}><${Icon} name="check" size=${17} /><span>${c.status === 'done' ? 'Not done' : 'Mark as done'}</span></button>`}</header>
@@ -146,7 +150,8 @@ export function Chat({ id, projects }) {
       ${!mine && !working && html`<${Again} kind="chat" id=${id} note=${d.again || (d.stopped && { ...d.stopped, providers: [d.stopped.provider], offer: () => call('chat/go-on', { id }) })} />`}`}</div></div>
     ${away && html`<button type="button" class="to-end" aria-label="Go to the newest message" onClick=${() => box.current.scrollTo({ top: box.current.scrollHeight, behavior: calm() ? 'auto' : 'smooth' })}><${Icon} name="down" /></button>`}
     ${d && html`<div class="foot">${about && html`<p class="chat-note">${about}</p>`}
-      <${Composer} placeholder=${d.same || c.source === 'app' ? `Message ${NAME[ai]}` : `Continue with ${NAME[ai]}`} label=${`Message ${NAME[ai]}`} draft=${`chat-${id}`} onSend=${say} running=${!!mine} stopLabel=${`Stop ${NAME[ai]}`} hold=${mine ? `${NAME[ai]} is still answering. Send this when it’s done, or press Stop.` : null} onStop=${() => attempt(() => call('chat/stop', { id }))} />
+      <${Composer} placeholder=${d.same || c.source === 'app' ? `Message ${NAME[ai]}` : `Continue with ${NAME[ai]}`} label=${`Message ${NAME[ai]}`} draft=${`chat-${id}`} onSend=${say} running=${!!mine} stopLabel=${`Stop ${NAME[ai]}`} hold=${mine ? `${NAME[ai]} is still answering. Send this when it’s done, or press Stop.` : null} onStop=${() => attempt(() => call('chat/stop', { id }))}
+        tools=${d.model && html`<${Models} who=${[{ ai, ...d.model, ...(picked && { picked }) }]} state=${state} onPick=${pick} running=${!!mine || working} />`} />
       <div class="chat-foot">${d.same && c.cwd && html`<label><span class="sr">What ${NAME[ai]} may do in this chat</span><select value=${d.may} onChange=${(e) => attempt(() => call('chat/may', { id, may: e.target.value }))}>${Object.entries(MAY).map(([k, v]) => html`<option key=${k} value=${k}>${v}</option>`)}</select></label>${d.may === 'run' ? html`<small>${HOW[ai]}</small>` : d.may === 'all' && html`<small>Anywhere on this computer.</small>`}`}
         ${web.length > 0 && html`<label class="named">Project<select value=${web.find((p) => p.key === c.projectKey)?.id || ''} onChange=${(e) => attempt(() => call('chat/mark', { id, project: e.target.value }))}><option value="">None</option>${web.map((p) => html`<option key=${p.id} value=${p.id}>${p.name}${p.unnamed && p.hint ? ` (${p.hint})` : ''}</option>`)}</select></label>`}
         ${c.resume && html`<button type="button" class="link" onClick=${async () => { await copy(`${c.cwd ? `cd "${c.cwd}" && ` : ''}${c.resume}`); toast(d.cloud && c.repo ? `Command copied. Paste it into Terminal, in the folder of ${c.repo}.` : 'Command copied. Paste it into Terminal.'); }}>Copy command for Terminal</button>`}
