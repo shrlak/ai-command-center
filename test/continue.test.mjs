@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { test } from 'node:test';
 import { compose, place } from '../web/js/turns.js';
-import { app, tmp, until } from './helper.mjs';
+import { SLOW, app, tmp, until } from './helper.mjs';
 
 const a = await app();
 const { startBackground } = await import('../server/index.mjs');
@@ -212,7 +212,7 @@ test('stop ends the turn at once, keeps what was written, and it can go on', asy
     assert.equal((await open(c.id)).chat.status, 'working');
     const t = Date.now(); await a.post('chat/stop', { id: c.id });
     const d = await idle(c.id);
-    assert.ok(Date.now() - t < 2500); assert.equal(d.turns[0].state, 'stopped'); assert.equal(d.chat.status, 'waiting');
+    assert.ok(Date.now() - t < 2500 * SLOW); assert.equal(d.turns[0].state, 'stopped'); assert.equal(d.chat.status, 'waiting');
     assert.match(page(d).at(-1), /^ai: I’ll return/); assert.equal(page(d).at(-2), 'you: Start, then stop');
   });
   const { turns } = await open(c.id); await a.post('chat/retry', { id: c.id, turn: turns[0].id });

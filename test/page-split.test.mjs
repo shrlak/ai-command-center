@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { NEEDS, browser } from './browser.mjs';
-import { WORK, app, until } from './helper.mjs';
+import { WORK, app, held, until } from './helper.mjs';
 
 const a = await app();
 const { startBackground } = await import('../server/index.mjs');
@@ -37,10 +37,10 @@ test('a second chat opens next to the first, and both answer at the same time', 
   await p.type('Search chats and groups', 'retry'); await p.until(async () => (await p.run(() => document.querySelector('.pick .row b')?.innerText)) === RETRY); await p.key('Enter'); await shows(p, CSV, RETRY);
   await p.until(async () => (await p.run(() => document.activeElement.getAttribute('aria-label'))) === 'Message ChatGPT', 'The new chat waits for your message');
   const s = await sides(p); assert.deepEqual([s.on, s.current, s.beside, s.list], [1, RETRY, CSV, true]); assert.ok(Math.abs(s.wide[0] - s.wide[1]) < 3 && s.wide[0] > 340, s.wide.join());
-  process.env.ACC_FAKE_SPEED = '1'; try {
+  await held(async () => {
     await p.type('Message ChatGPT', 'And with a longer pause?'); await p.key('Enter'); await p.type('Message Claude', 'Raise the error, please.'); await p.key('Enter');
     await p.until(async () => (await p.run(() => document.querySelectorAll('.sides .send.stop').length)) === 2, 'Both should be at work together');
-  } finally { process.env.ACC_FAKE_SPEED = '0.01'; }
+  });
   await answered(p, RIGHT, 'And with a longer pause?'); await answered(p, LEFT, 'Raise the error, please.');
   assert.ok(!(await talk(p, LEFT)).some((m) => m.text.includes('longer pause')) && !(await talk(p, RIGHT)).some((m) => m.text.includes('Raise the error')), 'each message stays on its side');
   assert.equal(await p.run(() => [...document.querySelectorAll('.receipt')].map((e) => e.innerText).join()), 'Read,Read');
@@ -50,7 +50,7 @@ test('a second chat opens next to the first, and both answer at the same time', 
 
 test('it survives a reload, another page and going back', NEEDS, async () => {
   const [one, two] = [await chat(CSV), await chat(RETRY)], p = await open(at(one, two)); await shows(p, CSV, RETRY);
-  await p.run(() => location.reload()); await shows(p, CSV, RETRY); await p.click('Usage', 'nav'); await p.see('Tokens per day'); await p.click(/^Chats/, 'nav'); await shows(p, CSV, RETRY);
+  await p.run(() => { window.old = true; location.reload(); }); await p.until(() => p.run(() => !window.old)); await shows(p, CSV, RETRY); await p.click('Usage', 'nav'); await p.see('Tokens per day'); await p.click(/^Chats/, 'nav'); await shows(p, CSV, RETRY);
   await p.click('Close this side', RIGHT); await shows(p, CSV); await p.run(() => history.back()); await shows(p, CSV, RETRY); await fine(p);
 });
 
@@ -95,7 +95,7 @@ test('the divider moves with the mouse and the arrow keys, and stays where you p
   const mouse = (type, x, buttons = 1) => p.send('Input.dispatchMouseEvent', { type, x, y: 400, button: type === 'mouseMoved' && !buttons ? 'none' : 'left', buttons, clickCount: 1 }), [from, end] = await p.run(() => { const d = document.querySelector('.divider').getBoundingClientRect(); return [d.left + d.width / 2, document.querySelector('.sides').getBoundingClientRect().left + 20]; });
   await mouse('mouseMoved', from, 0); await mouse('mousePressed', from); await mouse('mouseMoved', from - 100); await mouse('mouseMoved', end); await mouse('mouseReleased', end, 0); await mouse('mouseMoved', from + 200, 0);
   const least = (await sides(p)).wide; assert.ok(least[0] >= 339 && least[0] < 350, `no side gets too narrow: ${least.join()}`);
-  await p.run(() => location.reload()); await shows(p, CSV, RETRY); await p.until(async () => Math.abs((await sides(p)).wide[0] - least[0]) < 3); await p.run(() => document.querySelector('.divider').dispatchEvent(new MouseEvent('dblclick', { bubbles: true }))); await p.until(async () => { const [x, y] = (await sides(p)).wide; return Math.abs(x - y) < 3; }); await fine(p);
+  await p.run(() => { window.old = true; location.reload(); }); await p.until(() => p.run(() => !window.old)); await shows(p, CSV, RETRY); await p.until(async () => Math.abs((await sides(p)).wide[0] - least[0]) < 3); await p.run(() => document.querySelector('.divider').dispatchEvent(new MouseEvent('dblclick', { bubbles: true }))); await p.until(async () => { const [x, y] = (await sides(p)).wide; return Math.abs(x - y) < 3; }); await fine(p);
 });
 
 test('in a smaller window the list makes room, in a very small one you see one chat, and only that one counts as read', NEEDS, async () => {

@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import http from 'node:http';
 import path from 'node:path';
 import { after, test } from 'node:test';
-import { empty, until, watchDisk } from './helper.mjs';
+import { SLOW, empty, until, watchDisk } from './helper.mjs';
 
 // Stands in for GitHub and writes down what it's asked.
 const asked = [];
@@ -257,6 +257,6 @@ test('5,000 chats in 120 places', () => {
   assert.deepEqual([groups.length, sections], [60, 120]); assert.equal(groups[0].count, 42);
   assert.deepEqual(groups.slice(0, 7).map((g) => g.chats.length), [3, 3, 3, 3, 3, 1, 1]); // so many sections stay easy to scan
   assert.equal(chatsByPlace({ open: [groups[6].key] }).groups[6].chats.length, 42);
-  assert.ok(took < 400 && listed < 400, `${Math.round(took)} and ${Math.round(listed)} ms`);
+  assert.ok(took < 400 * SLOW && listed < 400 * SLOW, `${Math.round(took)} and ${Math.round(listed)} ms`);
   console.log(`# ${Math.round(took)} ms for the page, ${Math.round(listed)} ms for the projects`);
 });

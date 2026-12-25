@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { test } from 'node:test';
-import { SEATS, WORK, app, until } from './helper.mjs';
+import { SEATS, SLOW, WORK, app, until } from './helper.mjs';
 
 const a = await app();
 const project = (await a.get('state')).projects.find((p) => p.name === 'Sensor logger').id;
@@ -118,7 +118,7 @@ test('stop ends the turn at once and keeps what was written', async () => {
   await a.post('room/stop', { id });
   const r = await a.idle(id);
   process.env.ACC_FAKE_SPEED = '0.01';
-  assert.ok(Date.now() - t < 2500, `took ${Date.now() - t} ms`);
+  assert.ok(Date.now() - t < 2500 * SLOW, `took ${Date.now() - t} ms`);
   assert.deepEqual([...new Set(r.messages.slice(1).map((m) => m.status))], ['stopped']);
 });
 test('a group needs an AI and some work', async () => {

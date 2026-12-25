@@ -5,6 +5,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { after } from 'node:test';
+import { SLOW } from './helper.mjs';
 
 const MAC = (name) => `/Applications/${name}.app/Contents/MacOS/${name}`;
 const CHROME = [process.env.ACC_BROWSER, '/opt/pw-browsers/chromium', '/usr/bin/google-chrome', '/usr/bin/chromium', '/usr/bin/chromium-browser', MAC('Google Chrome'), MAC('Chromium'), MAC('Microsoft Edge')].find((f) => f && fs.existsSync(f));
@@ -58,7 +59,7 @@ export async function browser(port) {
     };
     const text = async (at = 'body') => tidy(await run((s) => [...document.querySelectorAll(s)].map((e) => e.innerText).join('\n'), at));
     const wait = async (fn, why, ms = 12_000) => {
-      const end = Date.now() + ms;
+      const end = Date.now() + ms * SLOW;
       for (;;) {
         let r; try { r = await fn(); } catch (e) { if (Date.now() > end) throw e; }
         if (r) return r;
@@ -67,7 +68,7 @@ export async function browser(port) {
       }
     };
     /** Where something you can press is, by the name you read there. Only if nothing covers it. */
-    const spot = (name, at = 'body') => run((name, regex, at) => {
+    const spot = (name, at = 'body') => run(async (name, regex, at) => {
       const is = regex ? new RegExp(...regex) : null, visible = (e) => e.getClientRects().length && getComputedStyle(e).visibility !== 'hidden';
       const names = (e) => [e.getAttribute('aria-label'), e.innerText, e.labels?.[0]?.innerText, e.placeholder, e.title].filter(Boolean).map((s) => s.replace(/\s+/g, ' ').trim());
       const sheet = at === 'body' && [...document.querySelectorAll('dialog[open]')].at(-1); // what's behind an open dialog can't be pressed
@@ -75,13 +76,16 @@ export async function browser(port) {
       const e = is ? all.find((x) => names(x).some((s) => is.test(s))) : all.find((x) => names(x).includes(name)) || all.find((x) => names(x).some((s) => s.startsWith(name)));
       if (!e || e.disabled) return null;
       e.scrollIntoView({ block: 'center', inline: 'nearest' });
-      const r = e.getBoundingClientRect(), x = r.left + r.width / 2, y = r.top + r.height / 2, top = document.elementFromPoint(x, y);
+      const from = e.getBoundingClientRect(); await new Promise((ok) => { setTimeout(ok, 300); requestAnimationFrame(() => requestAnimationFrame(ok)); }); // it has to stand still first
+      const r = e.getBoundingClientRect(), x = r.left + r.width / 2, y = r.top + r.height / 2, top = document.elementFromPoint(x, y); if (from.left !== r.left || from.top !== r.top) return null;
+      if (!window.aim) addEventListener('click', ({ target: t }) => { if (!window.aim.contains(t) && !t.contains(window.aim)) window.missed = t.outerHTML.slice(0, 160); }, true); window.aim = e; window.missed = null;
       return e === top || e.contains(top) || top?.contains(e) && !top.matches('body, html, .scrim, dialog') || e.labels?.[0]?.contains(top) ? { x, y } : null;
     }, name instanceof RegExp ? '' : name, name instanceof RegExp ? [name.source, name.flags] : null, at);
     const click = async (name, at) => {
-      let was = null; // it has to stand still first
-      const { x, y } = await wait(async () => { const now = await spot(name, at), same = now && was && now.x === was.x && now.y === was.y; was = now; return same && now; }, `Nothing to press called ${name}`);
+      const { x, y } = await wait(() => spot(name, at), `Nothing to press called ${name}`);
       for (const type of ['mouseMoved', 'mousePressed', 'mouseReleased']) await send('Input.dispatchMouseEvent', { type, x, y, button: type === 'mouseMoved' ? 'none' : 'left', clickCount: 1 });
+      const missed = await run(() => window.missed).catch(() => null); // the page may be gone by now
+      if (missed) throw new Error(`The page moved just then: pressing ${name} hit ${missed}`);
     };
     const key = async (k, { meta = false } = {}) => { for (const type of [k.length === 1 && !meta ? 'keyDown' : 'rawKeyDown', 'keyUp']) await send('Input.dispatchKeyEvent', { type, key: k, code: KEYS[k] ? k : `Key${k.toUpperCase()}`, windowsVirtualKeyCode: KEYS[k] || k.toUpperCase().charCodeAt(0), modifiers: meta ? 4 : 0, ...(k === 'Enter' && type !== 'keyUp' && { type: 'keyDown', text: '\r' }), ...(k.length === 1 && !meta && type === 'keyDown' && { text: k }) }); };
     const has = async (what, at) => { const t = await text(at); return what instanceof RegExp ? what.test(t) : t.includes(what); };

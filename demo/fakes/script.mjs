@@ -161,7 +161,10 @@ export const world = () => { try { return JSON.parse(fs.readFileSync(process.env
 
 export const readAll = async () => { let s = ''; process.stdin.setEncoding('utf8'); for await (const d of process.stdin) s += d; return s; };
 const speed = Number(process.env.ACC_FAKE_SPEED ?? 1);
-export const wait = (ms) => new Promise((r) => setTimeout(r, ms * speed));
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+/** Every reply waits for as long as the file named in ACC_FAKE_HOLD is there. This way a test decides itself when one comes. */
+const held = () => process.env.ACC_FAKE_HOLD && fs.existsSync(process.env.ACC_FAKE_HOLD);
+export const wait = async (ms) => { await sleep(ms * speed); while (held()) await sleep(20); };
 export async function stream(text, onPiece) {
   await wait(700 + text.length * 1.2);
   for (const piece of text.match(/\s*\S+/g) || []) { onPiece(piece); await wait(18); }

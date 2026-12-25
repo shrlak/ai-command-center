@@ -1,6 +1,6 @@
 // Split screen: two chats or groups next to each other, each with its own message box.
 // What's on the second side stands in the address, so reloading, going back and changing tabs keep it.
-import { useEffect, useRef, useState } from '/lib/preact.js';
+import { useEffect, useLayoutEffect, useRef, useState } from '/lib/preact.js';
 import { NAME, SOURCE, ago, desktop, go, home, list, useApi } from './data.js';
 import { Avatar, Failed, GroupAvatar, Icon, Skeleton, html, toast } from './ui.js';
 
@@ -97,7 +97,7 @@ function Divider({ box, at, onMove }) {
 function Pick({ s }) {
   const [search, setSearch] = useState(''), [find, setFind] = useState(''), field = useRef();
   useEffect(() => { const t = setTimeout(() => setFind(search.trim()), search.trim() ? 180 : 0); return () => clearTimeout(t); }, [search]);
-  useEffect(() => { field.current.focus({ preventScroll: true }); }, []);
+  useLayoutEffect(() => { field.current.focus({ preventScroll: true }); }, []); // at once, so no letter gets lost
   const chats = useApi(`chats?${new URLSearchParams({ limit: 40, ...(find && { search: find }) })}`, ['chats']), rooms = useApi('rooms', ['rooms', 'room']);
   // While the next answer is on its way, the last one stays.
   const last = useRef(null);

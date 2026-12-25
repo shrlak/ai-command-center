@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { test } from 'node:test';
 import { NEEDS, browser } from './browser.mjs';
-import { app, until } from './helper.mjs';
+import { SLOW, app, until } from './helper.mjs';
 
 process.env.ACC_PACE = '0.01'; // the cloud is asked every few seconds, not every few minutes
 const a = await app();
@@ -57,7 +57,7 @@ test('what is written elsewhere shows up by itself, while you look', NEEDS, asyn
   const c = await chat('Explain the ring buffer'), sid = c.id.split(':')[1], p = await open(at(c)); await p.see('Explain the ring buffer', '.thread');
   const root = path.join(process.env.CLAUDE_CONFIG_DIR, 'projects'), file = path.join(root, fs.readdirSync(root, { recursive: true }).find((f) => f.endsWith(`${sid}.jsonl`))), last = JSON.parse(fs.readFileSync(file, 'utf8').trim().split('\n').findLast((l) => JSON.parse(l).type === 'assistant'));
   fs.appendFileSync(file, `${JSON.stringify({ ...last, uuid: randomUUID(), timestamp: new Date().toISOString(), message: { ...last.message, id: randomUUID(), content: [{ type: 'text', text: 'Written in Terminal just now.' }] } })}\n`);
-  const from = Date.now(); await p.see('Written in Terminal just now.', '.thread'); assert.ok(Date.now() - from < 3000, `${Date.now() - from} ms`); await fine(p);
+  const from = Date.now(); await p.see('Written in Terminal just now.', '.thread'); assert.ok(Date.now() - from < 3000 * SLOW, `${Date.now() - from} ms`); await fine(p);
 });
 
 test('reading a reply takes the blue dot away everywhere, and your message says Read', NEEDS, async () => {

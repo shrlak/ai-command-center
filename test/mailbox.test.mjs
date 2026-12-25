@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import http from 'node:http';
 import path from 'node:path';
 import { after, test } from 'node:test';
-import { app, until } from './helper.mjs';
+import { SLOW, app, until } from './helper.mjs';
 import { startFakeMailbox } from '../demo/fake-mailbox.mjs';
 
 const a = await app();
@@ -21,7 +21,7 @@ test('a note becomes a chat right away, and the next one continues it', async ()
   const t = Date.now();
   box.note({ ai: 'claude', chat: 'abc1234567', title: 'Trip to Kyoto', you: 'Plan three days', reply: 'Here is a plan.', status: 'working', done: 1, total: 3 });
   const [c] = await until(async () => { const l = await chats(); return l.length && l; });
-  assert.ok(Date.now() - t < 500, 'shows up within half a second');
+  assert.ok(Date.now() - t < 500 * SLOW, 'shows up within half a second');
   assert.equal(c.title, 'Trip to Kyoto'); assert.equal(c.provider, 'claude'); assert.equal(c.status, 'working'); assert.deepEqual(c.tasks, { done: 1, total: 3 });
   box.note({ ai: 'claude', chat: 'abc1234567', title: 'Trip to Kyoto', you: 'Add a day in Nara', reply: 'Added.', status: 'waiting' });
   await until(async () => (await chats())[0].messages === 4);

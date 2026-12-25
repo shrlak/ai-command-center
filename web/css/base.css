@@ -154,5 +154,5 @@ dialog[open] { animation: sheet-in .45s var(--spring-soft); }
 .toasts { position: fixed; inset: auto 0 96px; display: grid; justify-items: center; pointer-events: none; z-index: 60; padding: 0 16px; }
 .toast { pointer-events: auto; display: flex; align-items: center; gap: 12px; max-width: 520px; padding: 6px 8px 6px 18px; min-height: 44px; border-radius: 24px; animation: sheet-in .5s var(--spring-soft); }
 .toast button { color: #66b2ff; font-weight: 500; } .toast .icon-button { color: #a6a6ad; }
-@media (prefers-reduced-motion: reduce) { *, ::before, ::after { animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition: none !important; scroll-behavior: auto !important; } .dots i { opacity: .8; } .orbit { display: none; } }
+@media (prefers-reduced-motion: reduce) { *, ::before, ::after { animation: none !important; transition: none !important; scroll-behavior: auto !important; } .dots i { opacity: .8; } .orbit { display: none; } }
 @media (prefers-reduced-transparency: reduce) { :root { --glass: var(--card) !important; } }

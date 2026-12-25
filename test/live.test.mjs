@@ -7,7 +7,7 @@ import http from 'node:http';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { after, test } from 'node:test';
-import { app, until } from './helper.mjs';
+import { SLOW, app, until } from './helper.mjs';
 
 process.env.ACC_PACE = '0.05';
 const a = await app();
@@ -30,7 +30,7 @@ async function arrives(what, type, change, check, ms = 1500) {
   await until(async () => { const n = events.filter((e) => e.type === type).length; if (n === seen) return false; seen = n; return check(); }, ms + 4000);
   const took = Date.now() - start;
   console.log(`# ${what}: ${took} ms`);
-  assert.ok(took <= ms, `${what} took ${took} ms, more than ${ms}`);
+  assert.ok(took <= ms * SLOW, `${what} took ${took} ms, more than ${ms * SLOW}`);
 }
 const chat = async (title) => { const c = (await a.get('chats?limit=200')).chats.find((x) => x.title === title); return c && { ...c, all: (await a.get(`chat?id=${encodeURIComponent(c.id)}`)).messages }; };
 const files = (dir) => fs.readdirSync(dir, { recursive: true, withFileTypes: true }).filter((e) => e.isFile()).map((e) => path.join(e.parentPath, e.name));
@@ -126,10 +126,10 @@ test('this computer: memory, its pressure, and the speed of the network', async 
   // Replaced in one step, so a reading never sees half a file.
   const GB = 2 ** 30, F = process.env.ACC_FAKE_SYSTEM, set = (o) => { fs.writeFileSync(`${F}.new`, JSON.stringify(o)); fs.renameSync(`${F}.new`, F); };
   set({ app: 5 * GB, wired: 2 * GB, compressed: GB, files: 3 * GB, purgeable: 0, swap: GB / 2, level: 1, available: 64, down: 1000, up: 500 });
-  await until(async () => (await a.get('system')).now?.memory.used === 8 * GB);
+  await until(async () => { const { now } = await a.get('system'); return now?.memory.used === 8 * GB && now.network?.down === 0 && now.network.up === 0; }); // every part of a reading has seen these
   await arrives('Memory and network', 'system', () => set({ app: 9 * GB, wired: 2 * GB, compressed: 3 * GB, files: GB, purgeable: 0, swap: 4 * GB, level: 2, available: 21, down: 1000 + 8e6, up: 500 + 2e6 }),
     // The change can fall between the parts of one reading, so memory and speed may arrive with different ones.
-    async () => { const { now: { memory: m }, history } = await a.get('system'); return m.used === 14 * GB && m.level === 'warning' && m.pressure === 79 && Math.abs(m.swap - 4 * GB) < 1e7 && history.some((n) => n.down > 2e6 && n.down < 9e6 && Math.abs(n.down / n.up - 4) < 0.01); }, 3500);
+    async () => { const { now: { memory: m }, history } = await a.get('system'); return m.used === 14 * GB && m.level === 'warning' && m.pressure === 79 && Math.abs(m.swap - 4 * GB) < 1e7 && history.some((n, i) => { const secs = i && (n.at - history[i - 1].at) / 1000; return Math.abs(n.down * secs - 8e6) < 10 && Math.abs(n.up * secs - 2e6) < 10; }); }, 5000);
   const e = events.findLast((x) => x.type === 'system');
   assert.equal(e.now.memory.total, 16 * GB, 'the page gets the numbers with the message');
   assert.ok((await a.get('system')).history.length >= 2);

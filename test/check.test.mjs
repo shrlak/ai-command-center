@@ -4,7 +4,7 @@ import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { test } from 'node:test';
-import { app, until } from './helper.mjs';
+import { app, freePort, until } from './helper.mjs';
 
 const a = await app();
 const { startBackground } = await import('../server/index.mjs'), { q } = await import('../server/db.mjs');
@@ -37,7 +37,7 @@ test('a new version can be tried on a copy: it reads again what’s missing, and
   for (const [n, [dir, cwd]] of [[ours, ours], [path.join(ours, 'cloud', 'repo'), '/home/user/garden']].entries()) { const at = path.join(projects, dir.replace(/[^a-z\d]/gi, '-')); fs.mkdirSync(at, { recursive: true }); fs.writeFileSync(path.join(at, `0000000${n}-0000-4000-8000-000000000000.jsonl`), line(cwd)); }
   await new Promise((r) => setTimeout(r, 2000)); // the app has seen the new files, and looked once more after a second
   q("DELETE FROM kv WHERE key = 'reader:claude-code'").run(); // what a new version does if it reads more than the last one
-  const before = q('SELECT COUNT(*) n FROM chats').get().n, had = folders(), r = await check('--copy', '--port', '4897', '--seconds', '25');
+  const before = q('SELECT COUNT(*) n FROM chats').get().n, had = folders(), r = await check('--copy', '--port', String(await freePort()), '--seconds', '25');
   const [, copy, here] = /The copy \{"chats":(\d+).*the installed app \{"chats":(\d+)/.exec(r.out); assert.equal(+copy, +here + 1, 'the chat deleted above is back, and nothing else'); // see the first test
   if (r.code) assert.fail(r.out); assert.match(r.out, /The copy is gone: true Claude Code’s settings are as before: true Folders left at Claude Code: 0/);
   assert.equal(q('SELECT COUNT(*) n FROM chats').get().n, before); assert.equal(folders(), had);

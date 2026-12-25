@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { after, test } from 'node:test';
 import { NEEDS, browser } from './browser.mjs';
-import { WORK, app, until } from './helper.mjs';
+import { WORK, app, held, until } from './helper.mjs';
 
 const a = await app();
 const { startBackground } = await import('../server/index.mjs'), again = await import('../server/again.mjs'), { cancelDuet } = await import('../server/duet.mjs'), { checkProvider } = await import('../server/limits.mjs');
@@ -72,8 +72,8 @@ test('@ lists everyone in the group, and only the one you name answers', NEEDS, 
 });
 
 test('you can stop them at any time, and ask again', NEEDS, async () => {
-  const p = await fresh('claude', 'chatgpt', 'gemini'); process.env.ACC_FAKE_SPEED = '1';
-  try { const id = await begin(p); await p.click('Stop the group'); await p.see('Stopped.', '.thread'); process.env.ACC_FAKE_SPEED = '0.01'; await a.idle(id); await p.click('Ask again'); await until(async () => (await a.get(`room?id=${id}`)).messages.some((m) => m.author !== 'you' && m.status === 'done')); await a.idle(id); await fine(p); } finally { process.env.ACC_FAKE_SPEED = '0.01'; }
+  const p = await fresh('claude', 'chatgpt', 'gemini'), id = await held(async () => { const id = await begin(p); await p.click('Stop the group'); await p.see('Stopped.', '.thread'); return id; });
+  await a.idle(id); await p.click('Ask again'); await until(async () => (await a.get(`room?id=${id}`)).messages.some((m) => m.author !== 'you' && m.status === 'done')); await a.idle(id); await fine(p);
 });
 
 test('a group starts right from Home, and earlier chats can come along', NEEDS, async () => {

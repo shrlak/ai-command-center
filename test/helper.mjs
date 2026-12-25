@@ -38,7 +38,20 @@ export function watchDisk() {
   }
   return list;
 }
-export const until = async (fn, ms = 15_000) => { const end = Date.now() + ms; for (;;) { const v = await fn(); if (v) return v; if (Date.now() > end) throw new Error(`Waited ${ms} ms for: ${fn}`); await new Promise((r) => setTimeout(r, 25)); } };
+/** GitHub's machine is small and does four things at once. What has to be quick on your Mac only has to arrive there. */
+export const SLOW = process.env.CI ? 4 : 1;
+export const until = async (fn, ms = 15_000) => { const end = Date.now() + ms * SLOW; for (;;) { const v = await fn(); if (v) return v; if (Date.now() > end) throw new Error(`Waited ${ms} ms for: ${fn}`); await new Promise((r) => setTimeout(r, 25)); } };
+
+/** The AIs asked while fn runs stay at work until it's over, however fast this computer is. */
+export async function held(fn) {
+  const file = path.join(tmp(), 'hold'); process.env.ACC_FAKE_HOLD = file; fs.writeFileSync(file, '');
+  try { return await fn(); } finally { fs.rmSync(file, { force: true }); }
+}
+
+export async function freePort() {
+  const probe = http.createServer(); await new Promise((r) => probe.listen(0, '127.0.0.1', r));
+  const { port } = probe.address(); await new Promise((r) => probe.close(r)); return port;
+}
 
 export async function app() {
   const dir = path.join(tmp(), 'sample');
@@ -46,8 +59,7 @@ export async function app() {
   const { prepare } = await import('../demo/setup.mjs');
   const { close } = await prepare({ dir, live: false });
   const { createServer } = await import('../server/index.mjs');
-  const probe = http.createServer(); await new Promise((r) => probe.listen(0, '127.0.0.1', r));
-  const { port } = probe.address(); await new Promise((r) => probe.close(r));
+  const port = await freePort();
   const server = createServer(port); await new Promise((r) => server.listen(port, '127.0.0.1', r));
   after(() => { server.closeAllConnections(); server.close(); close(); });
   const raw = (method, url, { body, headers = {} } = {}) => new Promise((resolve, reject) => {
