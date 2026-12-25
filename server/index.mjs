@@ -6,6 +6,7 @@ import * as again from './again.mjs';
 import * as appUpdate from './app-update.mjs';
 import { inUse, providerBin } from './cli.mjs';
 import { DATA_DIR, IMPORT_DIR, MAY, MEMBERS, PROVIDERS, publicSettings, saveSettings, settings } from './config.mjs';
+import { cancelDuet, connectDuet, forgetDuet, thisIsDuet } from './duet.mjs';
 import { q } from './db.mjs';
 import { emit, subscribe } from './events.mjs';
 import * as go from './continue.mjs';
@@ -96,6 +97,8 @@ export function live() {
   return { sessions: [...groups, ...chats.chats.map((c) => ({ kind: 'chat', id: c.id, title: c.title, detail: folderName(c.cwd) || c.project || '', providers: [c.provider], tasks: c.tasks }))], working: groups.length + chats.counts.working, waiting: chats.counts.unread, limits: limitsNow, system: systemNow(), update: appUpdate.announced(), ui: publicSettings().ui };
 }
 
+/** Connecting Duet, step by step. How it goes shows in the state. */
+const DUET = { connect: connectDuet, cancel: cancelDuet, forget: forgetDuet, that: thisIsDuet };
 const provider = (id) => need(Object.hasOwn(MEMBERS, id) && id, 'Unknown AI.');
 const room = (id) => need(rooms.getRoom(id), 'This group chat no longer exists.');
 
@@ -149,6 +152,7 @@ const routes = {
   'GET /api/github': ({ query }) => places.githubStatus(!!query.fresh),
   'GET /api/cloudflare': ({ query }) => places.cloudflare(!!query.fresh),
   'POST /api/settings': ({ body }) => { applySettings(body); return publicSettings(); },
+  'POST /api/duet': ({ body }) => { need(Object.hasOwn(DUET, body.do) && DUET[body.do], 'Unknown step.')(); return {}; },
   'POST /api/limits/check': async ({ body }) => limits.checkProvider(provider(body.provider), { now: true }),
   'POST /api/limits/claude-now': async () => { try { return await limits.checkClaudeNow(); } catch (e) { throw new Bad(e.message); } },
   'GET /api/mailbox': () => mail.mailbox(),

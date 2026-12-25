@@ -108,8 +108,17 @@ Loggers that cope with it all do the same: the interrupt fills buffers, and the 
     work: `I changed \`src/logger.c\`: two buffers of 512 samples, the card write is in the main loop, and overruns are counted.`,
     apply: `I changed \`src/logger.c\` the way the group agreed.`,
   },
+  duet: {
+    opening: `Before anyone touches the code: how long do your recordings run, and does a gap of a few samples ruin one? If it does, the logger should stop and say so rather than carry on quietly.`,
+    discussion: [
+      `I’d put Muse’s and Gemini’s points together. Count the lost samples, write the number into the last line, and treat anything above zero as a failed recording.`,
+      'PASS',
+    ],
+    reply: `Short version for your notebook: the card is slow now and then, so collect samples in one buffer while the other is being written, and count what gets lost.`,
+    final: `Two buffers of 512 samples, writes in the main loop, and a count of lost samples at the end of each file.`,
+  },
 };
-export const NAME = { claude: 'Claude', chatgpt: 'ChatGPT', gemini: 'Gemini', grok: 'Grok', muse: 'Muse' };
+export const NAME = { claude: 'Claude', chatgpt: 'ChatGPT', gemini: 'Gemini', grok: 'Grok', muse: 'Muse', duet: 'Duet' };
 
 export function stepOf(prompt) {
   const ask = prompt.trim().split('\n\n').pop();

@@ -5,6 +5,7 @@ import { NEEDS_PLAN, askAgent, musePlan } from './agents.mjs';
 import { NODE, converse, lastLine, parseLine, providerBin, run } from './cli.mjs';
 import { DATA_DIR, GUESTS, HOME, MEMBERS, PROVIDERS, SCRATCH_DIR, VERSION } from './config.mjs';
 import { kvGet, kvSet, q } from './db.mjs';
+import { duetState, whenDuet } from './duet.mjs';
 import { emit } from './events.mjs';
 import { antigravityWindows, claudeUsageText, claudeWindows, codexWindows, grokWindows, limitsFor, recordLimits } from './limit-store.mjs';
 import { askModels, codexModelList, grokModelList, modelsOf, museModelList } from './models.mjs';
@@ -104,6 +105,11 @@ const check = {
     const tier = String(plan.tier || r[PLAN]?.usage?.tier || '').replace(/[_-]+/g, ' ').trim();
     return { state: 'ready', plan: tier ? `Muse Code ${tier[0].toUpperCase()}${tier.slice(1)}` : was.plan || null, limitsError: plan.error || null, models: museModelList(r[LIST]?.models) };
   },
+  /** Duet needs nothing but Claude Code and your permission inside Duet. */
+  async duet() {
+    const c = status.claude || await checkProvider('claude', { full: false });
+    return c.state === 'ready' ? duetState() : { state: c.state, detail: c.detail, updating: c.updating };
+  },
 };
 /** “supergrok_heavy”, “SuperGrok Heavy”, “X Premium+”, or just “Premium” in the new Grok. A free account has no plan's name. */
 const grokPlan = (tier) => {
@@ -144,14 +150,19 @@ export function checkProvider(id, { full = true, now = false } = {}) {
 let onOutdated = () => false;
 export const whenOutdated = (fn) => { onOutdated = fn; };
 
+/** While you connect Duet, its state changes from second to second. */
+const statusOf = (id) => (id === 'duet' && ['ready', 'not-connected'].includes(status.duet?.state) ? { ...status.duet, ...duetState() } : status[id]);
+whenDuet(() => emit('limits'));
+
 export async function readyOrWhy(id) {
-  let s = status[id];
-  if (!s || s.state !== 'ready' || Date.now() - s.checkedAt > 15 * 60_000) s = await checkProvider(id);
+  let s = statusOf(id);
+  if (!s || s.state !== 'ready' || Date.now() - s.checkedAt > 15 * 60_000) { await checkProvider(id); s = statusOf(id); }
   if (s.state === 'ready') return null;
   const p = MEMBERS[id];
   if (s.state === 'missing') return `${p.tool} isn’t installed on this computer. Settings shows how to set it up.`;
   if (s.state === 'signed-out') return `${p.tool} isn’t signed in. Sign in once with your ${p.plan} account.`;
   if (s.state === 'no-plan') return NEEDS_PLAN;
+  if (s.state === 'not-connected') return `${p.name} isn’t connected yet. Settings, AIs shows how.`;
   if (s.state === 'outdated') return `${p.tool} ${s.version} is too old for this app. ${s.updating ? 'It’s being updated, so try again in a minute.' : 'Update it in Settings, Updates.'}`;
   return `${p.tool} didn’t start: ${s.detail}`;
 }
@@ -166,7 +177,7 @@ export async function checkClaudeNow() {
 export const here = (id) => !PROVIDERS[id].optional || !!providerBin(id) || !!q('SELECT 1 FROM chats WHERE provider = ? LIMIT 1').get(id);
 /** The widget and the menu bar stay small: Grok gets its ring once there's something to show in it. */
 export const ringed = (id) => !PROVIDERS[id].optional || (limitsFor(id).length > 0 && status[id]?.state !== 'missing');
-const view = (id) => ({ ...MEMBERS[id], status: status[id] || { state: 'checking', models: modelsOf(id) }, limits: limitsFor(id) });
+const view = (id) => ({ ...MEMBERS[id], status: statusOf(id) || { state: 'checking', models: modelsOf(id) }, limits: limitsFor(id) });
 export const overview = () => Object.fromEntries(Object.keys(PROVIDERS).map((id) => [id, { ...view(id), here: here(id) }]));
 /** Those that only sit in group chats. */
 export const guests = () => Object.fromEntries(Object.keys(GUESTS).map((id) => [id, view(id)]));

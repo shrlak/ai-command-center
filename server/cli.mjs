@@ -27,6 +27,7 @@ export function findBin(name) {
 }
 
 export function providerBin(id) {
+  id = MEMBERS[id].planOf || id;
   const custom = settings().binPaths[id];
   if (custom) return fs.existsSync(custom) ? custom : null;
   return findBin(MEMBERS[id].bin);

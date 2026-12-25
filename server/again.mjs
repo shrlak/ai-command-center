@@ -32,6 +32,9 @@ const atLimit = (provider, text) => !!LIMIT[provider]?.test(text) && (provider =
 /** It passes by itself soon. */
 const PASSING = /can[’']t be reached|overloaded|stopped responding|at capacity|high (?:demand|load)|temporarily|too many requests|retry limit|network|offline|connect|timed? ?out/i;
 
+/** Duet uses your Claude plan. */
+const planOf = (p) => MEMBERS[p]?.planOf || p;
+
 const UNIT = { d: 24 * 60 * MIN, h: 60 * MIN, m: MIN, s: 1000 };
 /** "resets 5:40am (UTC)", "try again at Dec 27th, 2026 12:42 AM", "will reset after 2h15m", "Resets in 3 hours" */
 export function timeIn(text, now = Date.now()) {
@@ -47,13 +50,14 @@ export function timeIn(text, now = Date.now()) {
 
 /** When a used-up plan is back, by the numbers the app has. null: there is something left. The limits of single models don't count. */
 function usedUp(provider, now = Date.now()) {
-  const out = limitsFor(provider).filter((l) => !(l.resetsAt && l.resetsAt <= now) && l.left != null && l.left <= 0 && !l.key.startsWith('other:') && !l.label.includes(','));
+  const out = limitsFor(planOf(provider)).filter((l) => !(l.resetsAt && l.resetsAt <= now) && l.left != null && l.left <= 0 && !l.key.startsWith('other:') && !l.label.includes(','));
   return out.length ? Math.max(...out.map((l) => l.resetsAt || now + LOOK)) : null;
 }
 
 /** null if the error has nothing to do with the plan's limit. Otherwise { at }, when it may go on. guess: nobody said when. */
 export function limitStop(provider, errorText, now = Date.now()) {
   const text = String(errorText || '');
+  provider = planOf(provider);
   if (!atLimit(provider, text)) return null;
   const said = timeIn(text, now), known = usedUp(provider, now);
   if (!said && !known && /out of (?:usage credits|extra usage)/i.test(text)) return null;
@@ -87,7 +91,7 @@ export function later({ kind, id, provider, at, guess, out = { [provider]: { at,
 }
 /** Asks for fresh numbers, so the page shows the plan as used up and the time is right. */
 function refine(kind, id, p) {
-  checkProvider(p, { full: false }).then(() => {
+  checkProvider(planOf(p), { full: false }).then(() => {
     const item = get(kind, id), reset = usedUp(p);
     if (!item || item.running || !item.out[p] || !reset || (reset <= item.out[p].at && !item.out[p].guess)) return;
     item.out[p] = { at: reset };
@@ -132,7 +136,7 @@ async function tryOne({ kind, id }, now) {
   let item = get(kind, id);
   if (item.tries >= TRIES) { put({ ...item, held: true }); return tell(item); }
   const due = Object.keys(item.out).filter((p) => item.out[p].at + GRACE <= now);
-  const states = await Promise.all(due.map((p) => checkProvider(p, { full: false }).catch(() => ({ state: 'error' }))));
+  const states = await Promise.all(due.map((p) => checkProvider(planOf(p), { full: false }).catch(() => ({ state: 'error' }))));
   item = get(kind, id); // “Don't continue” or a new message may have come in between
   if (!item || !mayRun(item)) return;
   const out = { ...item.out };

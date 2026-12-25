@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from '/lib/preact.js';
-import { AIS, GUESTS, NAME, aiOf, ago, call, clock, folder, go, list, on, plural, stamp, useApi } from './data.js';
+import { AIS, GUESTS, NAME, able, aiOf, ago, call, clock, folder, go, list, on, plural, stamp, useApi } from './data.js';
 import { Avatar, Confirm, Dots, Empty, Failed, GroupAvatar, Icon, Markdown, Segments, Sheet, Skeleton, attempt, calm, copy, html, spring, toast, useGlide, useLit } from './ui.js';
 import { Composer, fly } from './composer.js';
 import { Again, againLine } from './again.js';
@@ -7,7 +7,8 @@ import { Models } from './models.js';
 import { SetUp } from './setup.js';
 
 /** The members of a group with their models, as the menu wants them, and the members after a choice in it. */
-const whose = (seats) => seats.map((s) => ({ ai: s.provider, picked: s }));
+/** Duet picks its model itself. */
+const whose = (seats) => seats.filter((s) => s.provider !== 'duet').map((s) => ({ ai: s.provider, picked: s }));
 const chosen = (seats, ai, choice) => seats.map((s) => (s.provider === ai ? { ...s, ...choice } : s));
 const roleName = (seat, roles) => (seat ? (seat.role === 'custom' ? seat.roleName || 'Own role' : roles?.[seat.role]?.name) || '' : '');
 
@@ -160,7 +161,7 @@ function Apply({ room, free, onClose }) {
   const [who, setWho] = useState(room.lead);
   return html`<${Sheet} title="Who makes the changes?" onClose=${onClose} footer=${html`<button type="button" class="button" onClick=${onClose}>Cancel</button><button type="button" class="button primary" onClick=${async () => { if (await attempt(() => call('room/apply', { id: room.id, provider: who }))) onClose(); }}>Change files</button>`}>
     <p>${NAME[who]} edits files in <code class="path">${room.project.path}</code>, following the final answer. ${free ? 'It can also run commands, and it doesn’t ask first.' : who === 'chatgpt' ? 'It can also run commands there, without internet.' : 'It can’t run commands.'} You see the list of changed files afterwards.</p>
-    <div class="gap"><${One} label="AI that edits the files" seats=${room.seats} value=${who} onChange=${setWho} faces /></div><//>`;
+    <div class="gap"><${One} label="AI that edits the files" seats=${able(room.seats)} value=${who} onChange=${setWho} faces /></div><//>`;
 }
 
 function Details({ room, state, onClose }) {
@@ -172,7 +173,7 @@ function Details({ room, state, onClose }) {
     <label class="stack"><span>Name</span><input class="field" value=${room.title} onChange=${(e) => e.target.value.trim() && save({ title: e.target.value })} /></label>
     <h3>Members</h3>${room.seats.map((s) => html`<${Seat} key=${s.provider} seat=${s} state=${state} onChange=${(n) => save({ seats: room.seats.map((x) => (x.provider === s.provider ? n : x)) })} onRemove=${room.seats.length > 1 ? () => save({ seats: room.seats.filter((x) => x.provider !== s.provider) }) : null} />`)}
     <div class="add-seats"><${Join} look="button" seats=${room.seats} state=${state} onJoin=${join} /></div>
-    <h3>Final answer by</h3><${One} label="Final answer by" seats=${room.seats} value=${room.lead} onChange=${(lead) => save({ lead })} />
+    ${able(room.seats).length > 1 && html`<h3>Final answer by</h3><${One} label="Final answer by" seats=${able(room.seats)} value=${room.lead} onChange=${(lead) => save({ lead })} />`}
     ${room.project && html`<h3>Folder</h3><a class="now" href=${`#/projects/${room.project.id}`}><span class="tile"><${Icon} name="projects" /></span><span><b>${room.project.name}</b><small>${room.project.path || 'No folder'}</small></span></a>`}
     ${room.context.length > 0 && html`<h3>Earlier chats they can read</h3>${room.context.map((c) => html`<a class="now" key=${c.id} href=${`#/chats/${encodeURIComponent(c.id)}`}><${Avatar} ai=${c.provider} size=${28} /><span><b>${c.title}</b></span></a>`)}`}
     <button type="button" class="link danger apart" onClick=${() => setGone(true)}>Delete group</button>
@@ -184,10 +185,10 @@ function Join({ look, seats, state, onJoin }) {
   const [ai, setAi] = useState(null), ready = (a) => ['ready', 'checking'].includes(aiOf(state, a)?.status.state);
   const join = (a) => { setAi(null); onJoin(a); };
   return html`${[...AIS, ...GUESTS].filter((a) => !seats.some((s) => s.provider === a)).map((a) => html`<button type="button" class=${look} key=${a} onClick=${() => (GUESTS.includes(a) && !ready(a) ? setAi(a) : join(a))}><${Icon} name="plus" size=${15} />${NAME[a]}</button>`)}
-    ${ai && html`<${Sheet} title=${`Set up ${NAME[ai]}`} onClose=${() => setAi(null)} footer=${html`<button type="button" class="button" onClick=${() => setAi(null)}>Not now</button><button type="button" class="button primary" disabled=${!ready(ai)} onClick=${() => join(ai)}>Add ${NAME[ai]}</button>`}><section class="inset"><div><${SetUp} ai=${ai} state=${state} /></div></section><//>`}`;
+    ${ai && html`<${Sheet} title=${`Set up ${NAME[ai]}`} onClose=${() => setAi(null)} footer=${html`<button type="button" class="button" onClick=${() => setAi(null)}>Not now</button><button type="button" class="button primary" disabled=${!ready(ai)} onClick=${() => join(ai)}>Add ${NAME[ai]}</button>`}><section class="inset"><div><${SetUp} ai=${ai} state=${state} auto /></div></section><//>`}`;
 }
 
-const blank = (provider) => ({ provider, role: { claude: 'planner', chatgpt: 'builder', gemini: 'critic', muse: 'designer' }[provider] || 'researcher', roleName: '', instructions: '', model: '', level: '' });
+const blank = (provider) => ({ provider, role: { claude: 'planner', chatgpt: 'builder', gemini: 'critic', muse: 'designer', duet: 'editor' }[provider] || 'researcher', roleName: '', instructions: '', model: '', level: '' });
 
 /** plain: in a new group, where the models have a row of their own. */
 function Seat({ seat, state, onChange, onRemove, plain }) {
@@ -196,7 +197,7 @@ function Seat({ seat, state, onChange, onRemove, plain }) {
   return html`<div class="seat"><div class="seat-head"><${Avatar} ai=${seat.provider} size=${30} /><b>${NAME[seat.provider]}</b>
       <select class="field" aria-label=${`Role of ${NAME[seat.provider]}`} value=${seat.role} onChange=${(e) => { onChange({ ...seat, role: e.target.value }); if (e.target.value === 'custom') setMore(true); }}>${Object.entries(roles).map(([k, r]) => html`<option value=${k} key=${k}>${r.name}</option>`)}<option value="custom">Own role</option></select></div>
     ${seat.role !== 'custom' && html`<p class="seat-text">${roles[seat.role]?.text}</p>`}
-    ${!plain && html`<div class="seat-model"><span>Model</span><${Models} field who=${whose([seat])} state=${state} onPick=${(_, choice) => onChange({ ...seat, ...choice })} /></div>`}
+    ${!plain && seat.provider !== 'duet' && html`<div class="seat-model"><span>Model</span><${Models} field who=${whose([seat])} state=${state} onPick=${(_, choice) => onChange({ ...seat, ...choice })} /></div>`}
     ${more && html`${seat.role === 'custom' && html`<label class="stack"><span>Role name</span><input class="field" value=${seat.roleName} maxlength="40" placeholder="Statistician" onChange=${(e) => onChange({ ...seat, roleName: e.target.value })} /></label>`}
       <label class="stack"><span>Extra instructions</span><textarea class="field" rows="3" value=${seat.instructions} placeholder="Always check the units." onChange=${(e) => onChange({ ...seat, instructions: e.target.value })} /></label>`}
     <div class="seat-links">${!plain && html`<button type="button" class="link" aria-expanded=${more} onClick=${() => setMore(!more)}>${more ? 'Show less' : 'Instructions'}</button>`}${onRemove && html`<button type="button" class="link danger" onClick=${onRemove}>Remove</button>`}</div></div>`;
@@ -214,7 +215,7 @@ function NewGroup({ state, query }) {
   if (!s) return html`<${Skeleton} rows=${4} />`;
   const set = (patch) => setSetup({ ...s, ...patch });
   const seat = s.seats.find((x) => x.provider === edit), change = (x) => set({ seats: s.seats.map((y) => (y.provider === x.provider ? x : y)) });
-  const lead = s.seats.some((x) => x.provider === s.lead) ? s.lead : s.seats[0]?.provider;
+  const lead = (able(s.seats).find((x) => x.provider === s.lead) || able(s.seats)[0])?.provider;
   const n = s.seats.length, replies = n < 2 ? n : n + n * s.rounds + 1;
   const start = async (text) => { const { id } = await call('rooms', { seats: s.seats, rounds: s.rounds, lead, projectId: projectId || null, contextChats: context.map((c) => c.id), text }); go(`#/groups/${id}`); };
   const project = state.projects.find((p) => p.id === projectId);
@@ -223,13 +224,13 @@ function NewGroup({ state, query }) {
         <${Join} look="token add" seats=${s.seats} state=${state} onJoin=${(a) => set({ seats: [...s.seats, blank(a)] })} /></div></div>
       ${seat && html`<div class="seat-pop"><${Seat} key=${seat.provider} plain seat=${seat} state=${state} onChange=${change} /></div>`}
       <div class="options">
-        <div class="option"><span>${n > 1 ? 'Models' : 'Model'}<small>You can switch any time in the chat</small></span><div class="picks">${s.seats.map((x) => html`<${Models} key=${x.provider} field face who=${whose([x])} state=${state} onPick=${(ai, choice) => set({ seats: chosen(s.seats, ai, choice) })} />`)}</div></div>
+        ${whose(s.seats).length > 0 && html`<div class="option"><span>${n > 1 ? 'Models' : 'Model'}<small>You can switch any time in the chat</small></span><div class="picks">${whose(s.seats).map((x) => html`<${Models} key=${x.ai} field face who=${[x]} state=${state} onPick=${(ai, choice) => set({ seats: chosen(s.seats, ai, choice) })} />`)}</div></div>`}
         <label class="option"><span>Folder<small>${state.settings.may === 'all' ? 'They work in it and change files without asking' : 'They can read it. Nothing changes without your say.'}</small></span><select class="field" value=${projectId} onChange=${(e) => setProject(e.target.value)}><option value="">None</option>${state.projects.filter((p) => p.path && (p.there !== false || p.id === projectId)).map((p) => html`<option value=${p.id} key=${p.id}>${p.name}${p.owner ? `, ${p.owner}` : ''}</option>`)}</select></label>
         ${n > 1 && html`<div class="option"><span>Discussion<small>How often each one replies to the others</small></span><${Segments} label="Discussion" value=${s.rounds} onChange=${(rounds) => set({ rounds })} options=${[0, 1, 2, 3].map((v) => ({ value: v, label: v ? plural(v, 'round') : 'None' }))} /></div>
-        <div class="option"><span>Final answer by</span><${One} label="Final answer by" seats=${s.seats} value=${lead} onChange=${(l) => set({ lead: l })} /></div>`}
+        ${able(s.seats).length > 1 && html`<div class="option"><span>Final answer by</span><${One} label="Final answer by" seats=${able(s.seats)} value=${lead} onChange=${(l) => set({ lead: l })} /></div>`}`}
         <div class="option"><span>Earlier chats<small>${context.length ? 'They read these first' : 'Let them read a chat you already had'}</small></span><div class="chips">${context.map((c) => html`<span class="token" key=${c.id}><button type="button" tabindex="-1"><${Avatar} ai=${c.provider} size=${22} />${c.title}</button><button type="button" class="token-x" aria-label=${`Remove ${c.title}`} onClick=${() => setContext(context.filter((x) => x !== c))}><${Icon} name="close" size=${13} stroke-width="2.4" /></button></span>`)}${context.length < 5 && html`<button type="button" class="button" onClick=${() => setPicking(true)}>Choose</button>`}</div></div>
       </div>
-      <p class="quiet center">${n < 2 ? `${NAME[s.seats[0].provider]} answers on its own.` : `Up to ${replies} replies, counted against your ${list(s.seats.map((x) => NAME[x.provider]))} plans.`}${project ? ` They work from ${folder(project.path)}.` : ''}</p></div>
+      <p class="quiet center">${n < 2 ? `${NAME[s.seats[0].provider]} answers on its own.` : `Up to ${replies} replies, counted against your ${list([...new Set(s.seats.map((x) => NAME[x.provider === 'duet' ? 'claude' : x.provider]))])} plans.`}${project ? ` They work from ${folder(project.path)}.` : ''}</p></div>
     <${Composer} placeholder="What should they work on?" label="What should they work on?" ais=${s.seats.map((x) => x.provider)} autofocus onSend=${start} draft="new-group" />
     ${picking && html`<${PickChat} taken=${context} onPick=${(c) => { setContext([...context, c]); setPicking(false); }} onClose=${() => setPicking(false)} />`}</div>`;
 }

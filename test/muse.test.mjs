@@ -15,7 +15,7 @@ const { museWindows } = await import('../server/limit-store.mjs');
 const { museModelList } = await import('../server/models.mjs');
 const { LOGGER } = await import('../demo/fakes/script.mjs');
 startBackground();
-await until(async () => { const s = await a.get('state'); return [...Object.values(s.providers), ...Object.values(s.guests)].every((p) => p.status.state === 'ready'); });
+await until(async () => { const s = await a.get('state'); return [...Object.values(s.providers), s.guests.muse].every((p) => p.status.state === 'ready'); });
 
 const check = () => checkProvider('muse', { now: true });
 const world = (more) => fs.writeFileSync(process.env.ACC_FAKE_WORLD, JSON.stringify({ muse: more }));

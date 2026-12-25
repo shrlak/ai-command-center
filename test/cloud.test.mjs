@@ -196,6 +196,13 @@ test('asks before it lets Claude Code use its folder, unless the AIs may do ever
   saveSettings({ may: 'all' });
 });
 
+test('the session that talks with Duet isn’t one of your chats', async () => {
+  const { kvSet } = await import('../server/db.mjs'); kvSet('duet', { bridge: sid(900).replace('session_', 'cse_') });
+  set([...there(), chat(900, 'AI Command Center', null, 2 * MIN), chat(901, 'AI Command Center', null, 40 * MIN)]);
+  await cloud.syncClaudeCloud();
+  assert.equal(getChat(id(900)), null); assert.equal(getChat(id(901)).chat.title, 'AI Command Center', 'one of your own with this name is');
+});
+
 test('says what is wrong when there is no list', async () => {
   world({ cloud: { fails: true } }); await assert.rejects(cloud.syncClaudeCloud(), { why: 'service' });
   world({ cloud: { screen: ['', '  Something new'.padEnd(20), '  Welcome to Claude Code'] } }); await assert.rejects(cloud.syncClaudeCloud(), { why: 'first' });

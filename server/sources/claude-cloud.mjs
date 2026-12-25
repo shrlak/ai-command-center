@@ -7,6 +7,7 @@ import { place } from '../../web/js/turns.js';
 import { launch, lastLine, parseLine, providerBin, run, stopTree, whenReady } from '../cli.mjs';
 import { SCRATCH_DIR, settings } from '../config.mjs';
 import { kvGet, kvSet, q, tx } from '../db.mjs';
+import { ownSession } from '../duet.mjs';
 import { screenOf } from '../screen.mjs';
 import { CLOUD, front, seen, upsertChat } from '../store.mjs';
 import { claudeCodeRoot, readWhole, saveSession } from './claude-code.mjs';
@@ -209,8 +210,8 @@ export async function syncClaudeCloud() {
     const t = list.told;
     if (t) {
       told.set(t.row.key, t.id);
-      q(`INSERT INTO cloud (id, title, repo, lo, hi) VALUES (?, ?, ?, ?, ?)
-         ON CONFLICT(id) DO UPDATE SET title = excluded.title, repo = excluded.repo`).run(t.id, t.row.title, t.repo, t.row.lo, t.row.hi);
+      q(`INSERT INTO cloud (id, title, repo, lo, hi, gone) VALUES (?, ?, ?, ?, ?, ?)
+         ON CONFLICT(id) DO UPDATE SET title = excluded.title, repo = excluded.repo`).run(t.id, t.row.title, t.repo, t.row.lo, t.row.hi, t.id === ownSession() ? 2 : 0);
     }
     news += keep(list, told);
     if (!t) return news;

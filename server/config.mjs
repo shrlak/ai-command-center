@@ -24,6 +24,8 @@ export const PROVIDERS = {
 /** They only sit in group chats: no chats of their own here, no ring, and no place in your use. */
 export const GUESTS = {
   muse: { id: 'muse', name: 'Muse', company: 'Meta', plan: 'Muse Code', tool: 'Muse Code', bin: 'muse' },
+  // Claude Duet is reached through Claude Code and uses the same plan. It talks, but it can't work in the group's folder. It's one long chat of its own, so it remembers what it was told.
+  duet: { id: 'duet', name: 'Duet', company: 'Anthropic', plan: 'Claude', tool: 'Claude Code', bin: 'claude', planOf: 'claude', talksOnly: true, remembers: true },
 };
 /** Whoever can sit in a group. */
 export const MEMBERS = { ...PROVIDERS, ...GUESTS };

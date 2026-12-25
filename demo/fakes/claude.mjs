@@ -2,6 +2,7 @@
 import { createInterface } from 'node:readline';
 import { answer, backAt, broken, edit, outOf, print, readAll, record, refused, signedOut, stepOf, stream, update, versionOf, wait, world, works } from './script.mjs';
 import * as cloud from './cloud.mjs';
+import * as duet from './duet.mjs';
 import { BY_ITSELF, CLAUDE, claudeName } from './models.mjs';
 import * as resume from './resume.mjs';
 const args = process.argv.slice(2);
@@ -14,7 +15,8 @@ else if (args[0] === '-p' && args[1] === '/usage') {
   const out = world().claude?.out > Date.now(), { short = out ? 100 : 36, week = 19, shortEnds = backAt('claude'), weekEnds = Date.now() + 3.2 * 86400_000 } = world().claude || {};
   const at = (t) => `${new Date(t).toLocaleString('en-US', { timeZone: 'America/New_York', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }).replace(/[\s\u202f](AM|PM)/, (_, h) => h.toLowerCase())} (America/New_York)`;
   print({ type: 'result', subtype: 'success', is_error: false, duration_ms: 14, num_turns: 0, total_cost_usd: 0, local_command: 'usage', result: `You are currently using your subscription to power your Claude Code usage\n\nCurrent session: ${short}% used · 2h 36m of 5h · resets ${at(shortEnds)}\nCurrent week (all models): ${week}% used · day 4 of 7 · resets ${at(weekEnds)}\n` });
-} else if (args.includes('--resume')) await resume.claude(args);
+} else if (duet.here(args)) await duet.claude(args);
+else if (args.includes('--resume')) await resume.claude(args);
 else if (args.join(' ').includes('--input-format stream-json')) {
   // A program says hello, and Claude Code answers with what it offers. It goes on listening until its input is closed.
   if (world().claude?.old) { process.stderr.write("error: unknown option '--input-format'\n"); process.exit(1); }

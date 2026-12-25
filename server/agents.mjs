@@ -8,6 +8,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { CliError, lastLine, parseLine, providerBin, run } from './cli.mjs';
 import { DATA_DIR, MEMBERS, SCRATCH_DIR } from './config.mjs';
+import { askDuet } from './duet.mjs';
 import { claudeWindows, museWindows, recordLimits } from './limit-store.mjs';
 import { rememberOwn } from './sources/antigravity.mjs';
 import { notOwn, own as ownGrok, ownSessions } from './sources/grok.mjs';
@@ -309,7 +310,7 @@ export function museError(said) {
 /** What a crash left behind. */
 fs.rmSync(ASKED, { recursive: true, force: true });
 
-const RUN = { claude, chatgpt, gemini, grok, muse };
+const RUN = { claude, chatgpt, gemini, grok, muse, duet: (_, opts) => askDuet(opts) };
 
 export async function askAgent(id, opts) {
   const bin = providerBin(id);
