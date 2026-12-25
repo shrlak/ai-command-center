@@ -33,7 +33,7 @@ export function summarize(chatId) {
   const last = q('SELECT role, text FROM messages WHERE chat_id = ? ORDER BY seq DESC LIMIT 1').get(chatId);
   const first = q("SELECT text FROM messages WHERE chat_id = ? AND role = 'user' ORDER BY seq LIMIT 1").get(chatId);
   q('UPDATE chats SET message_count = ?, last_role = ?, last_text = ?, first_text = ? WHERE id = ?')
-    .run(n, last?.role ?? null, last ? clip(last.text, 220) : null, first ? clip(first.text, 220) : null, chatId);
+    .run(n, last?.role ?? null, last ? clip(last.text, 220) : null, first ? clip(first.text.replace(/\n\nAttached: [^\n]*$/, ''), 220) : null, chatId);
   arrived(chatId);
 }
 

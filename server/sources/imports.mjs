@@ -47,8 +47,17 @@ function claudeText(m, human) {
   }
   return said.join('\n\n');
 }
+/** Claude Design keeps each message in a box: the text, the steps Claude took, and what came with it. What you pasted stands in the text once more, and so do notes that only Claude got to see. */
+function unbox(m) {
+  const c = m.content;
+  if (typeof c?.content !== 'string') return m;
+  const list = (x) => (Array.isArray(x) ? x : []), typed = c.content.replace(/<(system-info|pasted_text)\b[^>]*>[\s\S]*?<\/\1>/g, '').trim(), said = list(c.contentBlocks).filter((b) => b?.type === 'text');
+  const files = list(c.attachments).filter((a) => a && a.type !== 'skill' && (a.type !== 'text' || (typeof a.content === 'string' && a.content.trim()))), paste = !typed && files.find((a) => a.type === 'text');
+  const made = list(c.turnChanges?.created).filter((f) => typeof f === 'string').map((f) => ({ type: 'tool_use', name: 'artifacts', input: { title: base(f) } }));
+  return { ...m, content: [...(said.length ? said : [{ type: 'text', text: typed }]), ...made], attachments: files.map((a) => ({ file_name: a === paste ? '' : a.name, extracted_content: a.type === 'text' ? a.content : null })) };
+}
 function claudeMessages(list) {
-  return claudeThread(list.filter(Boolean)).map((m, i) => {
+  return claudeThread(list.filter(Boolean)).map(unbox).map((m, i) => {
     const human = /^(human|user)$/.test(m.sender || m.role || '');
     return { mid: m.uuid || `m${i}`, role: human ? 'user' : 'assistant', ts: day(m.created_at), text: claudeText(m, human) };
   }).filter((m) => m.text);
@@ -114,11 +123,11 @@ function collector() {
       save(n, { id, provider: 'chatgpt', source: 'chatgpt-export', nativeId: nid, title: c.title || undefined, model: chatgptModel(c), projectKey: pid ? `chatgpt:${pid}` : undefined, url: `https://chatgpt.com/c/${encodeURIComponent(nid)}`, createdAt: secs(c.create_time), updatedAt: secs(c.update_time), archived: !!c.is_archived }, chatgptMessages(c));
       return;
     }
-    // Chats have a name and chat_messages, chats of Claude Design a title and messages.
+    // Chats have a name and chat_messages, chats of Claude Design a title and messages. There, every chat is called “Chat”.
     const list = c.chat_messages || c.messages, id = `claude-export:${c.uuid}`, state = {}, messages = claudeMessages(list), at = day(c.updated_at);
     const project = c.project?.name || names[c.project_uuid] || (c.project_uuid ? UNNAMED + c.project_uuid : undefined), pid = c.project_uuid || c.project?.uuid;
     const before = n.claude;
-    save(n, { id, provider: 'claude', source: 'claude-export', nativeId: c.uuid, title: c.name || c.title || undefined, project, projectKey: pid ? `claude:${pid}` : undefined, url: c.chat_messages ? `https://claude.ai/chat/${encodeURIComponent(c.uuid)}` : undefined, createdAt: day(c.created_at), updatedAt: at }, messages);
+    save(n, { id, provider: 'claude', source: 'claude-export', nativeId: c.uuid, title: c.name || (c.title === 'Chat' ? '' : c.title) || undefined, project, projectKey: pid ? `claude:${pid}` : undefined, url: c.chat_messages ? `https://claude.ai/chat/${encodeURIComponent(c.uuid)}` : undefined, createdAt: day(c.created_at), updatedAt: at }, messages);
     if (n.claude === before) return;
     for (const m of list) noteIn(blocksOf(m || {}), state);
     if (state.notes) join(`claude-live:${state.notes}`, id, at || 1);

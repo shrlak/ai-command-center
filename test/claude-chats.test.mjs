@@ -156,6 +156,28 @@ test('Claude export: older layouts, projects in their own file, chats from Claud
   assert.equal(n.claude, 2); assert.equal(chat('claude-export:c1').project, 'Spring trip');
   assert.deepEqual(said('claude-export:d1'), ['user: Make a poster', 'assistant: Here it is']); assert.equal(chat('claude-export:d1').project, 'Posters');
 });
+test('Claude export: Claude Design as it really comes, each message in a box with Claude’s steps', async () => {
+  const step = (name) => ({ type: 'tool_call', toolCall: { id: 't', type: 'edit', name, input: { path: 'secret-step.html' }, output: 'secret output' } }), text = (t) => ({ type: 'text', text: t });
+  const user = (i, content, more) => ({ uuid: `u${i}`, role: 'user', created_at: iso(T + i * MIN), content: { id: `u${i}`, role: 'user', authorName: 'Nobody', authorAccountUuid: 'x', content, timestamp: iso(T), ...more } });
+  const claude = (i, blocks, more) => ({ uuid: `a${i}`, role: 'assistant', created_at: iso(T + i * MIN), content: { id: `a${i}`, role: 'assistant', content: blocks.filter((b) => b.text).map((b) => b.text).join(''), contentBlocks: blocks, timestamp: iso(T), ...more } });
+  const design = (uuid, messages) => ({ uuid, title: 'Chat', project: { uuid: 'dp1', name: 'Poster for the club' }, created_at: iso(T), updated_at: iso(T + 9 * MIN), messages });
+  const skill = { type: 'skill', id: 's', name: 'Wireframe', content: 'secret skill' }, pasted = { type: 'text', id: 'p', name: 'Pasted text (12 lines)', content: 'Use <b>two</b> colors' };
+  const zipped = zip(at('x', 'design_chats-000.zip'), {
+    'design_chats/dd1.json': design('dd1', [
+      user(1, 'Draw a poster in A2', { kind: 'chat', attachments: [skill, { type: 'image', id: 'i', name: 'logo.png' }] }),
+      claude(2, [text('I’ll look at the logo first.'), step('view_image'), step('dc_write'), text('The poster is ready.')], { turnChanges: { created: ['out/Poster.dc.html'], edited: ['b'], deleted: [], moved: [] } }),
+      user(3, 'Retry please', { kind: 'chat', pill: true, attachments: [{ type: 'text', id: 'e', name: 'Note', content: '' }] }),
+      claude(4, [step('read_file')], { turnEnd: 'user_stopped' }), claude(5, [{ type: 'error', message: 'secret error', debugInfo: {} }]),
+      user(6, `Match this\n<pasted_text name="${pasted.name}">Use &lt;b&gt;two&lt;/b&gt; colors</pasted_text>`, { attachments: [pasted] }),
+      { uuid: 'a7', role: 'assistant', created_at: iso(T + 7 * MIN), content: { id: 'a7', role: 'assistant', kind: 'chat-summary', content: 'So far: one poster.', timestamp: iso(T) } }]),
+    'design_chats/dd2.json': design('dd2', [user(1, `<system-info comment="Only acknowledge these if relevant">secret note</system-info>\n\n<pasted_text name="${pasted.name}">Use &lt;b&gt;two&lt;/b&gt; colors</pasted_text>\n`, { attachments: [pasted] })]),
+  });
+  assert.equal((await importFile(zipped)).claude, 2);
+  assert.deepEqual(said('claude-export:dd1'), ['user: Draw a poster in A2\n\nAttached: logo.png', 'assistant: I’ll look at the logo first.\n\nThe poster is ready.\n\nMade “Poster.dc.html”.', 'user: Retry please', 'user: Match this\n\nAttached: Pasted text (12 lines)', 'assistant: So far: one poster.']);
+  assert.deepEqual(said('claude-export:dd2'), ['user: Use <b>two</b> colors']);
+  assert.deepEqual([chat('claude-export:dd1').title, chat('claude-export:dd1').project, chat('claude-export:dd1').url], ['Draw a poster in A2', 'Poster for the club', null]);
+  assert.equal(q('SELECT COUNT(*) AS n FROM messages WHERE text LIKE ?').get('%secret%').n, 0, 'steps, skills and notes stay out');
+});
 test('Claude export: a file of many pieces is taken apart without losing a character', async () => {
   const text = 'Wärme – “Fluss” 🙂 \\ " ] } [ { '.repeat(400), list = Array.from({ length: 160 }, (_, i) => conversation(`big${i}`, `Big ${i}`, [msg('q', TOP, 'human', `${i} ${text}`, T)], T));
   const file = write(at('x', 'conversations.json'), JSON.stringify(list, null, 1)); assert.ok(fs.statSync(file).size > 2.2 * 2 ** 20);
