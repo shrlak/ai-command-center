@@ -1,4 +1,4 @@
-// Goes on with a chat from here. Claude Code, Codex and Antigravity chats continue as the same chat, in their own folder.
+// Goes on with a chat from here. Claude Code, Codex, Antigravity and Grok Build chats continue as the same chat, in their own folder.
 // No other chat can be written back to, so it carries on as a new chat that this app keeps and that starts from the synced text.
 import { execFile } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
@@ -18,11 +18,12 @@ import { syncAntigravity } from './sources/antigravity.mjs';
 import { cloudView, sendToCloud, wantCloud } from './sources/claude-cloud.mjs';
 import { claudeCodeRoot, syncClaudeCode } from './sources/claude-code.mjs';
 import { codexRoot, syncCodex } from './sources/codex.mjs';
+import { grokFiles, grokWindow, syncGrok } from './sources/grok.mjs';
 import { walk } from './sources/jsonl.mjs';
 import { CLOUD, addMessages, addUsage, arrived, asking, statusOf, summarize, titleFrom, upsertChat } from './store.mjs';
 
 /** The chats that can be written back to, and how to read what the tool saved. */
-const SAME = { 'claude-code': (f) => syncClaudeCode(f), codex: (f) => syncCodex(f), antigravity: () => syncAntigravity(), [CLOUD]: () => {} };
+const SAME = { 'claude-code': (f) => syncClaudeCode(f), codex: (f) => syncCodex(f), antigravity: () => syncAntigravity(), grok: (f) => syncGrok(f), [CLOUD]: () => {} };
 /** What the AI may do in this chat: your choice for it, or the one in Settings. */
 const mayOf = (id) => kvGet(`may:${id}`) || settings().may;
 /**
@@ -95,6 +96,8 @@ function openElsewhere(c) {
   if (w) return w.status && w.status !== 'idle' ? 'busy' : 'open';
   // A window that was closed in the middle leaves its chat “working”, so only a recent sign counts.
   if (statusOf(c) === 'working' && Date.now() - (c.updated_at || 0) < 90_000) return 'busy';
+  const g = c.source === 'grok' && grokWindow(c.native_id);
+  if (g && g.pid !== process.pid && alive(g.pid)) return 'open';
   return c.source === 'codex' && fs.existsSync(path.join(codexRoot(), 'thread-writer-locks', `${c.native_id}.lock`)) ? 'open' : null;
 }
 /** A number left behind by a crash can belong to another program by now. */
@@ -246,9 +249,10 @@ async function work(c, t) {
       addMessages(c.id, [{ mid: `a${t.id}`, role: 'assistant', text: r.text.trim(), ts: Date.now() }]);
       summarize(c.id);
     } else { await arrive(c, t); settle(chatOf(c.id)); }
-    // Claude Code and Codex write down what a turn used. For the others it's only known here.
+    // Claude Code, Codex and Grok Build write down what a turn used. For the others it's only known here.
     if (own || c.source === 'antigravity') addUsage({ id: `turn:${t.id}`, provider: c.provider, source: c.source, chatId: c.id, model: now.real, ts: Date.now(), ...r.usage });
-    end = { state: 'done' };
+    // It ended early, and Grok's own file doesn't say why.
+    end = r.cut && !own ? { state: 'failed', error: r.note } : { state: 'done' };
   } catch (e) {
     if (!own) await arrive(c, t, 0).catch(() => {});
     end = e.code === 'stopped' || t.ctl.signal.aborted ? { state: 'stopped' } : { state: 'failed', ...explain(c, e, now) };
@@ -284,7 +288,7 @@ async function arrive(c, t, ms = 3000) {
   const until = Date.now() + ms;
   // Looked up afterwards, because Codex moves a chat when it leaves the archive.
   const [root, depth] = c.source === 'codex' ? [path.join(codexRoot(), 'sessions'), 3] : [claudeCodeRoot(), 1];
-  const files = c.source === 'antigravity' ? [] : walk(root, depth, (n) => n.endsWith(`${c.native_id}.jsonl`)).map(([f]) => f);
+  const files = c.source === 'antigravity' ? [] : c.source === 'grok' ? grokFiles(c.native_id) : walk(root, depth, (n) => n.endsWith(`${c.native_id}.jsonl`)).map(([f]) => f);
   for (;;) {
     if (files.length || c.source === 'antigravity') await SAME[c.source](files);
     const p = place({ ...t, state: 'working' }, since(c.id, t.afterSeq));
@@ -293,12 +297,12 @@ async function arrive(c, t, ms = 3000) {
   }
 }
 
-const TOOL = { 'claude-code': 'Claude Code', codex: 'Codex', antigravity: 'Antigravity' };
+const TOOL = { 'claude-code': 'Claude Code', codex: 'Codex', antigravity: 'Antigravity', grok: 'Grok Build' };
 function explain(c, e, now) {
   const m = e.message || '', tool = TOOL[c.source], refused = now && !limitStop(c.provider, m) && refusedModel(m);
   if (e.gone) return { error: m, gone: true };
   if (refused) return { error: noModel(c.provider, now, refused) };
-  if (tool && /No conversation found|no rollout found|conversation\b.*\bnot found/i.test(m)) return { error: `${tool} no longer has this chat on this computer.`, gone: true };
+  if (tool && /No (?:conversation|session) found|no rollout found|conversation\b.*\bnot found/i.test(m)) return { error: `${tool} no longer has this chat on this computer.`, gone: true };
   if (tool && /model provider .* no longer configured/i.test(m)) return { error: 'This chat was written with another service than ChatGPT.', gone: true };
   if (tool && /already has an active writer/i.test(m)) return { error: `This chat is open in another ${tool} window. Close it there, then try again.` };
   return { error: m };

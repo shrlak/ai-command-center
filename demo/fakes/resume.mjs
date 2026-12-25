@@ -4,8 +4,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { createInterface } from 'node:readline';
 import { DatabaseSync } from 'node:sqlite';
-import { BY_ITSELF, CHATGPT, GEMINI, claudeName } from './models.mjs';
-import { broken, outOf, print, readAll, record, refused, wait } from './script.mjs';
+import { BY_ITSELF, CHATGPT, GEMINI, GROK, claudeName } from './models.mjs';
+import { NAME, answer, broken, edit, outOf, print, readAll, record, refused, signedOut, wait, works } from './script.mjs';
 
 const speak = async (text, onPiece) => { await wait(900); for (const piece of text.match(/\s*\S+/g) || []) { onPiece(piece); await wait(26); } };
 const iso = () => new Date().toISOString();
@@ -31,11 +31,12 @@ const WORK = {
   'chatgpt sensor-logger': { first: 'I’ll keep them in a folder on the card and send them once the Wi-Fi is back.', file: 'src/upload.c', run: 'make test', why: '', text: '// Failed uploads wait in /pending on the SD card.\n',
     ran: 'Done. Failed uploads now wait in `/pending` on the SD card, and the oldest one goes out first. The tests pass.\n\nShould I add this to pull request 14?', not: '', read: 'I can only read in this chat, so nothing has changed yet. I’d add a `/pending` folder on the card and send the oldest file first.' },
   'gemini robotics-site': { first: 'Thanks, that’s all I need.', file: 'photos.html', run: '', why: '', text: '<!doctype html><title>Photos</title>\n', ran: '', not: 'All 6 captions are in. Each photo also has a short description for screen readers.', read: 'I can only read in this chat. The captions go into `photos.html`, one under each photo.' },
+  'grok csv-tools': { first: 'I’ll measure it, so we know instead of guessing.', file: 'bench.py', run: 'python bench.py', why: '', text: 'import time\nfrom importer import read\n\nstart = time.perf_counter()\nread("big.csv")\nprint(f"{time.perf_counter() - start:.1f} s")\n',
+    ran: 'With 5 million rows it takes 19 seconds and stays under 90 MB of memory. So it grows with the file, but the memory doesn’t.', not: 'The measurement is in `bench.py`. I can’t run it in this chat. You can, with `python bench.py`.', read: 'I can only read in this chat, so I haven’t measured anything. From the code, the time grows with the number of rows and the memory stays the same.' },
 };
-const SAMPLE = { claude: 'Claude', chatgpt: 'ChatGPT', gemini: 'Gemini' };
 function plan(id, access) {
   const w = WORK[`${id} ${path.basename(process.cwd())}`];
-  if (!w) return [{ say: `This is the sample version, so I’m not connected to ${SAMPLE[id]}. Once you start the app normally and sign in, my real answer appears here.` }];
+  if (!w) return [{ say: `This is the sample version, so I’m not connected to ${NAME[id]}. Once you start the app normally and sign in, my real answer appears here.` }];
   if (access === 'read') return [{ say: w.read }];
   // Codex runs commands in its own closed box, so it can always test its changes.
   const run = w.run && (access === 'run' || id === 'chatgpt');
@@ -156,4 +157,55 @@ export async function agy(args, prompt) {
   }
   mark(0); db.close();
   say('SUCCESS', { response: `${said}\n`, usage: { input_tokens: 9900, cache_read_tokens: 50000, output_tokens: 900 } });
+}
+
+// ---- Grok Build ----
+const grokChats = () => path.join(process.env.GROK_HOME, 'sessions');
+const grokChat = (id) => (fs.existsSync(grokChats()) ? fs.readdirSync(grokChats()) : []).map((d) => path.join(grokChats(), d, id)).find((d) => fs.existsSync(path.join(d, 'summary.json')));
+/** One line of its file, the way Grok writes it. */
+const grokLine = (sid, update, more = {}, at = Date.now()) => ({ timestamp: Math.floor(at / 1000), method: /^(turn_completed|rewind_marker|retry_state)$/.test(update.sessionUpdate) ? '_x.ai/session/update' : 'session/update', params: { sessionId: sid, update, _meta: { agentTimestampMs: at, ...more } } });
+export const grokUser = (sid, text, promptIndex, modelId, at) => grokLine(sid, { sessionUpdate: 'user_message_chunk', content: { type: 'text', text }, _meta: { modelId, promptIndex } }, {}, at);
+export const grokText = (sid, text, at) => grokLine(sid, { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text } }, {}, at);
+export const grokEnd = (sid, model, n = {}, at = Date.now(), more = { stop_reason: 'end_turn' }) => { const usage = { inputTokens: 9000, cachedReadTokens: 7000, outputTokens: 600, reasoningTokens: 200, ...n }; return grokLine(sid, { sessionUpdate: 'turn_completed', prompt_id: randomUUID(), ...more, usage: { ...usage, modelUsage: { [model]: usage } } }, {}, at); };
+export const grokSummary = (sid, cwd, title, model, start, end = Date.now(), more = {}) => ({ info: { id: sid, cwd }, session_summary: title, generated_title: title, created_at: new Date(start).toISOString(), updated_at: new Date(end).toISOString(), last_active_at: new Date(end).toISOString(), num_messages: 2, current_model_id: model, ...more });
+export function grokForget(id) {
+  const dir = grokChat(id);
+  if (!dir) return print(`Session '${id}' not found.`);
+  fs.rmSync(dir, { recursive: true, force: true }); print(`Deleted session ${id}.`);
+}
+
+/** Every question makes a chat, or goes on with one. That's how the real tool does it, too. */
+export async function grok(args) {
+  const prompt = fs.readFileSync(given(args, '--prompt-file'), 'utf8'), cwd = given(args, '--cwd'), old = given(args, '-r'), sid = old || given(args, '-s'), fail = (message) => { print({ type: 'error', message, cwd }); process.stderr.write(`Error: ${message}\n`); process.exit(1); };
+  process.chdir(cwd);
+  await record('grok', args, prompt);
+  if (signedOut('grok')) fail('Not signed in. Run `grok login` to sign in, or set XAI_API_KEY.');
+  const dir = old ? grokChat(old) : path.join(grokChats(), encodeURIComponent(cwd), sid);
+  if (!dir) fail(`No session found with ID: ${old}`);
+  if (refused('grok', args)) fail(refused('grok', args));
+  // It keeps the model and the level of the chat.
+  const file = path.join(dir, 'updates.jsonl'), about = path.join(dir, 'summary.json'), was = old ? JSON.parse(fs.readFileSync(about, 'utf8')) : null, start = was ? Date.parse(was.created_at) : Date.now();
+  const model = given(args, '-m') || was?.current_model_id || GROK.currentModelId, level = given(args, '--effort') || was?.reasoning_effort || null;
+  const note = () => fs.writeFileSync(about, JSON.stringify({ ...grokSummary(sid, cwd, prompt.slice(0, 60), model, start), ...(old ? { generated_title: was.generated_title, session_summary: was.session_summary, session_kind: was.session_kind } : { session_kind: 'headless' }), git_remotes: was?.git_remotes, head_branch: was?.head_branch, reasoning_effort: level }));
+  fs.mkdirSync(dir, { recursive: true });
+  const turn = old ? linesOf(file).filter((l) => l.params.update.sessionUpdate === 'user_message_chunk').length : 0, never = args.filter((a, i) => args[i - 1] === '--deny'), access = !never.includes('Bash') ? 'run' : never.includes('Edit') ? 'read' : 'write';
+  add(file, grokUser(sid, prompt, turn, model)); note();
+  if (broken('grok')) {
+    await wait(700);
+    const said = outOf('grok'), inner = said.startsWith('Internal error: ') ? JSON.parse(said.slice(16)) : null;
+    add(file, grokEnd(sid, model, { inputTokens: 0, cachedReadTokens: 0, outputTokens: 0 }, Date.now(), inner ? { stop_reason: 'error', error: { code: -32603, message: 'Internal error', data: inner } } : { stop_reason: 'rate_limit', error: { code: -32003, message: 'Rate limited', data: `API error (status 429 Too Many Requests): ${said}` } }));
+    fail(said);
+  }
+  if (!old && works(prompt)) await edit();
+  const steps = old ? plan('grok', access) : [{ say: answer('grok', prompt) }], usage = { input_tokens: 2000, cache_read_input_tokens: 7000, cache_creation_input_tokens: 0, output_tokens: 600, reasoning_tokens: 200 };
+  for (const s of steps) {
+    if (s.say !== undefined) { await speak(s.say, (t) => print({ type: 'text', data: t })); add(file, grokText(sid, s.say)); print({ type: 'usage', usage }); continue; }
+    const call = { toolCallId: `call_${randomUUID().slice(0, 8)}`, title: s.file ? 'write' : 'run_terminal_command', kind: s.file ? 'edit' : 'execute' }, rawInput = s.file ? { file_path: s.file } : { command: s.run };
+    print({ type: 'tool_call', ...call, status: 'pending', toolName: call.title, rawInput, content: [], locations: [] }); add(file, grokLine(sid, { sessionUpdate: 'tool_call', ...call, rawInput, status: 'pending' }));
+    await wait(1500);
+    if (s.file) save(s);
+    print({ type: 'tool_call_update', toolCallId: call.toolCallId, status: 'completed', content: [], rawOutput: null, locations: [] }); add(file, grokLine(sid, { sessionUpdate: 'tool_call_update', toolCallId: call.toolCallId, status: 'completed' }));
+  }
+  add(file, grokEnd(sid, model)); note();
+  print({ type: 'end', stopReason: 'end_turn', sessionId: sid, requestId: randomUUID(), cwd, usage, num_turns: steps.length, modelUsage: {} });
 }

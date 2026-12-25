@@ -1,21 +1,23 @@
-// Runs one turn of Claude, ChatGPT or Gemini through its own command-line tool, on the user's plan.
+// Runs one turn of Claude, ChatGPT, Gemini or Grok through its own command-line tool, on the user's plan.
 // access: 'none' (just talk), 'read' (may read the project folder), 'write' (may also edit files in it), 'run' (and run commands there),
 // 'all' (anything on this computer, and nobody asks first).
 // resume: goes on with one of the tool's own chats and saves it there. Without it, nothing is saved.
 // model, level: which model, and how much it thinks. Left out, the tool decides. See web/js/pick.js.
+import { randomUUID } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
+import { CliError, lastLine, parseLine, providerBin, run } from './cli.mjs';
 import { DATA_DIR, PROVIDERS, SCRATCH_DIR } from './config.mjs';
-import { lastLine, parseLine, providerBin, run } from './cli.mjs';
 import { claudeWindows, recordLimits } from './limit-store.mjs';
 import { rememberOwn } from './sources/antigravity.mjs';
+import { notOwn, own as ownGrok, ownSessions } from './sources/grok.mjs';
 
 const TURN_LIMIT = 15 * 60_000;
 export const MODEL_NAME = /^[\w][\w.:\-[\]() ]{0,80}$/;
 /** The tools' own words when they don't take the model you picked. 'old': a newer version of the tool would. */
 export function refusedModel(text) {
   if (/does not support this model; version|model requires a newer version/i.test(text)) return 'old';
-  return /issue with the selected model|Claude \w+ is not available with the Claude|model is not supported when using Codex|model [`'"][^`'"]+[`'"] does not exist|invalid model selection|requested model is not available/i.test(text) ? 'no' : null;
+  return /issue with the selected model|Claude \w+ is not available with the Claude|model is not supported when using Codex|model [`'"][^`'"]+[`'"] does not exist|invalid model selection|requested model is not available|unknown model id/i.test(text) ? 'no' : null;
 }
 
 const LONG_TURN = 2 * 60 * 60_000; // work in a chat of your own can take a while, and you can stop it
@@ -24,8 +26,8 @@ const limitOf = (access) => (access === 'all' ? LONG_TURN : TURN_LIMIT);
 const clip = (s, n = 60) => { s = String(s || '').replace(/\s+/g, ' ').trim(); return s.length > n ? `${s.slice(0, n - 1).trimEnd()}…` : s; };
 
 const FILE_NAMES = { Read: 'Reading', Grep: 'Searching', Glob: 'Looking for', Edit: 'Editing', Write: 'Writing', NotebookEdit: 'Editing' };
-/** What Antigravity is doing, from the name of its tool. */
-const STEPS = [[/web|url|browser/, 'Looking on the web'], [/^(read|view|list|glob)/, 'Reading files'], [/search|grep|find/, 'Searching files'], [/write|edit|replace/, 'Editing files'], [/command/, 'Running a command']];
+/** What Antigravity or Grok is doing, from the name of its tool. */
+const STEPS = [[/todo|plan/, 'Making a plan'], [/web|url|browser/, 'Looking on the web'], [/^(read|view|list|glob)/, 'Reading files'], [/write|edit|replace/, 'Editing files'], [/search|grep|find/, 'Searching files'], [/command/, 'Running a command']];
 export const stepWords = (tool) => STEPS.find(([name]) => name.test(tool || ''))?.[1] || 'Working';
 const base = (p) => String(p || '').split(/[\\/]/).pop();
 
@@ -164,7 +166,88 @@ async function gemini(bin, { prompt, cwd, access, model, resume, signal, onRead,
   return { text: (result.response || text).trim(), usage: used.input || used.output ? used : { input: u.input_tokens || 0, cached: u.cache_read_tokens || 0, output: u.output_tokens || 0 } };
 }
 
-const RUN = { claude, chatgpt, gemini };
+/**
+ * Grok's own list of tools is no lock: a single name it doesn't know opens all of them again. So what isn't allowed is refused by rule as well.
+ * Its closed box, this folder only, is chosen when a chat starts and stays that way, and chats of your own have none. In those, files outside the folder
+ * are refused by rule, and commands don't run at all.
+ */
+export function grokLimits(access, cwd, resume) {
+  if (access === 'all') return ['--always-approve'];
+  const never = (names) => names.flatMap((n) => ['--deny', n]);
+  if (access === 'run' && !resume) return ['--always-approve', '--sandbox', 'workspace', '--disallowed-tools', 'search_tool,use_tool', ...never(['MCPTool'])];
+  const edits = access === 'write' || access === 'run';
+  const how = !edits ? ['--always-approve'] : resume ? ['--permission-mode', 'dontAsk', '--allow', `Edit(${cwd}/**)`, '--allow', `Write(${cwd}/**)`] : ['--always-approve', '--sandbox', 'workspace'];
+  return [...how, '--tools', access === 'none' ? 'todo_write' : `read_file,grep,list_dir${edits ? ',search_replace,write' : ''}`, '--disallowed-tools', 'search_tool,use_tool,Agent',
+    ...never(['MCPTool', 'Bash', ...(edits ? [] : ['Edit', 'Write']), ...(access === 'none' ? ['Read', 'Grep', 'WebFetch'] : [])])];
+}
+/** Extras that Grok asks a model for on its own around every turn: a recap, a title, suggestions for the next question. They'd come out of the plan as well. */
+const NO_EXTRAS = { GROK_SESSION_RECAP: '0', GROK_TURN_SUMMARY: '0', GROK_TITLE_REFRESH: '0', GROK_PROMPT_SUGGESTIONS: '0', GROK_DISABLE_AUTOUPDATER: '1' };
+/** What it does, and with what: “Reading notes.md”. */
+function grokStep({ toolName, title, rawInput }) {
+  const i = rawInput && typeof rawInput === 'object' ? rawInput : {}, words = stepWords(toolName || title), file = base(i.target_file || i.file_path || i.path);
+  if (words === 'Running a command' && i.command) return `Running ${clip(i.command)}`;
+  if (words === 'Searching files' && i.pattern) return `Searching ${clip(i.pattern, 40)}`;
+  return file && /^(Reading|Editing) files$/.test(words) ? `${words.split(' ')[0]} ${file}` : words;
+}
+const ASKED = path.join(DATA_DIR, 'asked');
+const asking = new Set(); // sessions of questions that are being answered right now
+/** Grok saves everything. What this app asks for itself doesn't belong among your chats, so it's deleted afterwards, also what a crash left behind. */
+async function tidy(bin) {
+  for (const id of ownSessions().filter((x) => !asking.has(x))) {
+    const r = await run(bin, ['sessions', 'delete', id], { cwd: SCRATCH_DIR, timeout: 10_000 }).catch(() => null);
+    if (r && (r.code === 0 || /not found|no session/i.test(`${r.stdout}${r.stderr}`))) notOwn(id);
+  }
+}
+
+async function grok(bin, { prompt, cwd, access, model, level, resume, signal, onRead, onText, onActivity }) {
+  // Grok takes a question from a file, not from what a program hands it. Only you can read this one, and it's gone after the turn.
+  const chat = resume || randomUUID(), file = path.join(ASKED, `${randomUUID()}.txt`);
+  const args = ['--prompt-file', file, '--output-format', 'streaming-json', '--no-auto-update', '--cwd', cwd, ...grokLimits(access, cwd, resume), ...(resume ? ['-r', resume] : ['-s', chat]), ...(model ? ['-m', model] : []), ...(level ? ['--effort', level] : [])];
+  let text = '', part = -1, next = true, end, failed, refused = false;
+  const onLine = (line) => {
+    const d = parseLine(line);
+    if (d?.type === 'error') { failed = d.message; return; }
+    if (/^(text|thought|tool_call)$/.test(d?.type)) onRead();
+    if (d?.type === 'text') {
+      if (next && !String(d.data).trim()) return;
+      if (next) { next = false; text = ''; part++; }
+      text += d.data;
+      onText(text, part);
+    } else if (d?.type === 'tool_call') { next = true; onActivity(grokStep(d)); }
+    else if (d?.type === 'tool_call_update') { if (d.status === 'failed') refused = true; }
+    else if (d?.type === 'usage') next = true;
+    else if (d?.type === 'end') end = d;
+  };
+  fs.mkdirSync(ASKED, { recursive: true, mode: 0o700 });
+  fs.writeFileSync(file, prompt, { mode: 0o600 });
+  if (!resume) { asking.add(chat); ownGrok(chat); }
+  let r;
+  try {
+    const go = () => run(bin, args, { cwd, env: NO_EXTRAS, timeout: resume ? LONG_TURN : limitOf(access), signal, onLine });
+    r = await go();
+    // Two Groks that close their boxes at the same moment can get in each other's way. The one that gave up hasn't done anything yet.
+    if (!end && !failed && /refusing to start/i.test(r.stderr)) { await new Promise((done) => setTimeout(done, 400)); r = await go(); }
+  } finally {
+    fs.rmSync(file, { force: true });
+    if (!resume) { asking.delete(chat); await tidy(bin); }
+  }
+  if (!end) throw new Error(grokError(failed || lastLine(r.stderr) || `Grok Build stopped without an answer (code ${r.code})`));
+  const cut = { cancelled: refused ? 'Grok stopped here, because the next step isn’t allowed in this chat.' : 'Grok stopped here.', max_tokens: 'The answer got too long, so it ends here.', max_turn_requests: 'Grok stopped here after many steps.' }[end.stopReason];
+  if (end.stopReason === 'cancelled' && signal?.aborted) throw new CliError('Stopped', { code: 'stopped' });
+  if (!text.trim()) throw new Error(cut || (end.stopReason === 'refusal' ? 'Grok didn’t want to answer this.' : 'Grok ended without an answer.'));
+  const u = end.usage || {};
+  return { text: text.trim(), note: cut, cut: !!cut, usage: { input: (u.input_tokens || 0) + (u.cache_creation_input_tokens || 0), cached: u.cache_read_input_tokens || 0, output: u.output_tokens || 0 } };
+}
+/** Grok packs in what its service says: “Internal error: { "message": "API error (status 402 Payment Required): …", "http_status": 402 }”. Its first line says what's wrong, what follows are ways out for its own window. */
+export function grokError(said) {
+  const inner = /"message":\s*("(?:[^"\\]|\\.)*")/.exec(said)?.[1], [, status, s] = /^(?:error: )?(?:API error \(status (\d+)[^)]*\): )?(?:[a-z]+(?:[-:][a-z]+)+: )?(.*)/i.exec(inner ? JSON.parse(inner) : said);
+  if (/^Not signed in/i.test(s)) return 'Grok Build isn’t signed in. Settings shows how.';
+  return `${status === '402' && !/credit|limit/i.test(s) ? 'You’re out of credits. ' : ''}${s}`.slice(0, 400);
+}
+/** What a crash left behind. */
+fs.rmSync(ASKED, { recursive: true, force: true });
+
+const RUN = { claude, chatgpt, gemini, grok };
 
 export async function askAgent(id, opts) {
   const bin = providerBin(id);

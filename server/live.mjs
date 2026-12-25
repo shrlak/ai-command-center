@@ -13,6 +13,7 @@ import { cloudCount, nextLoad, syncClaudeCloud } from './sources/claude-cloud.mj
 import { claudeCodeRoot, syncClaudeCode } from './sources/claude-code.mjs';
 import { codexRoot, isSession, syncCodex } from './sources/codex.mjs';
 import { downloadsFolder, maybeExport, syncDownloads } from './sources/downloads.mjs';
+import { grokSessions, syncGrok } from './sources/grok.mjs';
 import { syncImportFolder } from './sources/imports.mjs';
 import { CLOUD, front, listChats } from './store.mjs';
 import { sample, systemNow } from './system.mjs';
@@ -36,6 +37,7 @@ const sources = [
   { key: 'cowork', name: 'Claude Cowork', provider: 'claude', folders: () => [coworkRoot()], read: syncCowork, only: (n) => (coworkFile(n) ? 'file' : n.split('/').length <= 3 && (!/\.[a-z]+$/i.test(n) || n.endsWith('/spaces.json')) ? 'all' : null) },
   { key: 'codex', name: 'Codex', provider: 'chatgpt', folders: () => ['sessions', 'archived_sessions'].map((d) => path.join(codexRoot(), d)), read: syncCodex, only: (n) => (isSession(n) ? 'file' : /\.[a-z]+$/i.test(n) ? null : 'all') },
   { key: 'antigravity', name: 'Antigravity', provider: 'gemini', folders: () => [antigravityRoot()], read: () => { try { return syncAntigravity(); } finally { agyRead = agyMark(); } }, only: (n) => (/conversation_summaries\.db/.test(n) ? agyRead !== agyMark() && 'all' : /transcript\.jsonl$/.test(n) || !/\.[a-z]+$/i.test(n) ? 'all' : null) },
+  { key: 'grok', name: 'Grok Build', provider: 'grok', folders: () => [grokSessions()], read: syncGrok, only: (n) => (/^[^/]+\/[^/]+\/(updates\.jsonl|summary\.json)$/.test(n) ? 'file' : /^[^/]+(\/[^/]+)?$/.test(n) ? 'all' : null) },
   { key: 'imports', name: 'Import folder', folders: () => [IMPORT_DIR], read: syncImportFolder, only: () => 'all', settle: 2.5 * SEC },
   { key: 'downloads', name: 'Downloads', folders: downloadsFolder, read: syncDownloads, only: (n) => (maybeExport(n) ? 'all' : null), settle: 2.5 * SEC },
 ].map((s) => ({ ...s, watchers: new Map(), files: new Set(), all: false, busy: false, error: null, why: null, changedAt: null, checkedAt: null, asked: 0, fails: 0 }));

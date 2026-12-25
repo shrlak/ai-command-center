@@ -7,23 +7,27 @@ import { q, tx } from '../db.mjs';
 
 const CHUNK = 4 * 1024 * 1024;
 
-const sameAs = (saved, stat) => !!saved && saved.size === stat.size && saved.mtime === Math.floor(stat.mtimeMs);
+/** Is this file as it was when it was last read? */
+export const same = (old, stat) => !!old && old.size === stat.size && old.mtime === Math.floor(stat.mtimeMs);
+/** What's kept about a file that is read as a whole. */
+export const saved = (file) => { const r = q('SELECT size, mtime, state FROM files WHERE path = ?').get(file); return r && { ...r, state: JSON.parse(r.state || '{}') }; };
+export const remember = (file, stat, state) => q('INSERT INTO files (path, offset, size, mtime, state) VALUES (?, 0, ?, ?, ?) ON CONFLICT(path) DO UPDATE SET size = excluded.size, mtime = excluded.mtime, state = excluded.state').run(file, stat.size, Math.floor(stat.mtimeMs), JSON.stringify(state));
 
 const LARGEST = 1024 ** 3;
 const unzstd = zlib.zstdDecompress && promisify(zlib.zstdDecompress);
 /** The content of a compressed session file, or null when it was read before or can't be opened. */
 export async function unpack(file, stat) {
-  if (!unzstd || sameAs(q('SELECT size, mtime FROM files WHERE path = ?').get(file), stat)) return null;
+  if (!unzstd || same(q('SELECT size, mtime FROM files WHERE path = ?').get(file), stat)) return null;
   try { return await unzstd(await fs.promises.readFile(file), { maxOutputLength: LARGEST }); } catch { return null; }
 }
 
 /** Returns true when something new was read. A compressed file comes with its whole content in `unpacked`. */
 export function readNew(file, stat, freshState, handle, unpacked = null) {
-  const saved = q('SELECT offset, size, mtime, state FROM files WHERE path = ?').get(file);
+  const was = q('SELECT offset, size, mtime, state FROM files WHERE path = ?').get(file);
   const mtime = Math.floor(stat.mtimeMs);
-  if (sameAs(saved, stat)) return false;
-  let offset = saved?.offset ?? 0;
-  let state = saved?.state ? JSON.parse(saved.state) : null;
+  if (same(was, stat)) return false;
+  let offset = was?.offset ?? 0;
+  let state = was?.state ? JSON.parse(was.state) : null;
   const end = unpacked ? unpacked.length : stat.size;
   if (!state || unpacked || end < offset) { offset = 0; state = freshState(); }
   const fd = unpacked ? null : fs.openSync(file, 'r');

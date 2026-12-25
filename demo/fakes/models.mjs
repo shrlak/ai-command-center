@@ -29,3 +29,8 @@ export const CHATGPT = [
 const agy = (id, name, levels) => levels.map((l) => `gemini-9-${id}-${l}\tGemini ${name} (${{ low: 'Low', medium: 'Medium', high: 'High', xhigh: 'XHigh' }[l]})`);
 /** One line for each pair of model and level. The first one of a model is what Google suggests. */
 export const GEMINI = [...agy('neon', 'Neon', ['high', 'medium', 'low', 'xhigh']), ...agy('carbon', 'Carbon', ['medium', 'high', 'low']), ...agy('helium', 'Helium', ['high', 'medium', 'low']), 'gemini-pro-orchestrator\tOrchestrator (Neon)', 'claude-sample-low\tClaude Sample (Low)'].join('\n');
+
+const LABEL = { low: 'Low', medium: 'Medium', high: 'High', xhigh: 'Extra high' };
+const grok = (modelId, name, description, levels, own) => ({ modelId, name, description, _meta: { totalContextTokens: 256000, supportsReasoningEffort: true, reasoningEffort: own, reasoningEfforts: levels.map((l) => ({ id: l, value: l, label: LABEL[l], description: THINKS[l], default: l === own })) } });
+/** Grok says hello with this list. The model that it uses by itself is named next to it. */
+export const GROK = { currentModelId: 'grok-9.6', availableModels: [grok('grok-9.6', 'Grok 9.6', 'The newest model, for coding and everyday questions.', ['low', 'medium', 'high', 'xhigh'], 'high'), grok('grok-9.5', 'Grok 9.5', 'The model before this one.', ['low', 'medium', 'high'], 'high')] };

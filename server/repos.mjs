@@ -106,7 +106,7 @@ const lookedAt = new Map(), running = new Map();
 const NEXT = String.fromCharCode(path.sep.charCodeAt(0) + 1); // every path in a folder is between the folder with “/” and the folder with this
 
 /** Tools whose chats have a folder on this computer. */
-const FOLDERED = `'claude-code', 'codex', 'antigravity', 'cowork'`;
+const FOLDERED = `'claude-code', 'codex', 'antigravity', 'cowork', 'grok'`;
 /** Gives the chats of a folder its repository, also those in its worktrees. A mere note doesn't replace what a chat has. */
 function hand(folder, repo, note = false) {
   let n = 0;

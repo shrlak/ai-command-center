@@ -10,7 +10,9 @@ import { sampleCloud } from './cloud.mjs';
 import { startFakeApis } from './fake-apis.mjs';
 import { startFakeMailbox } from './fake-mailbox.mjs';
 import { available, numbers } from './fakes/system/numbers.mjs';
-import { LOGGER, answer } from './fakes/script.mjs';
+import { GROK } from './fakes/models.mjs';
+import { grokEnd, grokSummary, grokText, grokUser } from './fakes/resume.mjs';
+import { LOGGER, NAME as AI, answer } from './fakes/script.mjs';
 
 const MIN = 60_000, HOUR = 60 * MIN, DAY = 24 * HOUR;
 const iso = (t) => new Date(t).toISOString();
@@ -37,9 +39,9 @@ export async function prepare({ dir = ownFolder(), live = true } = {}) {
   const at = (...p) => path.join(dir, ...p);
   const now = Date.now();
   const apis = await startFakeApis(), mail = live ? await startFakeMailbox() : null;
-  Object.assign(process.env, { ACC_DEMO: '1', ...(live && { ACC_PACE: '0.2' }), ACC_HOME: at('home'), CLAUDE_CONFIG_DIR: at('claude'), CODEX_HOME: at('codex'), ACC_CLAUDE_APP_DIR: at('claude-app'), ACC_DOWNLOADS: at('downloads'), ACC_AGY_DIR: at('antigravity'), ACC_GITHUB_API: apis.url, ACC_CLOUDFLARE_API: apis.url, ACC_SYSTEM_TOOLS: path.join(import.meta.dirname, 'fakes', 'system'), ACC_FAKE_SYSTEM: at('system.json'), ACC_FAKE_WORLD: at('world.json') });
+  Object.assign(process.env, { ACC_DEMO: '1', ...(live && { ACC_PACE: '0.2' }), ACC_HOME: at('home'), CLAUDE_CONFIG_DIR: at('claude'), CODEX_HOME: at('codex'), ACC_CLAUDE_APP_DIR: at('claude-app'), ACC_DOWNLOADS: at('downloads'), ACC_AGY_DIR: at('antigravity'), GROK_HOME: at('grok'), ACC_GITHUB_API: apis.url, ACC_CLOUDFLARE_API: apis.url, ACC_SYSTEM_TOOLS: path.join(import.meta.dirname, 'fakes', 'system'), ACC_FAKE_SYSTEM: at('system.json'), ACC_FAKE_WORLD: at('world.json') });
   const fake = (n) => path.join(import.meta.dirname, 'fakes', `${n}.mjs`);
-  write(at('home', 'settings.json'), JSON.stringify({ name: 'You', githubToken: 'sample', cloudflareToken: 'sample', ...(mail && { mailbox: { url: mail.url, keys: { app: 'sample', claude: 'sample-address', chatgpt: 'sample-address', gemini: 'sample-address' }, account: { id: 'acc1', name: 'Sample account' }, at: now } }), binPaths: { claude: fake('claude'), chatgpt: fake('codex'), gemini: fake('agy') }, plans: { claude: { name: 'Claude Pro', price: null, renewsOn: 4 }, chatgpt: { name: 'ChatGPT Plus', price: null, renewsOn: 18 }, gemini: { name: 'Google AI Pro', price: null, renewsOn: 27 } } }));
+  write(at('home', 'settings.json'), JSON.stringify({ name: 'You', githubToken: 'sample', cloudflareToken: 'sample', ...(mail && { mailbox: { url: mail.url, keys: { app: 'sample', claude: 'sample-address', chatgpt: 'sample-address', gemini: 'sample-address' }, account: { id: 'acc1', name: 'Sample account' }, at: now } }), binPaths: { claude: fake('claude'), chatgpt: fake('codex'), gemini: fake('agy'), grok: fake('grok') }, plans: { claude: { name: 'Claude Pro', price: null, renewsOn: 4 }, chatgpt: { name: 'ChatGPT Plus', price: null, renewsOn: 18 }, gemini: { name: 'Google AI Pro', price: null, renewsOn: 27 }, grok: { name: 'SuperGrok', price: null, renewsOn: 12 } } }));
   write(at('home', 'claude-limits.json'), JSON.stringify({ at: now - 6 * MIN, rate_limits: { five_hour: { used_percentage: 36, resets_at: Math.floor((now + 2.4 * HOUR) / 1000) }, seven_day: { used_percentage: 19, resets_at: Math.floor((now + 3.2 * DAY) / 1000) } } }));
 
   // Folders with projects in them: four repositories, two of which have the same name, and one folder without Git
@@ -178,6 +180,15 @@ export async function prepare({ dir = ownFolder(), live = true } = {}) {
   ]);
   agy.close();
 
+  // Grok Build
+  const gr = (cwd, title, start, turns, repo) => {
+    const sid = randomUUID(), dir = at('grok', 'sessions', encodeURIComponent(cwd), sid), model = GROK.currentModelId, end = start + turns.length * 2 * MIN;
+    write(path.join(dir, 'updates.jsonl'), lines(turns.flatMap(([you, ai], i) => { const t = start + i * 4 * MIN; return [grokUser(sid, you, i, model, t), grokText(sid, ai, t + 2 * MIN), grokEnd(sid, model, { inputTokens: 24000, outputTokens: 3100 }, t + 2 * MIN)]; })));
+    write(path.join(dir, 'summary.json'), JSON.stringify(grokSummary(sid, cwd, title, model, start, end, { head_branch: 'main', ...(repo && { git_root_dir: cwd, git_remotes: [`https://github.com/${repo}.git`] }) })));
+  };
+  gr(csv, 'Faster import for big files', now - 5.2 * HOUR, [['The import takes 40 seconds for a file with a million rows. Make it faster.', 'It now takes 4 seconds. The importer read the file twice and copied every row. Now it reads once and hands the rows on as they come.\n\nDo your files get bigger than that? Then I’d measure it with 5 million rows as well.']]);
+  gr(notes, 'Find the calibration notes', now - 6.2 * DAY, [['Where did I write down the calibration of the second sensor?', 'In `lab.md`, under October 9. The slope is 2.31 mV/kPa, and you noted that the zero point moves when the sensor gets warm.']], 'sample/notes');
+
   // Exports from the websites
   const gpt = (title, start, turns, more) => {
     const id = randomUUID();
@@ -223,9 +234,9 @@ export async function prepare({ dir = ownFolder(), live = true } = {}) {
   // Group chats, usage and projects go straight into the app's own database.
   const { q, kvSet } = await import('../server/db.mjs');
   const add = q('INSERT INTO usage (id, provider, source, chat_id, model, ts, input, cached, output) VALUES (?, ?, ?, NULL, ?, ?, ?, ?, ?)');
-  const shape = { claude: [52, 80, 61, 0, 24, 95, 120, 74, 66, 12, 31, 88, 104, 57], chatgpt: [20, 31, 0, 12, 0, 44, 38, 52, 29, 0, 18, 40, 27, 22], gemini: [11, 0, 16, 9, 0, 21, 14, 30, 12, 6, 0, 25, 19, 9] };
+  const shape = { claude: [52, 80, 61, 0, 24, 95, 120, 74, 66, 12, 31, 88, 104, 57], chatgpt: [20, 31, 0, 12, 0, 44, 38, 52, 29, 0, 18, 40, 27, 22], gemini: [11, 0, 16, 9, 0, 21, 14, 30, 12, 6, 0, 25, 19, 9], grok: [0, 0, 7, 12, 0, 9, 22, 15, 0, 8, 13, 17, 6, 11] };
   const noon = new Date(); noon.setHours(0, 5, 0, 0);
-  for (const [p, days] of Object.entries(shape)) days.forEach((k, i) => { if (k) add.run(`sample:${p}:${i}`, p, { claude: 'claude-code', chatgpt: 'codex', gemini: 'group-chat' }[p], { claude: 'claude-opus-9-6', chatgpt: 'gpt-9.6', gemini: 'gemini-9-neon-high' }[p], noon.getTime() - (13 - i) * DAY, k * 900, k * 2000, k * 100); });
+  for (const [p, days] of Object.entries(shape)) days.forEach((k, i) => { if (k) add.run(`sample:${p}:${i}`, p, { claude: 'claude-code', chatgpt: 'codex', gemini: 'group-chat', grok: 'grok' }[p], { claude: 'claude-opus-9-6', chatgpt: 'gpt-9.6', gemini: 'gemini-9-neon-high', grok: 'grok-9.6' }[p], noon.getTime() - (13 - i) * DAY, k * 900, k * 2000, k * 100); });
 
   const project = (name, folder, repo, cf = []) => { const id = randomUUID(); q('INSERT INTO projects (id, name, path, repo, cf_account, cf_kind, cf_name, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)').run(id, name, folder, repo, cf[0] || null, cf[1] || null, cf[2] || null, now); return id; };
   const loggerId = project('Sensor logger', logger, 'sample/sensor-logger');
@@ -240,7 +251,7 @@ export async function prepare({ dir = ownFolder(), live = true } = {}) {
     q('UPDATE rooms SET updated_at = ? WHERE id = ?').run(t, id);
     return id;
   };
-  const say = (id, step, n = 0) => answer(id, `<conversation>\npressure logger\n${`\n[${{ claude: 'Claude', chatgpt: 'ChatGPT', gemini: 'Gemini' }[id]}]\n`.repeat(n + 1)}\n</conversation>\n\n${{ discussion: 'Reply to the group', opening: 'Give your own first view', final: 'The discussion is over' }[step]}`);
+  const say = (id, step, n = 0) => answer(id, `<conversation>\npressure logger\n${`\n[${AI[id]}]\n`.repeat(n + 1)}\n</conversation>\n\n${{ discussion: 'Reply to the group', opening: 'Give your own first view', final: 'The discussion is over' }[step]}`);
   const roomId = room('The pressure logger drops samples whenever the SD card is slow', now - 24 * MIN, loggerId, [
     ['you', null, 'The pressure logger drops samples whenever the SD card is slow. Find out why, and agree on a fix I can test this week.'],
     ...['claude', 'chatgpt', 'gemini'].map((p) => [p, 'opening', say(p, 'opening')]),

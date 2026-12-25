@@ -92,6 +92,17 @@ export function antigravityWindows(answer) {
   });
 }
 
+/** What `/usage` in Grok shows: how much of the week or the month is used. A zero is left out of its answer. */
+export function grokWindows(answer) {
+  const c = answer?.config, period = c?.currentPeriod, cents = (o) => Math.abs(o?.val || 0), limit = cents(c?.monthlyLimit), more = cents(c?.onDemandCap);
+  const used = c?.creditUsagePercent ?? (limit ? (cents(c.used) / limit) * 100 : period ? 0 : null);
+  if (used == null) return [];
+  const start = Date.parse(period?.start || c.billingPeriodStart), end = Date.parse(period?.end || c.billingPeriodEnd) || null;
+  const label = /week/i.test(period?.type) ? 'Weekly' : /month/i.test(period?.type) || !(end > start) ? 'Monthly' : windowName(Math.round((end - start) / 60_000));
+  // What you allow Grok to spend once the plan is used up.
+  return [{ key: 'grok', label, used, resetsAt: end }, ...(more ? [{ key: 'other:extra', label: 'Extra usage', used: (cents(c.onDemandUsed) / more) * 100, resetsAt: end }] : [])];
+}
+
 const MONTHS = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec'];
 /** The moment a clock in `zone` shows this date and time. Without a zone, this computer's clock counts. */
 function at(year, month, day, hour, minute, zone) {

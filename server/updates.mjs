@@ -1,4 +1,4 @@
-// Keeps Claude Code, Codex and Antigravity CLI current, each with its own official update command.
+// Keeps Claude Code, Codex, Antigravity CLI and Grok Build current, each with its own official update command.
 import os from 'node:os';
 import { hold, inUse, providerBin, run } from './cli.mjs';
 import { PROVIDERS, SCRATCH_DIR, settings } from './config.mjs';

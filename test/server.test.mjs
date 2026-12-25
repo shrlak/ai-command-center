@@ -32,8 +32,8 @@ test('tokens go in and never come back', async () => {
 });
 test('chats from all sources, with the right status', async () => {
   const { chats, counts } = await a.get('chats');
-  assert.deepEqual(new Set(chats.map((c) => c.source)), new Set(['claude-code', 'codex', 'antigravity', 'chatgpt-export', 'claude-export', 'gemini-export', 'cowork']));
-  assert.equal(counts.working, 1); assert.equal(counts.waiting, 4); assert.equal(counts.done, 2, 'one archived in Codex, one in ChatGPT');
+  assert.deepEqual(new Set(chats.map((c) => c.source)), new Set(['claude-code', 'codex', 'antigravity', 'chatgpt-export', 'claude-export', 'gemini-export', 'cowork', 'grok']));
+  assert.equal(counts.working, 1); assert.equal(counts.waiting, 5); assert.equal(counts.done, 2, 'one archived in Codex, one in ChatGPT');
   const w = chats.find((c) => c.status === 'working');
   assert.deepEqual(w.tasks, { done: 3, total: 5 });
   await a.post('chat/mark', { id: w.id, done: true });
@@ -43,14 +43,14 @@ test('chats from all sources, with the right status', async () => {
   // What came with an export never waits for you, however new it is.
   assert.deepEqual(new Set(chats.filter((c) => c.source.endsWith('-export')).map((c) => c.status)), new Set(['quiet', 'done']));
   const coding = await a.get('chats?kind=coding'), regular = await a.get('chats?kind=regular');
-  assert.deepEqual(new Set(coding.chats.map((c) => c.source)), new Set(['claude-code', 'codex', 'antigravity']));
+  assert.deepEqual(new Set(coding.chats.map((c) => c.source)), new Set(['claude-code', 'codex', 'antigravity', 'grok']));
   assert.equal(coding.counts.all + regular.counts.all, counts.all); assert.ok(regular.chats.some((c) => c.source === 'cowork'));
 });
 test('a chat is new until you’ve read it, and again with the next reply', async () => {
   const look = async () => { const [c, l] = await Promise.all([a.get('chats?limit=200'), a.get('live')]); assert.equal(l.waiting, c.counts.unread); assert.equal(c.chats.filter((x) => x.unread).length, c.counts.unread); return { n: c.counts.unread, of: (id) => c.chats.find((x) => x.id === id).unread }; };
   const { addMessages, summarize, upsertChat } = await import('../server/store.mjs');
-  const at = await look(), { id, provider, source } = (await a.get('chats?status=waiting')).chats[0], set = (more) => upsertChat({ id, provider, source, nativeId: '-', ...more }); assert.equal(at.n, 4); assert.equal(at.of(id), true);
-  await a.post('chat/read', { id, on: true }); assert.equal((await look()).of(id), false); assert.equal((await look()).n, 3); assert.equal((await a.get(`chat?id=${encodeURIComponent(id)}`)).chat.status, 'waiting', 'it’s still your turn');
+  const at = await look(), { id, provider, source } = (await a.get('chats?status=waiting')).chats[0], set = (more) => upsertChat({ id, provider, source, nativeId: '-', ...more }); assert.equal(at.n, 5); assert.equal(at.of(id), true);
+  await a.post('chat/read', { id, on: true }); assert.equal((await look()).of(id), false); assert.equal((await look()).n, 4); assert.equal((await a.get(`chat?id=${encodeURIComponent(id)}`)).chat.status, 'waiting', 'it’s still your turn');
   const reply = (mid, text, more) => { addMessages(id, [{ mid, role: 'assistant', text, ts: Date.now() }]); set({ turn: 'waiting', updatedAt: Date.now(), ...more }); summarize(id); };
   reply('new1', 'One'); assert.equal((await look()).of(id), false, 'you’re looking at it');
   await a.post('chat/read', { id, on: false }); set({ updatedAt: Date.now() + 5 }); assert.equal((await look()).of(id), false, 'nothing new was said');
@@ -70,9 +70,9 @@ test('the widget’s one number is the week once that stops you first', async ()
   assert.deepEqual([week(64, 14), week(64, 0), week(0, 0), week(null, 80)], [true, true, true, true]);
   assert.equal(of(null, null), null); assert.equal(of(20, null).left, 20);
 });
-test('limits of all three plans, and the widget’s summary', async () => {
+test('limits of all plans, and the widget’s summary', async () => {
   const l = await a.get('live');
-  assert.deepEqual(Object.values(l.limits).map((x) => [x.name, x.short.left, x.long.left, x.now.left]), [['Claude', 64, 81, 64], ['ChatGPT', 88, 42, 88], ['Gemini', 91, 74, 91]]);
+  assert.deepEqual(Object.values(l.limits).map((x) => [x.name, x.short?.left, x.long.left, x.now.left]), [['Claude', 64, 81, 64], ['ChatGPT', 88, 42, 88], ['Gemini', 91, 74, 91], ['Grok', undefined, 69, 69]]);
   assert.equal(l.sessions[0].kind, 'chat');
   process.env.ACC_FAKE_SPEED = '1';
   const { id } = await a.post('rooms', { seats: SEATS, rounds: 0, lead: 'claude', text: WORK });

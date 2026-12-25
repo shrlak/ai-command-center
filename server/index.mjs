@@ -33,14 +33,15 @@ class Bad extends Error {}
 const need = (v, message) => { if (!v) throw new Bad(message); return v; };
 
 function usage(days) {
+  const ids = Object.keys(PROVIDERS).filter(limits.here);
   const from = new Date(); from.setHours(0, 0, 0, 0); from.setDate(from.getDate() - (days - 1));
   const list = [];
   const index = {};
-  for (let i = 0; i < days; i++) { const d = new Date(from); d.setDate(d.getDate() + i); const key = dayKey(d); index[key] = list.push({ day: key, claude: 0, chatgpt: 0, gemini: 0 }) - 1; }
+  for (let i = 0; i < days; i++) { const d = new Date(from); d.setDate(d.getDate() + i); const key = dayKey(d); index[key] = list.push({ day: key, ...Object.fromEntries(ids.map((id) => [id, 0])) }) - 1; }
   const models = {};
   for (const u of q('SELECT provider, model, source, ts, input, cached, output FROM usage WHERE ts >= ?').all(from.getTime())) {
     const i = index[dayKey(new Date(u.ts))];
-    if (i === undefined) continue;
+    if (i === undefined || !ids.includes(u.provider)) continue;
     list[i][u.provider] += u.input + u.output;
     const k = `${u.provider}|${u.model || ''}|${u.source}`;
     const m = (models[k] ??= { provider: u.provider, model: u.model, source: u.source, input: 0, cached: 0, output: 0, replies: 0 });
@@ -86,7 +87,7 @@ function applySettings(b) {
 export function live() {
   const chats = listChats({ status: 'working', limit: 6 });
   const groups = rooms.listRooms().filter((r) => r.status === 'running').map((r) => ({ kind: 'group', id: r.id, title: r.title, detail: r.stage || 'Starting', providers: rooms.writing(r.id), tasks: null }));
-  const limitsNow = Object.fromEntries(Object.keys(PROVIDERS).map((id) => {
+  const limitsNow = Object.fromEntries(Object.keys(PROVIDERS).filter(limits.ringed).map((id) => {
     const l = limitsFor(id).filter((w) => !w.expired && w.left != null);
     const view = (w) => w && { label: w.label, left: w.left, resetsAt: w.resetsAt, checkedAt: w.checkedAt };
     const short = view(l.find((w) => /hour|minute|daily/i.test(w.label))) || null, long = view(l.find((w) => /week|month/i.test(w.label))) || null;
@@ -148,7 +149,7 @@ const routes = {
   'GET /api/github': ({ query }) => places.githubStatus(!!query.fresh),
   'GET /api/cloudflare': ({ query }) => places.cloudflare(!!query.fresh),
   'POST /api/settings': ({ body }) => { applySettings(body); return publicSettings(); },
-  'POST /api/limits/check': async ({ body }) => limits.checkProvider(provider(body.provider)),
+  'POST /api/limits/check': async ({ body }) => limits.checkProvider(provider(body.provider), { now: true }),
   'POST /api/limits/claude-now': async () => { try { return await limits.checkClaudeNow(); } catch (e) { throw new Bad(e.message); } },
   'GET /api/mailbox': () => mail.mailbox(),
   'POST /api/mailbox/setup': async ({ body }) => {
@@ -213,7 +214,7 @@ export function createServer(port) {
 export { applySettings };
 
 /** The limit checks remember each tool's version, so they look again. */
-const toolChanged = (id) => { limits.checkProvider(id).catch(() => {}); };
+const toolChanged = (id) => { limits.checkProvider(id, { now: true }).catch(() => {}); };
 /** A tool that's too old for this app is updated right away. If that didn't help, it gets another try half an hour later. */
 const hurried = {};
 limits.whenOutdated((id) => {

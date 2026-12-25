@@ -84,8 +84,21 @@ It’s the stalls. A card may stay busy for up to **250 ms** on a single write. 
     work: `I updated \`src/logger.c\` as the group agreed: two buffers of 512 samples, and the card write is in the main loop.`,
     apply: `I updated \`src/logger.c\` as agreed.`,
   },
+  grok: {
+    opening: `This is a well-known problem with SD cards, not something about your board. The specification lets a card stay busy for up to **250 ms** on one write, and cheap cards use that.
+
+Loggers that cope with it all do the same: the interrupt fills buffers, and the main loop writes them. How often *your* card stalls is something only a test can tell.`,
+    discussion: [
+      `One thing nobody has named yet: reserve the space for the file at the start, with \`f_expand\`. The card then doesn’t have to look for free blocks while it logs, and that’s when many of the long stalls happen.`,
+      'PASS',
+    ],
+    reply: `Try it with two cards from different makers. Their stalls differ a lot, so one card alone doesn’t prove much.`,
+    final: `The group agrees: two buffers of 512 samples, writes in the main loop, and the file’s space is reserved at the start.`,
+    work: `I changed \`src/logger.c\`: two buffers of 512 samples, the card write is in the main loop, and overruns are counted.`,
+    apply: `I changed \`src/logger.c\` the way the group agreed.`,
+  },
 };
-const NAME = { claude: 'Claude', chatgpt: 'ChatGPT', gemini: 'Gemini' };
+export const NAME = { claude: 'Claude', chatgpt: 'ChatGPT', gemini: 'Gemini', grok: 'Grok' };
 
 export function stepOf(prompt) {
   const ask = prompt.trim().split('\n\n').pop();
@@ -168,6 +181,7 @@ export const refused = (id, args) => {
     claude: `There's an issue with the selected model (${model}). It may not exist or you may not have access to it. Run --model to pick a different model.`,
     chatgpt: `{"detail":"The '${model}' model is not supported when using Codex with a ChatGPT account."}`,
     gemini: `invalid model selection (--model "${model}" --effort ""): model ${model} is not recognized as a known model or custom model in settings\nAvailable models:\n  Gemini Neon (High)`,
+    grok: `Couldn't set model '${model}': Invalid params: "unknown model id". Run \`grok models\` to see what you can use.`,
   }[id];
 };
 /** What each tool says when the plan is used up. */
@@ -175,4 +189,6 @@ export const outOf = (id) => world()[id]?.says || {
   claude: `You've hit your 5-hour limit · resets ${clock(backAt('claude')).replace(/ (AM|PM)/, (_, h) => h.toLowerCase())} (${Intl.DateTimeFormat().resolvedOptions().timeZone})`,
   chatgpt: `You’ve hit your usage limit. Upgrade to Pro (https://chatgpt.com/explore/pro), visit https://chatgpt.com/settings/usage to purchase more credits or try again at ${clock(backAt('chatgpt'))}.`,
   gemini: `You've reached your quota limit. Resets ${clock(backAt('gemini'))}.`,
+  // The real tool passes on what the service said just like this.
+  grok: `Internal error: ${JSON.stringify({ message: 'API error (status 402 Payment Required): You have run out of credits or need a subscription.', http_status: 402 }, null, 2)}`,
 }[id];

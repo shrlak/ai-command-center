@@ -16,16 +16,20 @@ const GRACE = 45_000 * PACE;
 const TRIES = 3;
 
 // ---- Was it the plan's limit, and until when? ----
-/** The words of Claude Code, Codex and Antigravity when a plan is used up for now. */
+/** The words of Claude Code, Codex, Antigravity and Grok Build when a plan is used up for now. */
 const LIMIT = {
   claude: /You[’']ve (?:hit|reached) your|You[’']re out of (?:usage credits|extra usage)|(?:usage|hour|weekly|session|opus|sonnet) limit reached/i,
   chatgpt: /You[’']ve hit your usage limit/i,
   gemini: /You[’']ve reached your|quota (?:limit )?(?:reached|exhausted|exceeded|is used up)|exhausted your (?:quota|capacity)|out of quota|usage limit reached/i,
+  grok: /(?:rate|credit) limit for your plan|(?:usage|weekly|monthly) limit\b|out of credits|spending cap|status 402/i,
 };
 /** Waiting doesn't help here: money, an account or an administrator does. Or it has nothing to do with the plan. */
 const OTHER = /not your usage limit|spend(?:ing)? (?:limit|cap)|\$0|seat type|disabled|doesn[’']t include|requires usage credits|prepaid|(?:image|audio|speech|disk)[\w ]* quota/i;
+/** Grok speaks of credits when a week is used up, too. Without a plan it really means money. */
+const CREDITS = /credit|spending cap|status 402/i, hasPlan = () => limitsFor('grok').some((l) => l.key === 'grok');
+const atLimit = (provider, text) => !!LIMIT[provider]?.test(text) && (provider === 'grok' ? !CREDITS.test(text) || hasPlan() : !OTHER.test(text));
 /** It passes by itself soon. */
-const PASSING = /can[’']t be reached|overloaded|at capacity|high (?:demand|load)|temporarily|too many requests|retry limit|network|offline|connect|timed? ?out/i;
+const PASSING = /can[’']t be reached|overloaded|stopped responding|at capacity|high (?:demand|load)|temporarily|too many requests|retry limit|network|offline|connect|timed? ?out/i;
 
 const UNIT = { d: 24 * 60 * MIN, h: 60 * MIN, m: MIN, s: 1000 };
 /** "resets 5:40am (UTC)", "try again at Dec 27th, 2026 12:42 AM", "will reset after 2h15m", "Resets in 3 hours" */
@@ -49,7 +53,7 @@ function usedUp(provider, now = Date.now()) {
 /** null if the error has nothing to do with the plan's limit. Otherwise { at }, when it may go on. guess: nobody said when. */
 export function limitStop(provider, errorText, now = Date.now()) {
   const text = String(errorText || '');
-  if (!LIMIT[provider]?.test(text) || OTHER.test(text)) return null;
+  if (!atLimit(provider, text)) return null;
   const said = timeIn(text, now), known = usedUp(provider, now);
   if (!said && !known && /out of (?:usage credits|extra usage)/i.test(text)) return null;
   // If the week is used up as well, the end of the 5 hours doesn't help.
@@ -180,10 +184,15 @@ function codexStop(lines) {
   const full = [w?.primary, w?.secondary].filter((x) => x?.used_percent >= 100 && x.resets_at).map((x) => x.resets_at * 1000);
   return { at: full.length ? Math.max(...full) : timeIn(p.error.message || '', Date.parse(lines[i].timestamp) || Date.now()) };
 }
-/** { provider, at } if a Claude Code or Codex chat stopped at a limit and nobody went on with it since. at is null if the tool didn't say when. */
+/** Grok notes at the end of a turn why it ended. */
+function grokStop(lines) {
+  const d = lines.find((l) => /^(user_message_chunk|turn_completed)$/.test(l.params?.update?.sessionUpdate)), u = d?.params.update, text = [u?.error?.message, u?.error?.data?.message ?? u?.error?.data].filter((x) => typeof x === 'string').join(' ');
+  return u?.sessionUpdate === 'turn_completed' && (u.stop_reason === 'rate_limit' || atLimit('grok', text)) ? { at: timeIn(text, d.params._meta?.agentTimestampMs || Date.now()) } : null;
+}
+/** { provider, at } if a chat of Claude Code, Codex or Grok Build stopped at a limit and nobody went on with it since. at is null if the tool didn't say when. */
 export function stoppedAtLimit(source, nativeId) {
-  const how = { 'claude-code': [claudeStop, 'claude'], codex: [codexStop, 'chatgpt'] }[source];
-  const file = how && q("SELECT path FROM files WHERE substr(path, -length(?)) = ?").get(`${nativeId}.jsonl`, `${nativeId}.jsonl`)?.path;
+  const how = { 'claude-code': [claudeStop, 'claude'], codex: [codexStop, 'chatgpt'], grok: [grokStop, 'grok'] }[source], name = source === 'grok' ? `/${nativeId}/updates.jsonl` : `${nativeId}.jsonl`;
+  const file = how && q('SELECT path FROM files WHERE substr(path, -length(?)) = ?').get(name, name)?.path;
   if (!file || !fs.existsSync(file)) return null;
   const stop = how[0](lastLines(file));
   return stop && { provider: how[1], name: PROVIDERS[how[1]].name, ...stop };

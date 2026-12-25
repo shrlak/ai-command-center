@@ -14,11 +14,12 @@ const FILE = path.join(DATA_DIR, 'settings.json');
 
 for (const d of [DATA_DIR, IMPORT_DIR, SCRATCH_DIR]) fs.mkdirSync(d, { recursive: true, mode: 0o700 });
 
-/** oldest: the first version that knows everything this app asks of it. */
+/** oldest: the first version that knows everything this app asks of it. optional: it only shows up once its tool or chats are on this computer. */
 export const PROVIDERS = {
   claude: { id: 'claude', name: 'Claude', company: 'Anthropic', plan: 'Claude Pro', tool: 'Claude Code', bin: 'claude' },
   chatgpt: { id: 'chatgpt', name: 'ChatGPT', company: 'OpenAI', plan: 'ChatGPT Plus', tool: 'Codex', bin: 'codex' },
   gemini: { id: 'gemini', name: 'Gemini', company: 'Google', plan: 'Google AI Pro', tool: 'Antigravity CLI', bin: 'agy', oldest: '1.5.22', update: 'agy update' },
+  grok: { id: 'grok', name: 'Grok', company: 'xAI', plan: 'SuperGrok', tool: 'Grok Build', bin: 'grok', oldest: '1.0.0', update: 'grok update', optional: true },
 };
 
 /** What you allow, and what that means to the tools. With 'all' nobody asks first; with 'run' Claude does. */
@@ -33,12 +34,13 @@ const DEFAULTS = {
   ui: { appearance: 'auto', widget: true, widgetTitles: true, widgetMac: true, menuBar: true },
   may: 'all', // what the AIs may do in a folder, unless a chat has a choice of its own
   autoContinue: true, // what stopped at a plan's limit goes on by itself when the limit resets
-  updates: { auto: true }, // new versions of this app and of the three tools, by themselves
-  binPaths: { claude: '', chatgpt: '', gemini: '' },
+  updates: { auto: true }, // new versions of this app and of the AIs' tools, by themselves
+  binPaths: { claude: '', chatgpt: '', gemini: '', grok: '' },
   plans: {
     claude: { name: PROVIDERS.claude.plan, price: null, renewsOn: null },
     chatgpt: { name: PROVIDERS.chatgpt.plan, price: null, renewsOn: null },
     gemini: { name: PROVIDERS.gemini.plan, price: null, renewsOn: null },
+    grok: { name: PROVIDERS.grok.plan, price: null, renewsOn: null },
   },
 };
 

@@ -7,15 +7,11 @@ import { kvGet, kvSet, q, tx } from '../db.mjs';
 import { readAgain } from '../store.mjs';
 import { noteCoworkProjects } from './app-projects.mjs';
 import { readSession, saveSession } from './claude-code.mjs';
-import { breathe, walk } from './jsonl.mjs';
+import { breathe, remember, same, saved, walk } from './jsonl.mjs';
 
 const appFolder = () => process.env.ACC_CLAUDE_APP_DIR || (process.platform === 'darwin' ? path.join(HOME, 'Library', 'Application Support', 'Claude') : process.platform === 'win32' ? path.join(process.env.APPDATA || HOME, 'Claude') : path.join(HOME, '.config', 'Claude'));
 export const coworkRoot = () => path.join(appFolder(), 'local-agent-mode-sessions');
 export const claudeInfoRoot = () => path.join(appFolder(), 'claude-code-sessions');
-
-const saved = (file) => { const r = q('SELECT size, mtime, state FROM files WHERE path = ?').get(file); return r && { ...r, state: JSON.parse(r.state || '{}') }; };
-const remember = (file, stat, state) => q('INSERT INTO files (path, offset, size, mtime, state) VALUES (?, 0, ?, ?, ?) ON CONFLICT(path) DO UPDATE SET size = excluded.size, mtime = excluded.mtime, state = excluded.state').run(file, stat.size, Math.floor(stat.mtimeMs), JSON.stringify(state));
-const same = (old, stat) => old && old.size === stat.size && old.mtime === Math.floor(stat.mtimeMs);
 
 function about(file) {
   let d;

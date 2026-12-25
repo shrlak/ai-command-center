@@ -10,7 +10,7 @@ export const NODE = process.env.ACC_NODE || process.execPath;
 const WIN = process.platform === 'win32';
 const EXTRA_DIRS = WIN
   ? [path.join(process.env.APPDATA || '', 'npm'), path.join(process.env.LOCALAPPDATA || '', 'agy', 'bin'), path.join(HOME, '.local', 'bin')]
-  : [path.join(HOME, '.local/bin'), '/opt/homebrew/bin', '/usr/local/bin', path.join(HOME, '.npm-global/bin'), path.join(HOME, '.claude/local'), path.join(HOME, '.bun/bin'), path.join(HOME, '.volta/bin')];
+  : [path.join(HOME, '.local/bin'), '/opt/homebrew/bin', '/usr/local/bin', path.join(HOME, '.npm-global/bin'), path.join(HOME, '.claude/local'), path.join(HOME, '.grok/bin'), path.join(HOME, '.bun/bin'), path.join(HOME, '.volta/bin')];
 
 export function findBin(name) {
   const dirs = [...(process.env.PATH || '').split(path.delimiter), ...EXTRA_DIRS].filter(Boolean);
@@ -58,9 +58,9 @@ const SAFE_ARG = /^[\w .:\-[\]\\/,()@+=]*$/;
 export function childEnv() {
   const env = { ...process.env };
   // With an API key in the environment these tools bill per token instead of using the plan.
-  for (const k of ['ANTHROPIC_API_KEY', 'OPENAI_API_KEY', 'CODEX_API_KEY', 'GEMINI_API_KEY', 'GOOGLE_API_KEY']) delete env[k];
+  for (const k of ['ANTHROPIC_API_KEY', 'OPENAI_API_KEY', 'CODEX_API_KEY', 'GEMINI_API_KEY', 'GOOGLE_API_KEY', 'XAI_API_KEY', 'GROK_CODE_XAI_API_KEY', 'GROK_DEPLOYMENT_KEY']) delete env[k];
   // The same goes for settings that send a tool to another company's or your own server. Tests use one on purpose.
-  if (!env.ACC_OTHER_SERVICE) for (const k of ['ANTHROPIC_BASE_URL', 'ANTHROPIC_AUTH_TOKEN', 'ANTHROPIC_MODEL', 'CLAUDE_CODE_USE_BEDROCK', 'CLAUDE_CODE_USE_VERTEX', 'CLAUDE_CODE_USE_FOUNDRY', 'OPENAI_BASE_URL', 'GOOGLE_GEMINI_BASE_URL']) delete env[k];
+  if (!env.ACC_OTHER_SERVICE) for (const k of ['ANTHROPIC_BASE_URL', 'ANTHROPIC_AUTH_TOKEN', 'ANTHROPIC_MODEL', 'CLAUDE_CODE_USE_BEDROCK', 'CLAUDE_CODE_USE_VERTEX', 'CLAUDE_CODE_USE_FOUNDRY', 'OPENAI_BASE_URL', 'GOOGLE_GEMINI_BASE_URL', 'GROK_CLI_CHAT_PROXY_BASE_URL', 'GROK_XAI_API_BASE_URL', 'GROK_MODELS_BASE_URL', 'GROK_MODELS_LIST_URL', 'GROK_WS_URL', 'GROK_OIDC_ISSUER', 'GROK_AUTH_PROVIDER_COMMAND']) delete env[k];
   for (const k of Object.keys(env)) if (k === 'CLAUDECODE' || k === 'CLAUDE_CODE_SESSION_ID' || k === 'CLAUDE_CODE_CHILD_SESSION' || k === 'CLAUDE_CODE_ENTRYPOINT') delete env[k];
   env.PATH = [process.env.PATH, ...EXTRA_DIRS].filter(Boolean).join(path.delimiter);
   env.NO_COLOR = '1';

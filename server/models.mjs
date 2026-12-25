@@ -88,6 +88,20 @@ export function agyModelList(text) {
   const leveled = list.some((m) => m.levels.length);
   return list.map((m, i) => { const name = m.name.replace(/^Gemini (?=\S)/, ''); return model({ ...m, name, text: FOR[name.toLowerCase()], usual: i === 0, more: leveled && !m.levels.length && i > 0, levels: inOrder(m.levels) }); });
 }
+
+// ---- Grok ----
+/** Grok names its models when it says hello, each with the levels it takes. A model from your own settings that isn't Grok's own is left out, because this seat is Grok's. */
+export function grokModelList(state) {
+  const list = (Array.isArray(state?.availableModels) ? state.availableModels : []).filter((m) => MODEL_NAME.test(plain(m?.modelId)));
+  const own = list.filter((m) => /^grok/i.test(m.modelId)), now = plain(state?.currentModelId), usual = own.find((m) => m.modelId === now) || own[0];
+  return own.map((m) => {
+    const meta = m._meta || {}, levels = (meta.supportsReasoningEffort === false || !Array.isArray(meta.reasoningEfforts) ? [] : meta.reasoningEfforts)
+      .map((l) => ({ id: plain(l?.id) || plain(l?.value), name: LEVELS.includes(plain(l?.value)) ? levelName(plain(l.value)) : plain(l?.label).replace(/ effort$/i, '') || levelName(plain(l?.id)), use: plain(l?.value), text: about(l?.description), first: l?.default === true })).filter((l) => LEVEL_NAME.test(l.id));
+    const level = levels.find((l) => l.id === meta.reasoningEffort || l.use === meta.reasoningEffort) || levels.find((l) => l.first);
+    return model({ id: m.modelId, name: plain(m.name) || m.modelId, text: about(m.description), usual: m === usual, levels: inOrder(levels.map(({ id, name, text }) => ({ id, name, ...only({ text }) }))), level: level?.id });
+  });
+}
+
 async function askAntigravity(bin) {
   try { const r = await run(bin, ['models'], { cwd: SCRATCH_DIR, timeout: 20_000 }); return r.code === 0 ? agyModelList(r.stdout) : []; } catch { return []; }
 }

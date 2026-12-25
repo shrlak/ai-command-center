@@ -96,7 +96,7 @@ const like = (s) => `%${s.replace(/[\\%_]/g, (m) => `\\${m}`)}%`;
 /** Claude Code in the cloud. These chats have a name and a time before their messages are here. */
 export const CLOUD = 'claude-cloud';
 /** Chats about code live in one of these tools. All others are regular chats. */
-const CODING = `'claude-code', '${CLOUD}', 'codex', 'antigravity'`;
+const CODING = `'claude-code', '${CLOUD}', 'codex', 'antigravity', 'grok'`;
 
 /** places, folder: those of a project, see found.mjs. group: makes something else than a list of them, from the SQL that picks them. */
 export function listChats({ provider, kind, status, search, cwd, repo, projectKey, places, folder, group, ready, limit = 60, offset = 0 } = {}) {
@@ -146,7 +146,7 @@ export function projectName(c) {
   return here || (c.project && !c.placed && !c.project.startsWith(UNNAMED) ? c.project : null);
 }
 
-const RESUME = { 'claude-code': (id) => `claude --resume ${id}`, [CLOUD]: (id) => `claude --teleport ${id}`, codex: (id) => `codex resume ${id}`, antigravity: (id) => `agy --conversation ${id}` };
+const RESUME = { 'claude-code': (id) => `claude --resume ${id}`, [CLOUD]: (id) => `claude --teleport ${id}`, codex: (id) => `codex resume ${id}`, antigravity: (id) => `agy --conversation ${id}`, grok: (id) => `grok --resume ${id}` };
 
 export function present(c) {
   const status = c.status || statusOf(c);

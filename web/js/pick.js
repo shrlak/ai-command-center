@@ -27,6 +27,7 @@ export function readable(id) {
   if ((m = s.match(/^claude-(\d+)(?:-(\d{1,2}))?-([a-z]+)$/))) return `${cap(m[3])} ${m[1]}${m[2] ? `.${m[2]}` : ''}`;
   if ((m = s.match(/^gpt-(\d[a-z\d.]*)(?:-(\d{1,2}))?((?:-[a-z]+)*)$/))) return `GPT-${m[1]}${m[2] ? `.${m[2]}` : ''}${m[3].split('-').map(cap).join(' ')}`;
   if ((m = s.match(/^gemini-(\d[\d.]*)-([a-z]+(?:-[a-z]+)*)$/))) { const parts = m[2].split('-'), level = LEVEL[parts.at(-1)] && parts.length > 1 ? ` ${levelName(parts.pop())}` : ''; return `${parts.map(cap).join(' ')}${level}`; }
+  if ((m = s.match(/^grok-(\d.*)$/))) return `Grok ${m[1].split('-').map(cap).join(' ')}`;
   return String(id ?? '').trim();
 }
 
@@ -53,9 +54,9 @@ export function next(ai, list, picked, noted) {
     // Codex keeps both by itself. A level without a model would bring back the usual model, so they go together.
     if (chose || lost) { say.model = m ? m.id : other || ''; if (say.model) say.level = level || ''; }
   } else {
-    // Claude Code keeps a chat's model by itself, but not its level.
+    // Claude Code keeps a chat's model by itself, but not its level. Grok keeps both.
     if (picked?.model) say.model = m ? m.id : other;
-    if (chose || noted) say.level = level || '';
+    if (chose || (noted && ai === 'claude')) say.level = level || '';
   }
   return { model: m?.id || null, level, name: m ? m.name : readable(other), levelName: levelName(level), real: m ? (ai === 'gemini' ? say.model : m.real || m.id) : other, say };
 }
