@@ -1,7 +1,7 @@
 // The floating widget: a tiny strip of black glass at the edge of the screen, a ring with a number for each AI. Clicking it opens the card towards the middle.
 import { useEffect, useLayoutEffect, useRef, useState } from '/lib/preact.js';
 import { AIS } from './data.js';
-import { Details, useClose, useGlance } from './island.js';
+import { Details, plansOf, useClose, useGlance } from './island.js';
 import { Avatar, Gauge, Icon, Num, html } from './ui.js';
 
 const RIM = 6, MOST = 3, LOW = 15, RING = 20;
@@ -23,7 +23,7 @@ const alertOf = (left) => left != null && (left <= 0 ? 'out' : left < LOW && 'lo
 
 /** The session in progress: the AI's app icon in a white ring that fills with the steps, or with light running around it. */
 function Now({ s, waiting }) {
-  const ais = s?.kind === 'group' && s.providers.length !== 1 ? (s.providers.length ? s.providers : AIS).slice(0, 3) : null;
+  const ais = s?.kind === 'group' && s.providers.length !== 1 ? (s.providers.length ? s.providers : AIS).slice(0, 4) : null;
   if (s) return html`<span class="strip-now" key=${s.id}><${Gauge} ai="steps" left=${s.tasks ? (s.tasks.done / s.tasks.total) * 100 : null} size=${RING} stroke=${1.75} busy=${!s.tasks}>
     ${ais ? html`<span class="strip-dots" data-n=${ais.length}>${ais.map((a) => html`<i key=${a} data-ai=${a} />`)}</span>` : html`<${Avatar} ai=${s.providers[0]} size=${14} />`}<//></span>`;
   if (waiting) return html`<span class="strip-now" key="waiting"><b class="strip-badge num" data-long=${waiting > 99}><${Num} value=${waiting > 99 ? '99+' : waiting} /></b></span>`;
@@ -66,7 +66,7 @@ export function Strip({ live, onOpen, onSize, place }) {
   return html`${!open && html`<div class="strip-near" style=${`left:${place.x}px;top:${place.y}px;width:${w + 12}px;height:${h + 12}px`} onClick=${show} />`}<div class="strip slab" ref=${box} data-open=${open} data-side=${place.side} style=${`--x:${place.x}px;--y:${place.y}px;--shift:${shift}px;width:${w}px;height:${h}px`}>
     <button type="button" class="strip-small" ref=${small} aria-expanded=${open} tabindex=${open ? -1 : 0} onClick=${show}>
       <span class="sr">Status: ${g.summary}</span><span class="strip-items" aria-hidden="true"><${Now} s=${g.current} waiting=${g.waiting} />
-      ${AIS.map((a) => { const v = g.left(a)?.left; return html`<${Item} key=${a} ai=${a} value=${v} alert=${alertOf(v)}><${Mark} ai=${a} /><//>`; })}
+      ${plansOf(live).map((a) => { const v = g.left(a)?.left; return html`<${Item} key=${a} ai=${a} value=${v} alert=${alertOf(v)}><${Mark} ai=${a} /><//>`; })}
       ${mac && html`<${Item} ai="mac" value=${g.usedShare} alert=${high && level} steady><${Chip} warn=${high} /><//>`}</span>
     </button>
     <div class="strip-card" ref=${card} inert=${!open} role="group" aria-label="Status" data-below=${below} onScroll=${look} style=${`max-height:${place.bottom - place.top - RIM * 2}px`}><${Details} live=${live} g=${g} most=${MOST} hideTitles=${hideTitles} pick=${pick} /></div>

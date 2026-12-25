@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from '/lib/preact.js';
-import { NAME, SOURCE, ago, home, plural, useApi } from './data.js';
+import { AIS, NAME, SOURCE, ago, home, plural, useApi } from './data.js';
 import { Avatar, Dots, Empty, Failed, Icon, Segments, Skeleton, html, plain, useGlide, useLit } from './ui.js';
 import { againLine } from './again.js';
 import { Chat } from './chat.js';
@@ -56,12 +56,12 @@ export function Chats({ state, id, query }) {
       <select class="field small" aria-label="Arrange chats" value=${by} onChange=${(e) => { setBy(e.target.value); setLimit(FIRST); localStorage.chatsBy = e.target.value; }}>${Object.entries(GROUP).map(([k, v]) => html`<option key=${k} value=${k}>${v}</option>`)}</select></div>
       <div class="filters"><label class="search"><${Icon} name="search" size=${17} /><input type="search" placeholder="Search every message" aria-label="Search every message" value=${search} onInput=${(e) => setSearch(e.target.value)} /></label>
         <${Segments} label="Show" value=${show} onChange=${setShow} options=${SHOW.map(([value, label]) => ({ value, label, count: value ? data?.counts[value] : 0 }))} />
-        <div class="ai-filter" role="group" aria-label="Only one AI">${Object.keys(NAME).map((a) => html`<button type="button" key=${a} aria-pressed=${ai === a} onClick=${() => setAi(ai === a ? '' : a)}><${Avatar} ai=${a} size=${20} />${NAME[a]}</button>`)}</div></div>
+        <div class="ai-filter" role="group" aria-label="Only one AI">${AIS.map((a) => html`<button type="button" key=${a} aria-pressed=${ai === a} onClick=${() => setAi(ai === a ? '' : a)}><${Avatar} ai=${a} size=${20} />${NAME[a]}</button>`)}</div></div>
       <p class="sr" role="status">${data ? plural(total || 0, 'chat') : ''}</p>
       ${chats.error ? html`<${Failed} error=${chats.error} retry=${chats.reload} />` : !data ? html`<${Skeleton} rows=${7} />` : rows.length ? html`<div class="rows-scroll">${places && html`<div class="places" ref=${ref}>${places.map((g) => html`<${Place} key=${g.key} g=${g} id=${id} all=${opened.has(g.key)} onAll=${(on) => openAll(g.key, on)} />`)}</div>`}${places && data.sections > places.length && html`<button type="button" class="link more" onClick=${() => setLimit(Math.min(200, limit + FIRST))}>${limit >= 200 ? `Showing ${places.length} of ${data.sections} projects. Search to find older chats.` : `Show more projects (${places.length} of ${data.sections})`}</button>`}${groups.map(([name, list]) => html`<div key=${name}>${name && html`<h2 class="rows-title">${name}</h2>`}<ul class="rows" ref=${by === 'time' ? ref : null}>${list.map((c) => html`<${Row} key=${c.id} c=${c} on=${c.id === id} />`)}</ul></div>`)}
         ${!places && total > rows.length && html`<button type="button" class="link more" onClick=${() => setLimit(Math.min(200, limit + 60))}>${limit >= 200 ? `Showing ${rows.length} of ${total}. Search to find older ones.` : `Show more (${rows.length} of ${total})`}</button>`}</div>`
         : filtered ? html`<div class="quiet pad"><p>${find ? `No chat contains “${find}”.` : { waiting: 'No chat is waiting for you.', working: 'Nothing is running right now.', done: 'Chats you mark as done show up here.', '': kind === 'regular' ? 'No regular chats yet. They come in with an export.' : 'No chats here yet.' }[show]}</p>${kind === 'regular' && !show && !find && html`<a class="link" href="#/settings/sync">Bring them in</a>`}<button type="button" class="link" onClick=${() => { setSearch(''); setAi(''); setKind(''); setShow(''); }}>Show all chats</button></div>`
-        : html`<div class="quiet pad"><p>Chats from Claude Code, Claude Cowork, Codex and Antigravity appear by themselves. You can connect the websites and your phone too.</p><a class="link" href="#/settings/sync">Connect the websites</a></div>`}</aside>
+        : html`<div class="quiet pad"><p>Chats from Claude Code, Claude Cowork, Codex, Antigravity and Grok Build appear by themselves. You can connect the websites and your phone too.</p><a class="link" href="#/settings/sync">Connect the websites</a></div>`}</aside>
     <section class="detail">${id ? html`<${Chat} key=${id} id=${id} state=${state} />` : html`<${Empty} icon="chats" title="Pick a chat" text="Every chat with every AI, in one list. A blue dot marks what you haven’t read yet." />`}</section></div>`;
 }
 

@@ -1,6 +1,6 @@
 // Settings, Sync: what is read by itself and how fresh it is, and how the chats from the websites and the phone get here.
 import { useEffect, useRef, useState } from '/lib/preact.js';
-import { AIS, NAME, ago, call, go, plural, since, useApi } from './data.js';
+import { NAME, SITES, ago, call, go, plural, since, useApi } from './data.js';
 import { Avatar, Confirm, Icon, LitLine, Live, Logo, Segments, Skeleton, Switch, attempt, copy, html, toast } from './ui.js';
 
 const Out = ({ href, children, button }) => html`<a class=${button ? 'button' : 'out'} href=${href} target="_blank" rel="noopener noreferrer">${children}<${Icon} name="out" size=${15} /></a>`;
@@ -80,7 +80,7 @@ function Websites() {
   }, [newest?.at, !!past.data]);
   if (!past.data || !box.data) return html`<${Skeleton} rows=${5} />`;
   return html`<section class="inset sites"><h2>Chats from the websites, apps and your phone</h2><p class="above">Other apps can’t read these chats directly. These are the official ways to bring them here.</p>
-      <${Segments} tabs label="Chats from" value=${ai} onChange=${pick} options=${AIS.map((a) => ({ value: a, label: NAME[a], ai: a }))} />
+      <${Segments} tabs label="Chats from" value=${ai} onChange=${pick} options=${SITES.map((a) => ({ value: a, label: NAME[a], ai: a }))} />
       <${Past} ai=${ai} d=${past.data} key=${`past-${ai}`} /><${Fresh} ai=${ai} d=${box.data} onDone=${box.reload} key=${`fresh-${ai}`} /></section>
     <${History} list=${past.data.history} />`;
 }

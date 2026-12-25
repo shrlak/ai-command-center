@@ -5,7 +5,7 @@ import { NAME, list as words, when } from './data.js';
 import { Avatar, Icon, Segments, calm, html, spring } from './ui.js';
 import { find, next, readable } from './pick.js';
 
-const THINKING = { claude: 'Effort', chatgpt: 'Thinking', gemini: 'Thinking level' };
+const THINKING = { claude: 'Effort', chatgpt: 'Thinking', gemini: 'Thinking level', grok: 'Effort' };
 const HINT = { claude: 'Higher effort is more thorough, but reaches your limits faster.' };
 const GAP = 8, BESIDE = 252; // what a list beside the menu needs
 const said = (now) => [now.name || 'Usual model', now.levelName].filter(Boolean).join(' ');

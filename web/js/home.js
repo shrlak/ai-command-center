@@ -18,8 +18,9 @@ function headline(live, chats) {
   const title = n ? `${COUNT[n] || n} new ${n === 1 ? 'reply' : 'replies'}` : w ? 'Everyone’s working' : chats === 0 ? 'Let’s connect your AIs' : 'You’re all caught up';
   const parts = [];
   if (w) parts.push(w === 1 ? `${live.sessions[0]?.kind === 'group' ? 'Your group is' : `${NAME[live.sessions[0]?.providers[0]] || 'One'} is`} working on ${n ? 'one more' : 'something'}.` : `${COUNT[w] || w} ${n ? 'more ' : ''}are in progress.`);
-  const low = AIS.flatMap((a) => ['short', 'long'].map((k) => ({ a, w: live.limits[a][k] }))).filter((x) => x.w).sort((x, y) => x.w.left - y.w.left)[0];
-  if (low) parts.push(low.w.left <= 0 ? `${NAME[low.a]}’s limit is used up${low.w.resetsAt ? ` until ${when(low.w.resetsAt)}` : ''}.` : low.w.left < 50 ? `Your tightest limit is ${NAME[low.a]}’s ${windowTitle(low.w.label) === 'Weekly' ? 'week' : `${windowTitle(low.w.label)} limit`}, with ${low.w.left}% left.` : 'All three plans have plenty left.');
+  const plans = Object.keys(live.limits), known = plans.filter((a) => live.limits[a].now);
+  const low = known.flatMap((a) => ['short', 'long'].map((k) => ({ a, w: live.limits[a][k] }))).filter((x) => x.w).sort((x, y) => x.w.left - y.w.left)[0];
+  if (low) parts.push(low.w.left <= 0 ? `${NAME[low.a]}’s limit is used up${low.w.resetsAt ? ` until ${when(low.w.resetsAt)}` : ''}.` : low.w.left < 50 ? `Your tightest limit is ${NAME[low.a]}’s ${windowTitle(low.w.label) === 'Weekly' ? 'week' : `${windowTitle(low.w.label)} limit`}, with ${low.w.left}% left.` : known.length === plans.length ? `All ${COUNT[plans.length].toLowerCase()} plans have plenty left.` : `${list(known.map((a) => NAME[a]))} ${known.length === 1 ? 'has' : 'have'} plenty left.`);
   return { title, text: parts.join(' ') };
 }
 
@@ -29,14 +30,15 @@ const busyOnes = (live) => new Set((live?.sessions || []).flatMap((s) => s.provi
 /** One plan on the black glass: the ring is the short window, the bar is the week. */
 function Dial({ p, busy }) {
   const { short, long } = windows(p.limits);
-  const main = short || long, st = p.status.state;
+  const main = short || long, st = p.status.state, week = !short && windowTitle(long?.label || '') === 'Weekly'; // some plans have only a weekly limit
   const setup = { missing: `${p.tool} isn’t installed yet`, 'signed-out': `${p.tool} isn’t signed in yet`, outdated: p.status.updating ? `${p.tool} is being updated` : `${p.tool} needs an update`, error: `${p.tool} didn’t start` }[st];
   return html`<a class="dial" data-ai=${p.id} href=${setup ? '#/settings/ais' : `#/usage/${p.id}`} aria-label=${`${p.name}: ${main ? `${main.left}% left` : setup || 'limit not known yet'}${busy ? ', working now' : ''}`}>
     <${Gauge} ai=${p.id} left=${main?.left} size=${104} busy=${busy} />
     <span class="dial-text"><b>${p.name}</b>
-      ${setup ? html`<small>${setup}</small><span class="link">Set up</span>` : main ? html`<span class="big"><${Num} value=${main.left} /><small>%</small>${main.left < 15 && html`<${Icon} name="warn" size=${19} />`}</span><small>${main.leftText || 'left'}${main.resetsAt ? ` until ${when(main.resetsAt)}` : ''}</small>`
-        : html`<small>${st === 'checking' ? 'Checking your plan' : 'Shows after your first message'}</small>`}</span>
-    ${short && long && html`<span class="dial-foot"><${Bar} ai=${p.id} left=${long.left} /><span class="spread"><span>Week</span><span class="num">${long.left}% left${long.resetsAt ? `, resets ${onDay(long.resetsAt)}` : ''}</span></span></span>`}</a>`;
+      ${setup ? html`<small>${setup}</small><span class="link">Set up</span>` : main ? html`<span class="big"><${Num} value=${main.left} /><small>%</small>${main.left < 15 && html`<${Icon} name="warn" size=${19} />`}</span><small>${main.leftText || 'left'}${week ? ' this week' : main.resetsAt ? ` until ${when(main.resetsAt)}` : ''}</small>`
+        : html`<small>${st === 'checking' ? 'Checking your plan' : p.id === 'grok' ? 'Limit not known right now' : 'Shows after your first message'}</small>`}</span>
+    ${short && long && html`<span class="dial-foot"><${Bar} ai=${p.id} left=${long.left} /><span class="spread"><span>Week</span><span class="num">${long.left}% left${long.resetsAt ? `, resets ${onDay(long.resetsAt)}` : ''}</span></span></span>`}
+    ${!setup && week && long.resetsAt && html`<span class="dial-foot">Resets ${onDay(long.resetsAt)}</span>`}</a>`;
 }
 
 function Waiting({ chats }) {
@@ -48,7 +50,7 @@ function Message({ c }) {
   const ref = useRef();
   useLit(ref, c.updatedAt);
   return html`<a href=${chatLink(c)} class="inbox-item pressable" data-ai=${c.provider} ref=${ref}>
-    <${Avatar} ai=${c.provider} size=${34} /><span class="inbox-main"><span class="inbox-title">${c.unread && html`<i class="new-dot"><span class="sr">New. </span></i>`}<b>${c.title}</b><time>${ago(c.updatedAt)}</time></span><span class="mini-bubble">${plain(c.lastText)}</span></span></a>`;
+    <${Avatar} ai=${c.provider} size=${34} /><span class="inbox-main"><span class="inbox-title">${c.unread && html`<i class="new-dot"><span class="sr">New. </span></i>`}<b>${c.title}</b><time>${ago(c.updatedAt)}</time></span><span class="mini-bubble"><span>${plain(c.lastText)}</span></span></span></a>`;
 }
 
 export function Home({ state, live }) {
@@ -63,7 +65,7 @@ export function Home({ state, live }) {
   return html`<div class="page home"><header class="page-head"><h1>${head ? head.title : html`<span class="ghost" />`}</h1><p>${head?.text || (head ? '' : html`<span class="ghost small" />`)}</p>
       ${state?.demo && html`<p class="sample"><${Icon} name="info" size=${16} />Sample data. The AIs here are stand-ins, not your accounts.</p>`}</header>
     <div class="board">
-      <section class="cluster slab" aria-label="What’s left on your plans, and this computer">${AIS.map((a) => (state ? html`<${Dial} key=${a} p=${state.providers[a]} busy=${busy.has(a)} />` : html`<span class="dial" key=${a} data-ai=${a}><${Gauge} ai=${a} size=${104} /></span>`))}<${MacDial} /></section>
+      <section class="cluster slab" data-n=${AIS.length} aria-label="What’s left on your plans, and this computer">${AIS.map((a) => (state ? html`<${Dial} key=${a} p=${state.providers[a]} busy=${busy.has(a)} />` : html`<span class="dial" key=${a} data-ai=${a}><${Gauge} ai=${a} size=${104} /></span>`))}<${MacDial} /></section>
       <section class="widget w-inbox"><h2><a href="#/chats?show=waiting">Your turn<${Icon} name="right" size=${14} /></a></h2>
         ${waiting.error ? html`<${Failed} error=${waiting.error} retry=${waiting.reload} />` : !waiting.data ? html`<${Skeleton} rows=${3} />` : waiting.data.chats.length ? html`<${Waiting} chats=${waiting.data.chats} />`
           : html`<p class="quiet">${state?.counts.all ? 'No one needs an answer from you.' : 'When an AI stops and waits for your answer, the chat shows up here.'}</p>`}</section>
@@ -82,6 +84,6 @@ export function Home({ state, live }) {
         ${!state ? html`<${Skeleton} rows=${2} />` : state.projects.length ? html`<ul>${state.projects.slice(0, 4).map((p) => html`<li key=${p.id}><a class="now pressable" href=${`#/projects/${p.id}`}><${ProjectIcon} p=${p} /><span><b>${p.name}</b><small>${facts(p)}</small></span></a></li>`)}</ul>`
           : html`<p class="quiet">Folders and repositories show up here once an AI works in them.</p><a class="button" href="#/projects?add=1">Add project</a>`}</section>
     </div>
-    <div class="dock"><${Composer} placeholder=${innerWidth < 480 && names.length > 2 ? 'Message all three' : `Message ${list(names)}`} label=${`Start a group chat with ${list(names)}`} ais=${(setup?.seats || []).map((s) => s.provider)} onSend=${start} draft="home"
+    <div class="dock"><${Composer} placeholder=${innerWidth < 480 && names.length > 2 ? `Message all ${COUNT[names.length].toLowerCase()}` : `Message ${list(names)}`} label=${`Start a group chat with ${list(names)}`} ais=${(setup?.seats || []).map((s) => s.provider)} onSend=${start} draft="home"
       tools=${setup && html`<${Models} who=${setup.seats.map((s) => ({ ai: s.provider, picked: s }))} state=${state} onPick=${(ai, choice) => setSeats(setup.seats.map((s) => (s.provider === ai ? { ...s, ...choice } : s)))} />`} /></div></div>`;
 }

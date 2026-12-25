@@ -153,7 +153,7 @@ function openMain(to, quiet) {
 
 // ---- The widget: one per display, on every Space, also over full-screen apps ----
 /** The strip rests in the middle of its window, which has room for the opened card on both sides. The rest of it is see-through and lets clicks pass. */
-const STAGE = { width: 760, height: 760 };
+const STAGE = { width: 840, height: 760 };
 function newWidget(id) {
   const w = new BrowserWindow({ ...STAGE, show: false, frame: false, transparent: true, hasShadow: false, resizable: false, movable: false, minimizable: false, maximizable: false, fullscreenable: false, enableLargerThanScreen: true, skipTaskbar: true, acceptFirstMouse: true, alwaysOnTop: true, title: 'AI Command Center widget', ...(MAC && { type: 'panel', roundedCorners: false }), webPreferences: { ...WEB, backgroundThrottling: false } });
   w.setAlwaysOnTop(true, 'pop-up-menu');

@@ -24,16 +24,16 @@ export const Icon = ({ name, size = 20, ...p }) => html`<svg class="icon" width=
 
 /** An official logo from web/logos, unchanged. The stylesheet picks the version made for light or dark. */
 export const Logo = ({ name, size = 20, label }) => html`<span class="logo" data-logo=${name} style=${`--s:${size}px`} role=${label ? 'img' : null} aria-label=${label} aria-hidden=${label ? null : 'true'} />`;
-const TOOL_LOGO = { claude: ['claude-code', 13], chatgpt: ['codex', 34], gemini: ['antigravity', 22] };
-/** The name of one of the three tools, as its company writes it. */
-export const Tool = ({ ai, name }) => html`<span class="tool"><${Logo} name=${TOOL_LOGO[ai][0]} size=${TOOL_LOGO[ai][1]} label=${ai === 'gemini' ? null : name} />${ai === 'gemini' && name}</span>`;
+const TOOL_LOGO = { claude: ['claude-code', 13, true], chatgpt: ['codex', 34, true], gemini: ['antigravity', 22], grok: ['grok', 18] };
+/** The name of one of the tools, as its company writes it. Two of the logos are the name itself. */
+export const Tool = ({ ai, name }) => { const [logo, size, said] = TOOL_LOGO[ai]; return html`<span class="tool"><${Logo} name=${logo} size=${size} label=${said ? name : null} />${!said && name}</span>`; };
 export const Avatar = ({ ai, size = 32 }) => html`<span class="avatar" data-ai=${ai} style=${`--s:${size}px`} aria-hidden="true" />`;
 
 /** A project on a website shows whose it is, all others are folders. */
 export const ProjectIcon = ({ p, big }) => (NAME[p.kind] ? html`<${Avatar} ai=${p.kind} size=${big ? 42 : 34} />` : html`<span class=${`tile${big ? ' big' : ''}`}><${Icon} name="projects" size=${big ? 24 : 20} /></span>`);
 
 /** Several AIs in one round picture, like a group in Messages. */
-export const GroupAvatar = ({ ais, size = 44 }) => (ais.length === 1 ? html`<${Avatar} ai=${ais[0]} size=${size} />` : html`<span class="group-avatar" data-n=${Math.min(3, ais.length)} style=${`--s:${size}px`} aria-hidden="true">${ais.slice(0, 3).map((a) => html`<${Avatar} ai=${a} size=${size} key=${a} />`)}</span>`);
+export const GroupAvatar = ({ ais, size = 44 }) => (ais.length === 1 ? html`<${Avatar} ai=${ais[0]} size=${size} />` : html`<span class="group-avatar" data-n=${Math.min(4, ais.length)} style=${`--s:${size}px`} aria-hidden="true">${ais.slice(0, 4).map((a) => html`<${Avatar} ai=${a} size=${size} key=${a} />`)}</span>`);
 
 /** A light tube bent into a ring: it gets shorter as the plan is used, and light runs around it while that AI works. */
 export function Gauge({ ai, left, size = 76, stroke, label, busy, steady, children }) {

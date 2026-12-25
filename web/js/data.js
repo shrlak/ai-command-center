@@ -44,7 +44,7 @@ export function useApi(path, topics = [], { every } = {}) {
   now.current = path;
   const load = useCallback(async () => {
     if (!path) return;
-    try { const d = await call(path); cache.set(path, d); if (now.current === path) { setError(null); redraw((n) => n + 1); } }
+    try { const d = await call(path); if (path === 'state') inUse(d); cache.set(path, d); if (now.current === path) { setError(null); redraw((n) => n + 1); } }
     catch (e) { if (now.current === path) setError(e.message); }
   }, [path]);
   useEffect(() => {
@@ -89,12 +89,16 @@ export const LEVEL = { normal: 'normal', warning: 'high', critical: 'critical' }
 export const gb = (n) => (n == null ? '–' : (n / 2 ** 30).toFixed(1));
 export const speed = (n) => (n == null ? '–' : n < 999_500 ? `${Math.round(n / 1000)} KB/s` : `${(n / 1e6).toFixed(n < 9.95e6 ? 1 : 0)} MB/s`);
 
-export const AIS = ['claude', 'chatgpt', 'gemini'];
+/** The AIs whose websites can send their chats here. */
+export const SITES = ['claude', 'chatgpt', 'gemini'];
+/** The AIs in use here. The first three are always there. Others come in once their tool is installed or one of their chats is here. Every page sees the change, because they all read this one name. */
+export let AIS = (localStorage.ais || 'claude,chatgpt,gemini').split(',');
+function inUse({ providers }) { AIS = Object.keys(providers).filter((a) => providers[a].here); localStorage.ais = AIS.join(); }
 /** What an AI may do in a folder. */
 export const MAY = { read: 'Only read', edit: 'Edit files', run: 'Edit files and run commands', all: 'Everything, without asking' };
-export const NAME = { claude: 'Claude', chatgpt: 'ChatGPT', gemini: 'Gemini' };
-export const SITE = { claude: 'https://claude.ai', chatgpt: 'https://chatgpt.com', gemini: 'https://gemini.google.com' };
-export const SOURCE = { 'claude-code': 'Claude Code', 'claude-cloud': 'Claude Code in the cloud', cowork: 'Claude Cowork', codex: 'Codex', antigravity: 'Antigravity', 'chatgpt-export': 'ChatGPT', 'claude-export': 'Claude', 'gemini-export': 'Gemini', 'claude-live': 'Claude', 'chatgpt-live': 'ChatGPT', 'gemini-live': 'Gemini', app: 'AI Command Center' };
+export const NAME = { claude: 'Claude', chatgpt: 'ChatGPT', gemini: 'Gemini', grok: 'Grok' };
+export const SITE = { claude: 'https://claude.ai', chatgpt: 'https://chatgpt.com', gemini: 'https://gemini.google.com', grok: 'https://grok.com' };
+export const SOURCE = { 'claude-code': 'Claude Code', 'claude-cloud': 'Claude Code in the cloud', cowork: 'Claude Cowork', codex: 'Codex', antigravity: 'Antigravity', grok: 'Grok Build', 'chatgpt-export': 'ChatGPT', 'claude-export': 'Claude', 'gemini-export': 'Gemini', 'claude-live': 'Claude', 'chatgpt-live': 'ChatGPT', 'gemini-live': 'Gemini', app: 'AI Command Center' };
 
 // ---- Words for numbers and times ----
 export const list = (items) => (items.length < 2 ? items.join('') : `${items.slice(0, -1).join(', ')} and ${items.at(-1)}`);

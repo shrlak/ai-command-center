@@ -9,8 +9,10 @@ export const useLive = () => useApi('live', TOPICS).data;
 
 export const Face = ({ s, size }) => (s.kind === 'group' ? html`<${GroupAvatar} ais=${s.providers.length ? s.providers : AIS} size=${size} />` : html`<${Avatar} ai=${s.providers[0]} size=${size} />`);
 
-/** Is the week what will stop you first? Then its number stands for the plan. */
-const isWeek = (l) => !!l.short && !!l.long && l.now.label === l.long.label;
+/** The AIs whose limits are shown: the first three, and Grok once its limit is known. */
+export const plansOf = (live) => Object.keys(live?.limits || {});
+/** Is the week what will stop you first, or the only limit there is? Then its number stands for the plan. */
+const isWeek = (l) => !!l.long && l.now.label === l.long.label;
 /** What there is to show right now, in numbers and in one sentence for screen readers. */
 export function useGlance(live, { hold, hideTitles } = {}) {
   const [turn, setTurn] = useState(0);
@@ -21,7 +23,7 @@ export function useGlance(live, { hold, hideTitles } = {}) {
   useEffect(() => { if (sessions.length < 2 || hold) return; const t = setInterval(() => setTurn((n) => n + 1), 6000); return () => clearInterval(t); }, [sessions.length, hold]);
   const left = (ai) => live?.limits[ai]?.now;
   const title = (s) => (hideTitles ? (s.kind === 'group' ? 'Group chat' : `${NAME[s.providers[0]]} chat`) : s.title);
-  const summary = !live ? 'Loading' : `${live.working ? `${live.working} working` : 'Nothing running'}, ${waiting ? plural(waiting, 'new reply', 'new replies') : 'nothing new'}. ${AIS.map((a) => (left(a) ? `${NAME[a]} ${left(a).left}% left${isWeek(live.limits[a]) ? ' this week' : ''}` : `${NAME[a]} not known`)).join(', ')}.${mac ? ` Memory ${usedShare}% used${level && level !== 'normal' ? `, pressure ${LEVEL[level]}` : ''}.` : ''}`;
+  const summary = !live ? 'Loading' : `${live.working ? `${live.working} working` : 'Nothing running'}, ${waiting ? plural(waiting, 'new reply', 'new replies') : 'nothing new'}. ${plansOf(live).map((a) => (left(a) ? `${NAME[a]} ${left(a).left}% left${isWeek(live.limits[a]) ? ' this week' : ''}` : `${NAME[a]} not known`)).join(', ')}.${mac ? ` Memory ${usedShare}% used${level && level !== 'normal' ? `, pressure ${LEVEL[level]}` : ''}.` : ''}`;
   return { sessions, waiting, current: sessions[turn % Math.max(1, sessions.length)], busy: new Set(sessions.flatMap((s) => s.providers)), left, title, mac, usedShare, level, summary, name: pc.name, history: pc.history };
 }
 
@@ -45,7 +47,7 @@ export function Details({ live, g, hideTitles, pick, most = Infinity }) {
         ${!s.tasks && html`<${Dots} ai=${s.providers[0] || 'claude'} />`}</button>`)}
       ${more > 0 && html`<button type="button" class="island-row" onClick=${() => pick('#/chats?show=working')}><span class="island-badge num" data-quiet="true">${more}</span><span class="island-text"><b>More working right now</b></span><${Icon} name="right" size=${16} /></button>`}
       ${waiting > 0 && html`<button type="button" class="island-row" onClick=${() => pick('#/chats?show=waiting')}><span class="island-badge num">${waiting}</span><span class="island-text"><b>${waiting === 1 ? 'New reply' : 'New replies'}</b></span><${Icon} name="right" size=${16} /></button>`}
-      <div class="island-plans">${AIS.map((a) => { const l = live.limits[a]; return html`<button type="button" key=${a} onClick=${() => pick(`#/usage/${a}`)}>
+      <div class="island-plans" data-n=${plansOf(live).length}>${plansOf(live).map((a) => { const l = live.limits[a]; return html`<button type="button" key=${a} onClick=${() => pick(`#/usage/${a}`)}>
         <${Gauge} ai=${a} left=${l.now?.left} size=${62} busy=${busy.has(a)} /><b>${NAME[a]}</b>
         ${l.now ? html`<span class="island-num"><${Num} value=${l.now.left} /><small>%</small></span><small>${l.now.resetsAt ? `until ${(isWeek(l) ? onDay : when)(l.now.resetsAt)}` : 'left'}</small>${l.short && l.long && html`<small class="num">${isWeek(l) ? `${windowTitle(l.short.label)} ${l.short.left}%` : `Week ${l.long.left}%`}</small>`}` : html`<small>Not known yet</small>`}</button>`; })}</div>
       ${mac && html`<button type="button" class="island-row island-pc" data-ai="mac" data-level=${level} onClick=${() => pick('#/usage/mac')}><span class="island-text"><b>${name}</b><small class="num">${gb(mac.memory.used)} of ${Math.round(mac.memory.total / 2 ** 30)} GB used</small><${Flow} n=${mac.network} size=${13} /></span><span class="island-pressure"><${Trace} points=${history.map((p) => ({ at: p.at, v: p.pressure }))} height=${40} />${level && html`<small>Pressure ${LEVEL[level]}</small>`}</span></button>`}`;
@@ -69,7 +71,7 @@ export function Island({ live, onOpen, hideTitles }) {
         ${current ? html`<${Face} s=${current} size=${24} /><span class="island-title">${g.title(current)}</span>${current.tasks ? html`<span class="island-count num">${current.tasks.done}/${current.tasks.total}</span>` : html`<${Dots} ai=${current.providers[0] || 'claude'} />`}`
           : waiting ? html`<span class="island-dot" /><span class="island-title">${plural(waiting, 'new reply', 'new replies')}</span>`
           : html`<${Icon} name="check" size=${16} /><span class="island-title">All caught up</span>`}</span>
-      <span class="island-left" aria-hidden="true">${AIS.map((a) => html`<span key=${a}><${Gauge} ai=${a} left=${left(a)?.left} size=${25} stroke=${2.7} busy=${g.busy.has(a)} /><b class="num">${left(a) ? html`<${Num} value=${`${left(a).left}%`} />` : '–'}</b></span>`)}</span>
+      <span class="island-left" aria-hidden="true">${plansOf(live).map((a) => html`<span key=${a}><${Gauge} ai=${a} left=${left(a)?.left} size=${25} stroke=${2.7} busy=${g.busy.has(a)} /><b class="num">${left(a) ? html`<${Num} value=${`${left(a).left}%`} />` : '–'}</b></span>`)}</span>
       ${mac && html`<span class="island-mac" aria-hidden="true" data-ai="mac" data-level=${level}><${Icon} name=${level && level !== 'normal' ? 'warn' : 'chip'} size=${17} /><b class="num">${g.usedShare}%</b><${Icon} name="fall" size=${12} stroke-width="2.6" /><b class="num island-speed">${speed(mac.network?.down)}</b></span>`}`}
     </button>
     ${live && html`<div class="island-large" ref=${large} inert=${!open} role="group" aria-label="Status"><${Details} live=${live} g=${g} hideTitles=${hideTitles} pick=${(to) => { setOpen(false); onOpen(to); }} /></div>`}

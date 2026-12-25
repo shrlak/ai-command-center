@@ -7,7 +7,7 @@ const STATE = { success: ['check', 'Passed'], failure: ['warn', 'Failed'], cance
 const Out = ({ href, children }) => html`<a class="out" href=${href} target="_blank" rel="noopener noreferrer">${children}<${Icon} name="out" size=${15} /></a>`;
 const Badge = ({ state, words = STATE }) => { const [icon, text] = words[state] || ['info', String(state || 'Unknown').replace(/_/g, ' ')]; return html`<span class="state" data-state=${state}><${Icon} name=${icon} size=${15} stroke-width="2.2" />${text}</span>`; };
 
-const GROUP = { repo: 'Repositories', folder: 'Folders', ...NAME, site: 'Cloudflare' };
+const GROUP = { repo: 'Repositories', folder: 'Folders', claude: 'Claude', chatgpt: 'ChatGPT', gemini: 'Gemini', site: 'Cloudflare' };
 const FEW = 8;
 const opened = new Set(); // groups that show all their projects, until this window closes
 

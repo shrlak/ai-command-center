@@ -10,7 +10,7 @@
   --line: rgba(0, 0, 0, .09); --fill: rgba(0, 0, 0, .05); --fill-2: rgba(0, 0, 0, .11); --thumb: #fff; --edge: #fff; --rim: rgba(0, 0, 0, .055);
   --glass: rgba(253, 253, 254, .68); --glass-edge: rgba(255, 255, 255, .95); --glass-line: rgba(0, 0, 0, .07); --lens: #fff; --lens-shadow: 0 0 0 .5px rgba(0, 0, 0, .05), 0 1px 3px rgba(0, 0, 0, .1), 0 4px 12px rgba(0, 0, 0, .06);
   --blue: #1c70e6; --blue-2: #0b5ccf; --blue-text: #0062cc; --on-blue: #fff; --bubble: #e9e9eb; --bubble-low: #e4e4e7; --bubble-edge: rgba(255, 255, 255, .7); --bubble-2: #5b5b60; --code: rgba(0, 0, 0, .055);
-  --claude: #ec6420; --chatgpt: #00a383; --gemini: #6a4ce2; --hot: 22%; --red: #cd001e; --green: #1c7c34; --amber: #8f5300;
+  --claude: #ec6420; --chatgpt: #00a383; --gemini: #6a4ce2; --grok: #b31e7d; --hot: 22%; --red: #cd001e; --green: #1c7c34; --amber: #8f5300;
   --shadow: 0 1px 1px rgba(0, 0, 0, .03), 0 14px 34px -14px rgba(0, 0, 0, .14); --shadow-2: 0 2px 6px rgba(0, 0, 0, .06), 0 24px 60px -8px rgba(0, 0, 0, .24);
   --lit: inset 0 1px 0 var(--edge), inset 0 0 0 .5px var(--rim);
   --spring-soft: linear(0, .0301, .1035, .2002, .3063, .4124, .5126, .6034, .6832, .7515, .8088, .8558, .8937, .9237, .9469, .9647, .9779, .9875, .9943, .999, 1.002, 1.0038, 1.0047, 1.005, 1.0049, 1.0046, 1.0041, 1.0036, 1.0031, 1.0026, 1.0021, 1.0017, 1.0013, 1.001, 1);
@@ -25,12 +25,12 @@
   --shadow: 0 14px 34px -16px rgba(0, 0, 0, .8); --shadow-2: 0 0 0 .5px rgba(255, 255, 255, .1), 0 24px 60px rgba(0, 0, 0, .6);
 }
 /* Black glass: its own colors in both looks. */
-:root[data-look="dark"], .slab { --ink: #f5f5f7; --ink-2: #a6a6ad; --ink-3: #85858b; --line: rgba(255, 255, 255, .11); --fill: rgba(255, 255, 255, .08); --fill-2: rgba(255, 255, 255, .16); --claude: #f26a25; --chatgpt: #00ab8c; --gemini: #9181f0; --hot: 70%; --red: #ff7a75; --green: #4cd06f; --amber: #f5b14c; }
+:root[data-look="dark"], .slab { --ink: #f5f5f7; --ink-2: #a6a6ad; --ink-3: #85858b; --line: rgba(255, 255, 255, .11); --fill: rgba(255, 255, 255, .08); --fill-2: rgba(255, 255, 255, .16); --claude: #f26a25; --chatgpt: #00ab8c; --gemini: #9181f0; --grok: #d43cba; --hot: 70%; --red: #ff7a75; --green: #4cd06f; --amber: #f5b14c; }
 .slab { --blue-text: #66b2ff; color: var(--ink); background: radial-gradient(120% 130% at 50% -50%, #45454b 0, #1d1d20 48%, #0a0a0c 100%) #0a0a0c; box-shadow: inset 0 1px 0 rgba(255, 255, 255, .24), inset 0 0 0 .5px rgba(255, 255, 255, .13), inset 0 -1px 0 rgba(255, 255, 255, .05), 0 28px 50px -26px rgba(0, 0, 0, .55); }
-/* Official logos, as their makers publish them. OpenAI, GitHub, Claude Code and Codex each have a version for dark backgrounds. */
-:root { --logo-openai: url("/logos/openai.svg"); --logo-github: url("/logos/github.svg"); --logo-claude-code: url("/logos/claude-code.svg"); --logo-codex: url("/logos/codex.svg"); --plate: #ffffff; --plate-line: rgba(0, 0, 0, .1); }
-:root[data-look="dark"], .slab { --logo-openai: url("/logos/openai-dark.svg"); --logo-github: url("/logos/github-dark.svg"); --logo-claude-code: url("/logos/claude-code-dark.svg"); --logo-codex: url("/logos/codex-dark.svg"); --plate: #0d0d0f; --plate-line: rgba(255, 255, 255, .16); }
-[data-ai="claude"] { --ai: var(--claude); } [data-ai="chatgpt"] { --ai: var(--chatgpt); } [data-ai="gemini"] { --ai: var(--gemini); } [data-ai="mac"] { --ai: #d9d9df; }
+/* Official logos, as their makers publish them. OpenAI, xAI, GitHub, Claude Code and Codex each have a version for dark backgrounds. */
+:root { --logo-openai: url("/logos/openai.svg"); --logo-grok: url("/logos/grok.svg"); --logo-github: url("/logos/github.svg"); --logo-claude-code: url("/logos/claude-code.svg"); --logo-codex: url("/logos/codex.svg"); --plate: #ffffff; --plate-line: rgba(0, 0, 0, .1); }
+:root[data-look="dark"], .slab { --logo-openai: url("/logos/openai-dark.svg"); --logo-grok: url("/logos/grok-dark.svg"); --logo-github: url("/logos/github-dark.svg"); --logo-claude-code: url("/logos/claude-code-dark.svg"); --logo-codex: url("/logos/codex-dark.svg"); --plate: #0d0d0f; --plate-line: rgba(255, 255, 255, .16); }
+[data-ai="claude"] { --ai: var(--claude); } [data-ai="chatgpt"] { --ai: var(--chatgpt); } [data-ai="gemini"] { --ai: var(--gemini); } [data-ai="grok"] { --ai: var(--grok); } [data-ai="mac"] { --ai: #d9d9df; }
 *, ::before, ::after { box-sizing: border-box; }
 * { margin: 0; }
 html { font: 15px/1.42 var(--font); -webkit-font-smoothing: antialiased; -webkit-text-size-adjust: 100%; background: var(--bg); color: var(--ink); font-synthesis: none; }
@@ -52,11 +52,13 @@ p { text-wrap: pretty; }
 .avatar[data-ai="claude"] { background-image: url("/logos/claude-icon.svg"); box-shadow: none; }
 .avatar[data-ai="chatgpt"] { background-image: var(--logo-openai); }
 .avatar[data-ai="gemini"] { background-image: url("/logos/gemini.svg"); --fit: 58%; }
+.avatar[data-ai="grok"] { --plate: #050505; background-image: url("/logos/grok-dark.svg"); --fit: 60%; }
 .logo { display: inline-block; flex: none; width: var(--s); height: var(--s); background: center / contain no-repeat; }
 .logo[data-logo="github"] { background-image: var(--logo-github); }
 .logo[data-logo="cloudflare"] { width: calc(var(--s) * 1.35); background-image: url("/logos/cloudflare.svg"); }
 .logo[data-logo="git"] { background-image: url("/logos/git.svg"); }
 .logo[data-logo="antigravity"] { background-image: url("/logos/antigravity.png"); }
+.logo[data-logo="grok"] { background-image: var(--logo-grok); }
 .logo[data-logo="claude-code"] { width: calc(var(--s) * 7.276); background-image: var(--logo-claude-code); background-size: 100% auto; }
 .logo[data-logo="codex"] { width: calc(var(--s) * 2.681); background-image: var(--logo-codex); }
 /* Cloudflare publishes its product icons in one color, to be shown in the color of the text around them. */
@@ -64,6 +66,10 @@ p { text-wrap: pretty; }
 .logo[data-logo="worker"] { --m: url("/logos/cloudflare-workers.svg"); } .logo[data-logo="pages"] { --m: url("/logos/cloudflare-pages.svg"); } .logo[data-logo="d1"] { --m: url("/logos/cloudflare-d1.svg"); } .logo[data-logo="r2"] { --m: url("/logos/cloudflare-r2.svg"); }
 .group-avatar { position: relative; flex: none; width: var(--s); height: var(--s); border-radius: 50%; background: var(--fill); }
 .group-avatar .avatar { --k: .48; position: absolute; width: calc(var(--s) * var(--k)); height: calc(var(--s) * var(--k)); }
+.group-avatar[data-n="4"] .avatar:nth-child(1) { --k: .42; left: 9%; top: 12%; }
+.group-avatar[data-n="4"] .avatar:nth-child(2) { --k: .34; right: 9%; top: 19%; }
+.group-avatar[data-n="4"] .avatar:nth-child(3) { --k: .3; left: 24%; bottom: 9%; }
+.group-avatar[data-n="4"] .avatar:nth-child(4) { --k: .26; right: 17%; bottom: 17%; }
 .group-avatar[data-n="3"] .avatar:nth-child(1) { --k: .5; left: 9%; top: 11%; }
 .group-avatar[data-n="3"] .avatar:nth-child(2) { --k: .38; right: 7%; top: 28%; }
 .group-avatar[data-n="3"] .avatar:nth-child(3) { --k: .32; left: 38%; bottom: 7%; }
@@ -83,7 +89,7 @@ p { text-wrap: pretty; }
 @keyframes strike { from { stroke-dasharray: 0 var(--c); } }
 .orbit { position: absolute; inset: 0; border-radius: 50%; background: conic-gradient(transparent 0 58%, #fff 96%, transparent); mask: radial-gradient(farthest-side, transparent calc(100% - var(--w)), #000 calc(100% - var(--w) + .7px) calc(100% - .7px), transparent); animation: orbit 2.4s steps(72) infinite; } @keyframes orbit { to { transform: rotate(1turn); } }
 .gauge-in { width: 42%; height: 42%; background: center / contain no-repeat; }
-.gauge[data-ai="claude"] .gauge-in { background-image: url("/logos/claude-spark.svg"); } .gauge[data-ai="gemini"] .gauge-in { background-image: url("/logos/gemini.svg"); }
+.gauge[data-ai="claude"] .gauge-in { background-image: url("/logos/claude-spark.svg"); } .gauge[data-ai="gemini"] .gauge-in { background-image: url("/logos/gemini.svg"); } .gauge[data-ai="grok"] .gauge-in { background-image: var(--logo-grok); }
 .gauge[data-ai="chatgpt"] .gauge-in { width: 80%; height: 80%; background-image: var(--logo-openai); }
 .bar { display: block; height: 6px; border-radius: 3px; background: var(--fill-2); box-shadow: inset 0 .5px 1px rgba(0, 0, 0, .16); }
 .bar i { display: block; height: 100%; min-width: 6px; border-radius: 3px; background: linear-gradient(var(--ai), color-mix(in srgb, #fff var(--hot), var(--ai)) 48%, var(--ai)); transition: width .95s var(--spring-soft); animation: grow 1s var(--spring-soft) both; transform-origin: 0 50%; }

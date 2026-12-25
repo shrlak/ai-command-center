@@ -28,7 +28,7 @@ function GroupRow({ r, on }) {
   useLit(ref, r.updatedAt);
   return html`<li data-key=${r.id}><a class="row" ref=${ref} data-ai=${r.last?.author} href=${`#/groups/${r.id}`} aria-current=${on ? 'true' : null}>
         <${GroupAvatar} ais=${r.seats.map((s) => s.provider)} size=${46} /><span class="row-main"><span class="row-top"><b>${r.title}</b><time>${ago(r.updatedAt)}</time></span>
-        <span class="row-text">${r.status === 'running' ? html`<${Dots} ais=${AIS} /> ${r.stage || 'Starting'}` : r.again ? againLine(r.again) : r.last ? `${r.last.author === 'you' ? 'You' : NAME[r.last.author]}: ${r.last.text}` : 'No messages'}</span></span></a></li>`;
+        <span class="row-text">${r.status === 'running' ? html`<${Dots} ais=${r.seats.map((s) => s.provider)} /> ${r.stage || 'Starting'}` : r.again ? againLine(r.again) : r.last ? `${r.last.author === 'you' ? 'You' : NAME[r.last.author]}: ${r.last.text}` : 'No messages'}</span></span></a></li>`;
 }
 
 // ---- One group chat ----
@@ -173,7 +173,7 @@ function Details({ room, state, onClose }) {
     ${gone && html`<${Confirm} title="Delete this group?" text=${`“${room.title}” and its ${plural(room.messages.length, 'message')} are removed from this computer. This can’t be undone.`} action="Delete group" cancel="Keep group" onClose=${() => setGone(false)} onConfirm=${async () => { await call('room/delete', { id: room.id }); go('#/groups'); toast('Group deleted.'); }} />`}</aside>`;
 }
 
-const blank = (provider) => ({ provider, role: { claude: 'planner', chatgpt: 'builder', gemini: 'critic' }[provider], roleName: '', instructions: '', model: '', level: '' });
+const blank = (provider) => ({ provider, role: { claude: 'planner', chatgpt: 'builder', gemini: 'critic' }[provider] || 'researcher', roleName: '', instructions: '', model: '', level: '' });
 
 /** plain: in a new group, where the models have a row of their own. */
 function Seat({ seat, state, onChange, onRemove, plain }) {
@@ -206,7 +206,7 @@ function NewGroup({ state, query }) {
   const start = async (text) => { const { id } = await call('rooms', { seats: s.seats, rounds: s.rounds, lead, projectId: projectId || null, contextChats: context.map((c) => c.id), text }); go(`#/groups/${id}`); };
   const project = state.projects.find((p) => p.id === projectId);
   return html`<div class="thread new"><header class="thread-head"><a class="icon-button back" href="#/groups" aria-label="Cancel"><${Icon} name="left" /></a><h1>New group</h1></header>
-    <div class="scroller"><div class="to-line"><span id="to">To:</span><div class="tokens" role="list" aria-labelledby="to">${s.seats.map((x) => html`<span role="listitem" class="token" key=${x.provider} data-ai=${x.provider} data-on=${edit === x.provider}><button type="button" aria-expanded=${edit === x.provider} onClick=${() => setEdit(edit === x.provider ? null : x.provider)}><${Avatar} ai=${x.provider} size=${22} />${NAME[x.provider]}<em>${roleName(x, state.roles)}</em></button>${n > 1 && html`<button type="button" class="token-x" aria-label=${`Remove ${NAME[x.provider]}`} onClick=${() => { set({ seats: s.seats.filter((y) => y !== x) }); setEdit(null); }}><${Icon} name="close" size=${13} stroke-width="2.4" /></button>`}</span>`)}
+    <div class="scroller"><div class="to-line"><span id="to">To:</span><div class="tokens"><div class="members" role="list" aria-labelledby="to">${s.seats.map((x) => html`<span role="listitem" class="token" key=${x.provider} data-ai=${x.provider} data-on=${edit === x.provider}><button type="button" aria-expanded=${edit === x.provider} onClick=${() => setEdit(edit === x.provider ? null : x.provider)}><${Avatar} ai=${x.provider} size=${22} />${NAME[x.provider]}<em>${roleName(x, state.roles)}</em></button>${n > 1 && html`<button type="button" class="token-x" aria-label=${`Remove ${NAME[x.provider]}`} onClick=${() => { set({ seats: s.seats.filter((y) => y !== x) }); setEdit(null); }}><${Icon} name="close" size=${13} stroke-width="2.4" /></button>`}</span>`)}</div>
         ${missing.map((a) => html`<button type="button" class="token add" key=${a} onClick=${() => set({ seats: [...s.seats, blank(a)] })}><${Icon} name="plus" size=${15} />${NAME[a]}</button>`)}</div></div>
       ${seat && html`<div class="seat-pop"><${Seat} key=${seat.provider} plain seat=${seat} state=${state} onChange=${change} /></div>`}
       <div class="options">

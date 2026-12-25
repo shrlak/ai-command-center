@@ -1,10 +1,12 @@
 import { useLayoutEffect, useRef, useState } from '/lib/preact.js';
-import { AIS, MAY, NAME, call, desktop, go, plural, useApi } from './data.js';
+import { AIS, MAY, NAME, call, desktop, go, list, plural, useApi } from './data.js';
+import { plansOf } from './island.js';
 import { Sync } from './sync.js';
 import { Updates } from './updates.js';
 import { Avatar, Icon, Logo, Segments, Skeleton, Switch, Tool, attempt, center, copy, html, toast } from './ui.js';
 
-const PANES = [['general', 'General', html`<${Icon} name="settings" size=${24} />`], ['widget', 'Widget', html`<${Icon} name="window" size=${24} />`], ['ais', 'AIs', html`<span class="three">${AIS.map((a) => html`<${Avatar} key=${a} ai=${a} size=${18} />`)}</span>`], ['sync', 'Sync', html`<${Icon} name="sync" size=${24} />`], ['github', 'GitHub', html`<${Logo} name="github" size=${22} />`], ['cloudflare', 'Cloudflare', html`<${Logo} name="cloudflare" size=${24} />`], ['updates', 'Updates', html`<${Icon} name="update" size=${24} />`]];
+/** The tabs. Each icon is drawn anew, because the one of the AIs shows those in use. */
+const PANES = [['general', 'General', () => html`<${Icon} name="settings" size=${24} />`], ['widget', 'Widget', () => html`<${Icon} name="window" size=${24} />`], ['ais', 'AIs', () => html`<span class="faces">${AIS.map((a) => html`<${Avatar} key=${a} ai=${a} size=${AIS.length > 3 ? 16 : 18} />`)}</span>`], ['sync', 'Sync', () => html`<${Icon} name="sync" size=${24} />`], ['github', 'GitHub', () => html`<${Logo} name="github" size=${22} />`], ['cloudflare', 'Cloudflare', () => html`<${Logo} name="cloudflare" size=${24} />`], ['updates', 'Updates', () => html`<${Icon} name="update" size=${24} />`]];
 const Out = ({ href, children }) => html`<a class="out" href=${href} target="_blank" rel="noopener noreferrer">${children}<${Icon} name="out" size=${15} /></a>`;
 const Line = ({ name, hint, children, tall }) => html`<div class=${`line${tall || hint ? ' tall' : ''}`}><span><b>${name}</b>${hint && html`<small>${hint}</small>`}</span>${children}</div>`;
 const Command = ({ text }) => html`<span class="command"><code>${text}</code><button type="button" class="link" onClick=${async () => { await copy(text); toast('Command copied. Paste it into Terminal.'); }}>Copy</button></span>`;
@@ -18,8 +20,8 @@ export function Settings({ state, id, live, query }) {
   const ref = useRef();
   useLayoutEffect(() => center(ref.current, ref.current.querySelector('[aria-selected="true"]')), [pane]);
   const key = (e) => { const i = PANES.findIndex(([p]) => p === pane), d = { ArrowRight: 1, ArrowLeft: -1 }[e.key], n = d ? (i + d + PANES.length) % PANES.length : e.key === 'Home' ? 0 : e.key === 'End' ? PANES.length - 1 : null; if (n === null) return; e.preventDefault(); go(`#/settings/${PANES[n][0]}`); ref.current.children[n].focus(); };
-  return html`<div class="settings"><div class="panes" role="tablist" aria-label="Settings" ref=${ref} onKeyDown=${key}>${PANES.map(([p, name, icon]) => html`<button type="button" key=${p} role="tab" id=${`tab-${p}`} aria-selected=${p === pane} aria-controls="pane" tabindex=${p === pane ? 0 : -1} onClick=${() => go(`#/settings/${p}`)}><span class="pane-icon">${icon}</span>${name}${p === 'updates' && live?.update && html`<i class="mark"><span class="sr">, new version</span></i>`}</button>`)}</div>
-    <div class="pane" id="pane" role="tabpanel" aria-labelledby=${`tab-${pane}`} key=${pane}><h1>${PANES.find(([p]) => p === pane)[1]}</h1>${state ? html`<${View} state=${state} query=${query} />` : html`<${Skeleton} rows=${4} />`}</div></div>`;
+  return html`<div class="settings"><div class="panes" role="tablist" aria-label="Settings" ref=${ref} onKeyDown=${key}>${PANES.map(([p, name, icon]) => html`<button type="button" key=${p} role="tab" id=${`tab-${p}`} aria-selected=${p === pane} aria-controls="pane" tabindex=${p === pane ? 0 : -1} onClick=${() => go(`#/settings/${p}`)}><span class="pane-icon">${icon()}</span>${name}${p === 'updates' && live?.update && html`<i class="mark"><span class="sr">, new version</span></i>`}</button>`)}</div>
+    <div class="pane" id="pane" role="tabpanel" aria-labelledby=${`tab-${pane}`} key=${pane}><h1>${PANES.find(([p]) => p === pane)[1]}</h1>${state ? html`<${View} state=${state} query=${query} live=${live} />` : html`<${Skeleton} rows=${4} />`}</div></div>`;
 }
 
 function General({ state }) {
@@ -36,32 +38,33 @@ function useDesktop() {
   if (desktop && !asked.current) { asked.current = true; desktop.getLogin().then((login) => set({ login })); }
   return v && { ...v, setLogin: async (on) => set({ login: await desktop.setLogin(on) }) };
 }
-function WidgetPane({ state }) {
+function WidgetPane({ state, live }) {
   const ui = state.settings.ui, set = (patch) => save({ ui: patch });
   return html`<section class="inset"><div>
       <${Line} name="Float above other apps" hint=${desktop ? 'A tiny strip at the edge of every screen, also over full-screen apps. Drag it anywhere.' : 'Needs the Mac app. In a browser, the widget stays in the top corner of this page.'}><${Switch} label="Float above other apps" on=${ui.widget} onChange=${(widget) => set({ widget })} /><//>
       <${Line} name="Show chat titles" hint="Turn this off when others can see your screen"><${Switch} label="Show chat titles in the widget" on=${ui.widgetTitles} onChange=${(widgetTitles) => set({ widgetTitles })} /><//>
       <${Line} name="Show memory and network" hint="How full this computer’s memory is, and how fast it’s downloading"><${Switch} label="Show memory and network in the widget" on=${ui.widgetMac} onChange=${(widgetMac) => set({ widgetMac })} /><//>
-      <${Line} name="Percentages in the menu bar" hint="What’s left for Claude, ChatGPT and Gemini, in that order"><${Switch} label="Percentages in the menu bar" on=${ui.menuBar} onChange=${(menuBar) => set({ menuBar })} /><//></div></section>`;
+      <${Line} name="Percentages in the menu bar" hint=${`What’s left for ${list((live ? plansOf(live) : AIS).map((a) => NAME[a]))}, in that order`}><${Switch} label="Percentages in the menu bar" on=${ui.menuBar} onChange=${(menuBar) => set({ menuBar })} /><//></div></section>`;
 }
 
 const SETUP = {
   claude: { install: 'curl -fsSL https://claude.ai/install.sh | bash', start: 'claude', then: 'Choose your Claude account, not an API key.' },
   chatgpt: { install: 'curl -fsSL https://chatgpt.com/codex/install.sh | sh', start: 'codex', then: 'Choose “Sign in with ChatGPT”.' },
   gemini: { install: 'curl -fsSL https://antigravity.google/cli/install.sh | bash', start: 'agy', then: 'Sign in with the Google account that has Google AI Pro.' },
+  grok: { install: 'curl -fsSL https://x.ai/cli/unified/install.sh | bash', start: 'grok login', then: 'Sign in with the account that has your Grok plan, not with an API key.' },
 };
 /** What each choice means, in one line. */
 const MEANS = {
   read: 'They look at files in the chat’s folder and change nothing',
   edit: 'They change files in the chat’s folder. ChatGPT may also run commands there, without internet',
-  run: 'They also run commands. Claude asks before most of them, the other two are kept to the chat’s folder',
+  run: 'They also run commands. Claude asks before most of them, the others are kept to the chat’s folder',
   all: 'They change and delete files, run commands and use the web, anywhere on this computer. You don’t see a command before it runs',
 };
 function Ais({ state }) {
-  const { may } = state.settings;
-  return html`<section class="inset"><div><${Line} name="What the AIs may do" hint=${MEANS[may]}><select class="field small" aria-label="What the AIs may do" value=${may} onChange=${(e) => save({ may: e.target.value })}>${Object.entries(MAY).map(([k, v]) => html`<option key=${k} value=${k}>${v}</option>`)}</select><//>
+  const { may } = state.settings, all = Object.keys(state.providers);
+  return html`<section class="inset"><div><${Line} name="What the AIs may do" hint=${`${MEANS[may]}${may === 'run' && AIS.includes('grok') ? '. Grok runs them only in group chats' : ''}`}><select class="field small" aria-label="What the AIs may do" value=${may} onChange=${(e) => save({ may: e.target.value })}>${Object.entries(MAY).map(([k, v]) => html`<option key=${k} value=${k}>${v}</option>`)}</select><//>
       <${Line} name="Continue by itself" hint="When a limit stops a chat, it goes on as soon as the limit resets"><${Switch} label="Continue by itself when a limit resets" on=${state.settings.autoContinue} onChange=${(autoContinue) => save({ autoContinue })} /><//></div></section>
-    ${AIS.map((a) => { const p = state.providers[a], st = p.status, plan = state.settings.plans[a], ok = st.state === 'ready';
+    ${all.map((a) => { const p = state.providers[a], st = p.status, plan = state.settings.plans[a], ok = st.state === 'ready';
     const set = (patch) => save({ plans: { [a]: { ...plan, ...patch } } });
     return html`<section class="inset" key=${a}><h2><${Avatar} ai=${a} size=${26} />${NAME[a]}</h2><div>
       <${Line} name=${html`<${Tool} ai=${a} name=${p.tool} />`} hint=${{ checking: 'Checking', ready: st.account ? `Signed in as ${st.account}` : 'Signed in', missing: 'Not installed on this computer', 'signed-out': 'Installed, but not signed in', outdated: `Version ${st.version} is too old for this app${st.updating ? '. It’s being updated' : ''}`, error: st.detail }[st.state]}><span class="pair">${ok ? html`<span class="state" data-state="success"><${Icon} name="check" size=${15} stroke-width="2.2" />Ready</span>` : html`<button type="button" class="button" onClick=${() => attempt(() => call('limits/check', { provider: a }))}>Check again</button>`}</span><//>

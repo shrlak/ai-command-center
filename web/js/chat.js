@@ -8,7 +8,7 @@ import { Models } from './models.js';
 import { readable } from './pick.js';
 import { compose } from './turns.js';
 
-const HOW = { claude: 'Claude asks before most commands.', chatgpt: 'ChatGPT’s commands can only change this folder.', gemini: 'Gemini’s commands run closed off from the rest of your computer.' };
+const HOW = { claude: 'Claude asks before most commands.', chatgpt: 'ChatGPT’s commands can only change this folder.', gemini: 'Gemini’s commands run closed off from the rest of your computer.', grok: 'Grok changes files in this folder, but runs no commands.' };
 const WANTS = { run: 'run a command', change: 'change a file', read: 'read a file', use: 'use a tool' };
 const to = (id) => `#/chats/${encodeURIComponent(id)}`;
 const size = (t) => t.parts.reduce((n, p) => n + (p || '').length, 0);

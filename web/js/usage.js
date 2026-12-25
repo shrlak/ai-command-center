@@ -48,17 +48,18 @@ export function Usage({ state, id, live }) {
   const usage = useApi(`usage?days=${days}`, ['chats', 'room-message']);
   const providers = (only ? [only] : AIS).map((a) => state && { ...state.providers[a], settings: state.settings.plans[a] });
   const models = usage.data ? byName(usage.data.models.filter((m) => !only || m.provider === only), state) : [];
-  const sum = usage.data ? usage.data.days.reduce((s, d) => s + (only ? d[only] : AIS.reduce((t, a) => t + d[a], 0)), 0) : 0;
-  const today = usage.data?.days.at(-1), todaySum = today ? (only ? today[only] : AIS.reduce((t, a) => t + today[a], 0)) : 0;
+  const total = (d) => (only ? [only] : AIS).reduce((t, a) => t + (d[a] || 0), 0);
+  const sum = usage.data ? usage.data.days.reduce((s, d) => s + total(d), 0) : 0;
+  const today = usage.data?.days.at(-1), todaySum = today ? total(today) : 0;
   const plan = only && state?.settings.plans[only];
   const head = html`<header class="page-head row-head"><h1>Usage</h1><${Segments} tabs label="Usage of" value=${mac ? 'mac' : only || 'all'} onChange=${(v) => go(v === 'all' ? '#/usage' : `#/usage/${v}`)} options=${[{ value: 'all', label: 'All AIs' }, ...AIS.map((a) => ({ value: a, label: NAME[a], ai: a })), { value: 'mac', label: machine, icon: 'laptop' }]} /></header>`;
   if (mac) return html`<div class="page">${head}<${Mac} /><p class="quiet">Memory in use counts apps, system and compressed memory, as Activity Monitor does. Cached files give way when an app needs the space.</p></div>`;
   return html`<div class="page">${head}
-    <div class="usage-grid" data-one=${!!only}>${providers.map((p, i) => (p ? html`<${Limits} key=${p.id} p=${p} big=${!!only} busy=${busyNow.has(p.id)} />` : html`<div class="slab limits loading" key=${i} />`))}
+    <div class="usage-grid" data-one=${!!only} data-n=${providers.length}>${providers.map((p, i) => (p ? html`<${Limits} key=${p.id} p=${p} big=${!!only} busy=${busyNow.has(p.id)} />` : html`<div class="slab limits loading" key=${i} />`))}
       ${only && state && html`<section class="widget facts"><h2>Plan</h2><dl><dt>Plan</dt><dd>${state.providers[only].status.plan || plan.name}</dd>
         <dt>Price</dt><dd>${plan.price != null ? `${money(plan.price)} a month` : html`<a href="#/settings/ais">Add price</a>`}</dd><dt>Renews</dt><dd>${plan.renewsOn ? renewal(plan.renewsOn) : html`<a href="#/settings/ais">Add date</a>`}</dd>
         <dt>Signed in as</dt><dd>${state.providers[only].status.account || (state.providers[only].status.state === 'ready' ? 'Not reported' : 'Not signed in')}</dd><dt>Runs through</dt><dd>${state.providers[only].tool} ${state.providers[only].status.version || ''}</dd></dl>
-        <p class="quiet">${{ claude: 'This limit covers claude.ai, the Claude apps and Claude Code together.', chatgpt: 'This is the Codex limit of your plan. OpenAI doesn’t publish how many messages are left on chatgpt.com.', gemini: 'This is the Antigravity limit of your plan. Google doesn’t publish how much is left in the Gemini app.' }[only]}</p>
+        <p class="quiet">${{ claude: 'This limit covers claude.ai, the Claude apps and Claude Code together.', chatgpt: 'This is the Codex limit of your plan. OpenAI doesn’t publish how many messages are left on chatgpt.com.', gemini: 'This is the Antigravity limit of your plan. Google doesn’t publish how much is left in the Gemini app.', grok: 'This limit covers grok.com, the Grok apps and Grok Build together.' }[only]}</p>
         <a class="button" href=${SITE[only]} target="_blank" rel="noopener noreferrer"><${Icon} name="out" size=${17} />Open ${NAME[only]}</a></section>`}</div>
     <section class="widget"><header class="widget-head"><div><h2>Tokens per day</h2><p class="total num">${usage.data ? short(sum) : ''}<small>${usage.data ? `in ${days} days, ${short(todaySum)} today` : ''}</small></p></div>
       <div class="widget-tools"><${Segments} label="Period" value=${days} onChange=${setDays} options=${[7, 14, 30].map((d) => ({ value: d, label: `${d} days` }))} /><button type="button" class="link" aria-pressed=${table} onClick=${() => setTable(!table)}>${table ? 'Show chart' : 'Show table'}</button></div></header>

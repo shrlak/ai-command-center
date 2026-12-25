@@ -1,4 +1,4 @@
-// Settings, Updates: this app and the three tools, what version each one has and whether something new is waiting.
+// Settings, Updates: this app and the AI tools, what version each one has and whether something new is waiting.
 import { useEffect, useRef, useState } from '/lib/preact.js';
 import { AIS, call, desktop, go, list, since, useApi } from './data.js';
 import { Icon, Markdown, Skeleton, Switch, Tool, attempt, copy, html, toast } from './ui.js';
@@ -31,7 +31,7 @@ export function Updates({ state, query }) {
   const { app, tools } = d, last = Math.max(app.checkedAt || 0, ...AIS.map((a) => tools[a].at || 0));
   return html`<section class="inset"><div><${App} app=${app} />
       <div class="line tall"><span><b>Check for updates</b><small role="status">${busy ? 'Checking this app and the AI tools' : last ? `Last checked ${since(last)}` : 'Not checked yet'}</small></span><button type="button" class="button" disabled=${busy} onClick=${check}>${busy ? html`<i class="spin" aria-hidden="true" />Checking` : 'Check now'}</button></div>
-      <div class="line tall"><span><b>Update automatically</b><small>${app.self ? 'Updates the three tools about once a day, and this app while you’re away from the Mac' : 'Updates the three tools about once a day, and tells you about new versions of this app'}</small></span><${Switch} label="Update automatically" on=${d.auto} onChange=${(auto) => attempt(() => call('settings', { updates: { auto } }))} /></div></div>
+      <div class="line tall"><span><b>Update automatically</b><small>${app.self ? 'Updates the AI tools about once a day, and this app while you’re away from the Mac' : 'Updates the AI tools about once a day, and tells you about new versions of this app'}</small></span><${Switch} label="Update automatically" on=${d.auto} onChange=${(auto) => attempt(() => call('settings', { updates: { auto } }))} /></div></div>
       ${app.repo && !app.missing && html`<p>New versions of this app come from the releases of ${app.repo} on GitHub.</p>`}</section>
     <section class="inset"><h2>AI tools</h2><div>${AIS.map((a) => html`<${ToolLine} key=${a} ai=${a} name=${state.providers[a].tool} t=${tools[a]} />`)}</div>
       <p>Each one is updated with its own official command, never while it’s writing a reply here.</p></section>`;
