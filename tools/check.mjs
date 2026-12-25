@@ -2,6 +2,8 @@
 //   node tools/check.mjs                 asks the app that's running
 //   node tools/check.mjs --copy          first starts this version on a copy of the app's data, to try it before it's installed
 //   node tools/check.mjs --copy --add f  the copy also takes in the export f; --add can be there more than once
+//   node tools/check.mjs --copy --cloud 20  it also waits until 20 of the cloud's chats are here with their messages
+//   node tools/check.mjs --why           says what kind of message is missing or different, never what's in it
 // It reads the tools' files with its own few lines, so a mistake in the app's code can't hide itself. It changes nothing in your
 // chats and prints only numbers and the names of models.
 import { spawn, spawnSync } from 'node:child_process';
@@ -48,7 +50,9 @@ function lines(file) {
 }
 /** What a tool writes into a chat itself starts with a tag or one of these lines. */
 const byTool = (text) => /^\s*(<[a-z][\w-]*|\[Request interrupted|# AGENTS\.md|No response requested\.?\s*$|$)/i.test(text);
-const count = { queued: 0, frames: 0 };
+const count = { queued: 0, frames: 0, asked: 0 };
+/** What kind of line a message comes from: the names of its fields, how long it is and the shape of its first characters. No words. */
+const formOf = (d, text) => `${Object.keys(d).filter((k) => !/^(uuid|parentUuid|timestamp|sessionId|session_id|version|cwd|gitBranch|requestId|slug)$/.test(k)).join()} ${text.length} ${text.slice(0, 12).replace(/\p{L}/gu, 'a').replace(/\d/g, '0').replace(/\s/g, ' ')}`;
 
 function fromClaude(file) {
   const said = [];
@@ -61,7 +65,7 @@ function fromClaude(file) {
     const text = parts.filter((p) => p.type === 'text' && p.text).map((p) => p.text).join('\n\n');
     const files = !parts.some((p) => p.type === 'tool_result') && parts.some((p) => p.type === 'image' || p.type === 'document');
     if (queued) count.queued += 1;
-    if (text.trim() || files) said.push({ role: queued ? 'user' : d.type, ts: Date.parse(d.timestamp) || null, text, files });
+    if (text.trim() || files) said.push({ role: queued ? 'user' : d.type, ts: Date.parse(d.timestamp) || null, text, files, form: () => formOf(d, text) });
   }
   return said;
 }
@@ -72,7 +76,7 @@ function fromCodex(file) {
   for (const { type, payload: p, timestamp } of rows) {
     if (type !== 'response_item' || p?.type !== 'message' || !/^(user|assistant)$/.test(p.role)) continue;
     const parts = (p.content || []).filter((c) => /text$/.test(c.type) && c.text).map((c) => c.text), yours = parts.filter((t) => !byTool(t)), files = (p.content || []).some((c) => c.type === 'input_image');
-    if (parts.length || files) said.push({ role: p.role, ts: Date.parse(timestamp) || null, text: (yours.length ? yours : parts).join('\n\n'), files });
+    if (parts.length || files) said.push({ role: p.role, ts: Date.parse(timestamp) || null, text: (yours.length ? yours : parts).join('\n\n'), files, form: () => formOf({ ...p, ...Object.fromEntries((p.content || []).map((c, i) => [`${c.type}${i}`, 1])) }, parts.join('\n\n')) });
   }
   return { id: info.id, said };
 }
@@ -90,7 +94,7 @@ function agrees(m, text) {
   return /<[a-z][\w-]*[ >]|^# /i.test(stored) || shown.length >= stored.length * 0.98;
 }
 async function comparison(port) {
-  const shown = new Map(), known = new Set(), totals = {}, odd = [];
+  const shown = new Map(), known = new Set(), totals = {}, odd = [], forms = [];
   for (let at = 0, r; !r || r.chats.length === 200; at += 200) { r = await ask(`chats?limit=200&offset=${at}`, port); for (const c of r.chats) shown.set(c.id, c); }
   const messages = async (id) => { const all = []; for (let r; !r || r.more;) { r = await ask(`chat?id=${encodeURIComponent(id)}${r ? `&before=${r.messages[0].seq}` : ''}`, port); all.unshift(...r.messages); } return all; };
   async function compare(source, id, said) {
@@ -100,8 +104,9 @@ async function comparison(port) {
     if (!shown.has(id)) { odd.push({ source, what: 'not in the app', messages: real.length }); return; }
     const have = await messages(id), used = new Set(), texts = new Set(have.map((m) => m.role + squash(m.text))); let missing = 0, different = 0;
     for (const m of real) {
-      const same = have.filter((x) => x.role === m.role && x.ts === m.ts && !used.has(x.seq)), one = same.find((x) => agrees(m, x.text)) || same[0];
-      if (one) { used.add(one.seq); if (!agrees(m, one.text)) different += 1; } else if (!texts.has(m.role + squash(m.text))) missing += 1;
+      const same = have.filter((x) => x.role === m.role && x.ts === m.ts && !used.has(x.seq)), one = same.find((x) => agrees(m, x.text)) || same[0], ok = one && agrees(m, one.text);
+      if (one) { used.add(one.seq); if (!ok) different += 1; } else if (!texts.has(m.role + squash(m.text))) missing += 1; else continue;
+      if (!ok && forms.length < 60) forms.push({ source, what: one ? 'different' : 'missing', role: m.role, form: m.form?.(), ...(one && { shown: one.text.length, stored: m.text.length, sameUntil: [...squash(m.text)].findIndex((c, i) => c !== squash(one.text)[i]) }) });
     }
     count.frames += have.filter((m) => m.role === 'user' && FRAME.test(m.text)).length;
     if (missing || different) odd.push({ source, what: 'not the same', messages: real.length, shown: have.length, missing, different }); else t.complete += 1;
@@ -118,9 +123,15 @@ async function comparison(port) {
   for (const f of [...below(path.join(CODEX, 'sessions'), 3, /\.jsonl(\.zst)?$/), ...archived]) { const c = fromCodex(f); if (c && (codex.get(c.id)?.said.length ?? -1) < c.said.length) codex.set(c.id, { ...c, archived: archived.includes(f) }); }
   for (const c of codex.values()) await compare('Codex', `codex:${c.id}`, c.said);
   try {
-    const { DatabaseSync } = await import('node:sqlite'), db = new DatabaseSync(path.join(ANTIGRAVITY, 'conversation_summaries.db'), { readOnly: true });
-    const ids = db.prepare("SELECT conversation_id id FROM conversation_summaries WHERE COALESCE(parent_conversation_id, '') = ''").all(); db.close();
-    for (const { id } of ids) await compare('Antigravity', `antigravity:${id}`, fromAntigravity(id));
+    const { DatabaseSync } = await import('node:sqlite'), open = (f) => new DatabaseSync(f, { readOnly: true }), db = open(path.join(ANTIGRAVITY, 'conversation_summaries.db')), app = open(path.join(DATA, 'data.db'));
+    const rows = db.prepare("SELECT * FROM conversation_summaries WHERE COALESCE(parent_conversation_id, '') = ''").all(); db.close();
+    // What the app itself asked Gemini, in a group for example, isn't a chat of yours.
+    const mine = new Set(JSON.parse(app.prepare("SELECT value FROM kv WHERE key = 'agy-own'").get()?.value || '[]')); app.close();
+    for (const { conversation_id: id, workspace_uris: at } of rows) {
+      if (mine.has(id)) { count.asked += 1; continue; }
+      const said = fromAntigravity(id); await compare('Antigravity', `antigravity:${id}`, said);
+      if (!shown.has(`antigravity:${id}`)) forms.push({ source: 'Antigravity', what: 'not in the app', lengths: said.map((m) => m.text.length), first: new Date(said[0]?.ts || 0).toISOString(), inTheAppsFolder: String(at).includes('.ai-command-center'), folder: !!at });
+    }
   } catch { /* not in use here */ }
 
   // Names and the archive, as the tools have them
@@ -147,8 +158,10 @@ async function comparison(port) {
   console.log('Names and archive:', JSON.stringify(names));
   console.log('Projects:', JSON.stringify(projects), 'Sections by repository:', sections.sections);
   console.log('Messages you wrote while Claude was at work:', count.queued, 'Messages with a tool’s tags in them:', count.frames);
+  if (count.asked) console.log('Asked by the app itself, so not in the list:', count.asked);
   console.log(odd.length ? `Not the same: ${odd.length}` : 'Every stored chat is in the app with every message.');
   for (const o of odd.slice(0, 40)) console.log(' ', JSON.stringify(o));
+  if (process.argv.includes('--why')) for (const f of forms) console.log('   ', JSON.stringify(f));
   return odd.length;
 }
 
@@ -175,6 +188,11 @@ async function onCopy(exports) {
     look = http.get({ host: '127.0.0.1', port, path: '/api/events?at=main', headers: { host: `localhost:${port}` } }, (r) => r.resume()).on('error', () => {}); // as if its window were open
     const limit = (Number(option('--seconds')) || 75) * 1000; let last = '', calm = 0, sync;
     while (Date.now() - START < limit && calm < 8) { await wait(1000); sync = await ask('sync', port); const now = JSON.stringify([(await ask('chats?limit=1', port)).counts.all, sync.sources.map((s) => s.state)]); calm = now === last && !/reading|starting/.test(now) ? calm + 1 : 0; last = now; }
+    const store = new DatabaseSync(path.join(home, 'data.db'), { readOnly: true }), cloud = () => store.prepare('SELECT COUNT(loaded_at) here, COUNT(error) failed FROM cloud').get(), enough = Number(option('--cloud')) || 0;
+    while (enough && Date.now() - START < limit && cloud().here < enough && cloud().failed < 5) await wait(1000);
+    if (enough) console.log('Cloud chats read:', JSON.stringify(cloud()), 'each in ms:', JSON.stringify(store.prepare('SELECT MIN(took) fastest, CAST(AVG(took) AS INT) usually, MAX(took) slowest FROM cloud WHERE loaded_at IS NOT NULL').get()));
+    for (const r of store.prepare('SELECT error, COUNT(*) n FROM cloud WHERE error IS NOT NULL GROUP BY error').all()) console.log(`  ${r.n}x ${r.error}`);
+    store.close();
     console.log('Read everything after', after(), JSON.stringify(Object.fromEntries(sync.sources.map((s) => [s.key, s.error || s.state]))));
     const { providers } = await ask('state', port), counts = async (p) => { const { counts: c } = await ask('chats?limit=1', p); return { chats: c.all, new: c.unread }; };
     for (const p of Object.values(providers)) console.log(`${p.name}:`, p.status?.state, JSON.stringify((p.status?.models || []).map((m) => m.name)), p.status?.limitsError || '');
