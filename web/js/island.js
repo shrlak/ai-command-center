@@ -64,13 +64,13 @@ export function Island({ live, onOpen, hideTitles }) {
   }, [open, !!live, !!mac]);
   useClose(open, box, () => setOpen(false));
   return html`<div class="island slab" ref=${box} data-open=${open} style=${size ? `width:${size.width}px;height:${size.height}px` : ''}>
-    <button type="button" class="island-small" ref=${small} aria-expanded=${open} aria-label=${`Status: ${g.summary}`} tabindex=${open ? -1 : 0} onClick=${() => setOpen(true)}>
-      ${live && html`<span class="island-now" key=${current ? `${current.id}${current.title}` : waiting ? 'waiting' : 'idle'}>
+    <button type="button" class="island-small" ref=${small} aria-expanded=${open} tabindex=${open ? -1 : 0} onClick=${() => setOpen(true)}>
+      <span class="sr">Status: ${g.summary}</span>${live && html`<span class="island-now" aria-hidden="true" key=${current ? `${current.id}${current.title}` : waiting ? 'waiting' : 'idle'}>
         ${current ? html`<${Face} s=${current} size=${24} /><span class="island-title">${g.title(current)}</span>${current.tasks ? html`<span class="island-count num">${current.tasks.done}/${current.tasks.total}</span>` : html`<${Dots} ai=${current.providers[0] || 'claude'} />`}`
           : waiting ? html`<span class="island-dot" /><span class="island-title">${plural(waiting, 'new reply', 'new replies')}</span>`
           : html`<${Icon} name="check" size=${16} /><span class="island-title">All caught up</span>`}</span>
-      <span class="island-left">${AIS.map((a) => html`<span key=${a}><${Gauge} ai=${a} left=${left(a)?.left} size=${25} stroke=${2.7} busy=${g.busy.has(a)} /><b class="num">${left(a) ? html`<${Num} value=${`${left(a).left}%`} />` : '–'}</b></span>`)}</span>
-      ${mac && html`<span class="island-mac" data-ai="mac" data-level=${level}><${Icon} name=${level && level !== 'normal' ? 'warn' : 'chip'} size=${17} /><b class="num">${g.usedShare}%</b><${Icon} name="fall" size=${12} stroke-width="2.6" /><b class="num island-speed">${speed(mac.network?.down)}</b></span>`}`}
+      <span class="island-left" aria-hidden="true">${AIS.map((a) => html`<span key=${a}><${Gauge} ai=${a} left=${left(a)?.left} size=${25} stroke=${2.7} busy=${g.busy.has(a)} /><b class="num">${left(a) ? html`<${Num} value=${`${left(a).left}%`} />` : '–'}</b></span>`)}</span>
+      ${mac && html`<span class="island-mac" aria-hidden="true" data-ai="mac" data-level=${level}><${Icon} name=${level && level !== 'normal' ? 'warn' : 'chip'} size=${17} /><b class="num">${g.usedShare}%</b><${Icon} name="fall" size=${12} stroke-width="2.6" /><b class="num island-speed">${speed(mac.network?.down)}</b></span>`}`}
     </button>
     ${live && html`<div class="island-large" ref=${large} inert=${!open} role="group" aria-label="Status"><${Details} live=${live} g=${g} hideTitles=${hideTitles} pick=${(to) => { setOpen(false); onOpen(to); }} /></div>`}
   </div>`;

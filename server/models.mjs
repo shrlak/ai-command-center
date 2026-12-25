@@ -56,9 +56,9 @@ const askClaude = (bin, safe = true) => new Promise((done) => {
 });
 
 // ---- Codex ----
-/** Codex can also be set up with other companies' models and local ones. This seat is ChatGPT's. */
 /** What Codex says about its usual levels, in so few words that each fits on one line. */
 const DEEP = { low: 'Quick answers', medium: 'Balanced, for everyday tasks', high: 'Deeper, for complex problems', xhigh: 'Even deeper', max: 'For the hardest problems' };
+/** Codex can also be set up with other companies' models and local ones. This seat is ChatGPT's. */
 export function codexModelList(data) {
   const list = (Array.isArray(data) ? data : []).filter((m) => m && !m.hidden && /^(gpt|codex|o\d)/i.test(m.model || m.id)), usual = list.find((m) => m.isDefault) || list[0];
   return list.map((m) => {
