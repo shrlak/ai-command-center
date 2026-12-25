@@ -1,7 +1,7 @@
 // Claude Code sessions: ~/.claude/projects/<folder>/<session>.jsonl. Claude Cowork writes the same kind of file, so it's read here too.
 import fs from 'node:fs';
 import path from 'node:path';
-import { HOME, SCRATCH_DIR } from '../config.mjs';
+import { HOME, OURS } from '../config.mjs';
 import { kvGet, kvSet, q, tx } from '../db.mjs';
 import { repoHint, repoNow } from '../repos.mjs';
 import { addMessages, addUsage, attached, readAgain, summarize, titleFrom, upsertChat } from '../store.mjs';
@@ -48,7 +48,7 @@ function handle(chat, state, lines) {
     if (linked(d)) { state.pr = linked(d); continue; }
     if ((d.type !== 'user' && d.type !== 'assistant') || d.isSidechain || !d.message) continue;
     // This app's own questions to Claude aren't chats of yours.
-    if (d.cwd && inside(d.cwd, SCRATCH_DIR)) state.own = true;
+    if (d.cwd && inside(d.cwd, OURS)) state.own = true;
     if (state.own) continue;
     const ts = Date.parse(d.timestamp) || null;
     if (ts) { state.created ??= ts; state.updated = Math.max(state.updated || 0, ts); }
@@ -139,7 +139,7 @@ function startOver() {
 
 const session = (n) => n.endsWith('.jsonl') && !n.startsWith('agent-'); // agent-… holds what a helper did for the chat
 /** What this app does with Claude Code in its own folders isn't a chat of yours. */
-const OWN = [SCRATCH_DIR, fs.realpathSync(SCRATCH_DIR)].map((d) => d.replace(/[^a-z\d]/gi, '-')), own = (file) => OWN.some((d) => path.basename(path.dirname(file)).startsWith(d));
+const OWN = [OURS, fs.realpathSync(OURS)].map((d) => d.replace(/[^a-z\d]/gi, '-')), own = (file) => OWN.some((d) => path.basename(path.dirname(file)).startsWith(d));
 /** Reads every session, or only the files in `only`. Returns how many chats changed. */
 export async function syncClaudeCode(only) {
   startOver();

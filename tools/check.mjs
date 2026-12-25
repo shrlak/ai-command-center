@@ -18,8 +18,10 @@ const H = os.homedir(), E = process.env, START = Date.now(), option = (name) => 
 const DATA = E.ACC_HOME || path.join(H, '.ai-command-center'), PORT = Number(E.PORT) || 4820;
 const CLAUDE = E.CLAUDE_CONFIG_DIR || path.join(H, '.claude'), CLAUDE_APP = E.ACC_CLAUDE_APP_DIR || path.join(H, 'Library', 'Application Support', 'Claude');
 const CODEX = E.CODEX_HOME || path.join(H, '.codex'), ANTIGRAVITY = E.ACC_AGY_DIR || path.join(H, '.gemini', 'antigravity-cli');
-const own = [path.join(DATA, 'scratch')]; // where the app itself asks the tools something
+const own = path.join(DATA, 'scratch'); // where the app itself asks the tools something, and where a copy lies
+const folderOf = (p) => p.replace(/[^a-z\d]/gi, '-'), ours = (name) => [own, real(own)].some((p) => name.startsWith(folderOf(p))); // Claude Code names a folder after the place it ran in
 
+function real(p) { try { return fs.realpathSync(p); } catch { return p; } }
 const wait = (ms) => new Promise((r) => setTimeout(r, ms)), after = () => `${Math.round((Date.now() - START) / 1000)} s`;
 const ask = (what, port) => new Promise((ok, no) => {
   http.get({ host: '127.0.0.1', port, path: `/api/${what}`, headers: { host: `localhost:${port}` } }, (r) => {
@@ -51,7 +53,7 @@ const count = { queued: 0, frames: 0 };
 function fromClaude(file) {
   const said = [];
   for (const d of lines(file)) {
-    if (d.cwd && own.some((dir) => `${d.cwd}/`.startsWith(`${dir}/`))) return null;
+    if (d.cwd && `${d.cwd}/`.startsWith(`${own}/`)) return null;
     if (d.isSidechain || d.isMeta || d.isCompactSummary) continue;
     const queued = d.type === 'attachment' && d.attachment?.type === 'queued_command' ? d.attachment : null; // written while Claude was at work
     if (queued ? queued.isMeta || (queued.commandMode || 'prompt') !== 'prompt' || (queued.origin?.kind || 'human') !== 'human' : d.type !== 'user' && d.type !== 'assistant') continue;
@@ -105,7 +107,7 @@ async function comparison(port) {
     if (missing || different) odd.push({ source, what: 'not the same', messages: real.length, shown: have.length, missing, different }); else t.complete += 1;
   }
 
-  const sessions = inside(path.join(CLAUDE, 'projects')).filter((e) => e.isDirectory()).flatMap((e) => below(path.join(CLAUDE, 'projects', e.name), 0, /^(?!agent-).*\.jsonl$/));
+  const sessions = inside(path.join(CLAUDE, 'projects')).filter((e) => e.isDirectory() && !ours(e.name)).flatMap((e) => below(path.join(CLAUDE, 'projects', e.name), 0, /^(?!agent-).*\.jsonl$/));
   for (const f of sessions) { const said = fromClaude(f); if (said) await compare('Claude Code', `claude-code:${path.basename(f, '.jsonl')}`, said); }
   const cowork = below(path.join(CLAUDE_APP, 'local-agent-mode-sessions'), 2, /^local_.*\.json$/);
   for (const f of cowork) {
@@ -151,11 +153,13 @@ async function comparison(port) {
 }
 
 // ---- This version on a copy of the data ----
-/** In the copy nothing goes on by itself: no continuing, no updates, no tokens. */
+/** In the copy nothing goes on by itself: no continuing, no updates, no tokens. It lies where the app keeps its own questions to the tools, so the installed app takes nothing of it for a chat of yours. */
 async function onCopy(export_) {
-  const { DatabaseSync } = await import('node:sqlite'), home = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'acc-check-'))), port = Number(option('--port')) || 4899, settings = path.join(CLAUDE, 'settings.json');
-  const sum = () => { try { return createHash('sha256').update(fs.readFileSync(settings)).digest('hex'); } catch { return ''; } }, before = sum(); own.push(path.join(home, 'scratch'));
+  const { DatabaseSync } = await import('node:sqlite'), home = path.join(DATA, 'scratch', 'check'), port = Number(option('--port')) || 4899, settings = path.join(CLAUDE, 'settings.json');
+  if (await ask('live', port).catch(() => null)) throw new Error('Another check is still running.');
+  const sum = () => { try { return createHash('sha256').update(fs.readFileSync(settings)).digest('hex'); } catch { return ''; } }, before = sum();
   const perSource = (db) => JSON.stringify(Object.fromEntries(db.prepare('SELECT source, COUNT(*) chats, SUM(message_count) messages FROM chats GROUP BY source').all().map((r) => [r.source, [r.chats, r.messages]])));
+  fs.rmSync(home, { recursive: true, force: true }); fs.mkdirSync(home, { recursive: true, mode: 0o700 }); // a check that was cut off can have left one behind
   let child, look;
   try {
     const from = new DatabaseSync(path.join(DATA, 'data.db'), { readOnly: true }); from.prepare('VACUUM INTO ?').run(path.join(home, 'data.db')); from.close();
@@ -186,7 +190,7 @@ async function onCopy(export_) {
     for (let i = 0; child && child.exitCode === null && child.signalCode === null; i++) { child.kill(i > 50 ? 'SIGKILL' : 'SIGTERM'); await wait(100); }
     fs.rmSync(home, { recursive: true, force: true });
     // Claude Code makes a folder for every place it runs in. Those of the copy go away again, if nothing is in them.
-    const made = inside(path.join(CLAUDE, 'projects')).filter((e) => e.name.startsWith(home.replace(/[^a-z\d]/gi, '-'))); let left = 0;
+    const made = inside(path.join(CLAUDE, 'projects')).filter((e) => [home, path.join(real(DATA), 'scratch', 'check')].some((p) => e.name.startsWith(folderOf(p)))); let left = 0;
     for (const e of made) try { fs.rmdirSync(path.join(CLAUDE, 'projects', e.name)); } catch { left += 1; }
     console.log('The copy is gone:', !fs.existsSync(home), 'Claude Code’s settings are as before:', sum() === before, 'Folders left at Claude Code:', left);
   }

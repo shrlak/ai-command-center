@@ -8,6 +8,8 @@ export const VERSION = JSON.parse(fs.readFileSync(path.join(import.meta.dirname,
 export const DATA_DIR = process.env.ACC_HOME || path.join(HOME, '.ai-command-center');
 export const IMPORT_DIR = path.join(DATA_DIR, 'import');
 export const SCRATCH_DIR = path.join(DATA_DIR, 'scratch');
+/** What is asked in here comes from this app, not from you. A copy that's only being tried (tools/check.mjs) lies in the scratch folder of the installed app, whose questions aren't yours either. */
+export const OURS = path.basename(path.dirname(DATA_DIR)) === 'scratch' ? path.dirname(DATA_DIR) : SCRATCH_DIR;
 const FILE = path.join(DATA_DIR, 'settings.json');
 
 for (const d of [DATA_DIR, IMPORT_DIR, SCRATCH_DIR]) fs.mkdirSync(d, { recursive: true, mode: 0o700 });
