@@ -4,7 +4,7 @@ import { randomUUID } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { test } from 'node:test';
-import { WORK, app, until } from './helper.mjs';
+import { WORK, app, put, until } from './helper.mjs';
 
 const a = await app();
 const { startBackground } = await import('../server/index.mjs');
@@ -21,7 +21,7 @@ const chats = async () => (await a.get('chats?limit=200')).chats.filter((c) => c
 const open = (id) => a.get(`chat?id=${encodeURIComponent(id)}`);
 const texts = (d) => d.messages.map((m) => `${m.role === 'user' ? 'you' : 'ai'}: ${m.text}`);
 const check = () => checkProvider('grok', { now: true });
-const world = (more) => fs.writeFileSync(process.env.ACC_FAKE_WORLD, JSON.stringify({ grok: more }));
+const world = (more) => put(process.env.ACC_FAKE_WORLD, { grok: more });
 const settled = (id) => until(async () => { const d = await open(id); return !d.turns.some((t) => t.state === 'working') && d; });
 const calls = (from = 0) => a.calls().slice(from).filter((c) => c.id === 'grok');
 const after = (args, name) => args.flatMap((x, i) => (args[i - 1] === name ? [x] : []));

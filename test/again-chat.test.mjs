@@ -4,11 +4,11 @@ import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { after, beforeEach, test } from 'node:test';
-import { app, until } from './helper.mjs';
+import { app, put, until } from './helper.mjs';
 
 const a = await app();
 process.env.ACC_FAKE_WORLD = path.join(a.dir, 'world.json');
-const HOUR = 3600_000, world = (w = {}) => fs.writeFileSync(process.env.ACC_FAKE_WORLD, JSON.stringify(w));
+const HOUR = 3600_000, world = (w = {}) => put(process.env.ACC_FAKE_WORLD, w);
 world();
 const again = await import('../server/again.mjs'), { checkProvider } = await import('../server/limits.mjs'), { startBackground } = await import('../server/index.mjs');
 startBackground();

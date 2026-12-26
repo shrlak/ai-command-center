@@ -4,14 +4,14 @@ import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { after, beforeEach, test } from 'node:test';
-import { SEATS, WORK, app, until } from './helper.mjs';
+import { SEATS, WORK, app, put, until } from './helper.mjs';
 
 process.env.TZ = 'America/New_York';
 const a = await app();
 process.env.ACC_FAKE_WORLD = path.join(a.dir, 'world.json');
 const again = await import('../server/again.mjs'), { kvSet } = await import('../server/db.mjs'), { checkProvider } = await import('../server/limits.mjs');
 const HOUR = 3600_000;
-const world = (w = {}) => fs.writeFileSync(process.env.ACC_FAKE_WORLD, JSON.stringify(w));
+const world = (w = {}) => put(process.env.ACC_FAKE_WORLD, w);
 const room = (id) => a.get(`room?id=${id}`), order = (r, from = 0) => r.messages.slice(from).map((m) => `${m.author}:${m.stage || ''}:${m.status}`);
 const group = async (o = {}) => { const { id } = await a.post('rooms', { seats: SEATS, rounds: 1, lead: 'claude', text: WORK, ...o }); return a.idle(id); };
 /** The clock of the waiting list moves ahead; the stand-ins look at the world file. */

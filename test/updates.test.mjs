@@ -6,7 +6,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { test } from 'node:test';
 import { APP, ID, fakeMac, makeApp, versionAt } from './mac.mjs';
-import { app, tmp, until } from './helper.mjs';
+import { app, put, tmp, until } from './helper.mjs';
 import { zip } from '../tools/zip.mjs';
 
 const ROOT = path.join(import.meta.dirname, '..'), HERE = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8')).version;
@@ -24,7 +24,7 @@ const { hold, inUse, run } = await import('../server/cli.mjs');
 const { tools, updateTool, updateTools } = await import('../server/updates.mjs');
 const { listen } = await import('../server/events.mjs');
 const { kvSet } = await import('../server/db.mjs');
-const world = (w) => fs.writeFileSync(process.env.ACC_FAKE_WORLD, JSON.stringify(w));
+const world = (w) => put(process.env.ACC_FAKE_WORLD, w);
 const updates = path.join(process.env.ACC_HOME, 'updates');
 
 // ---- The three tools ----

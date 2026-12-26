@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { after, test } from 'node:test';
-import { app, until } from './helper.mjs';
+import { app, put, until } from './helper.mjs';
 
 const a = await app(), dir = path.join(a.dir, 'me');
 process.env.ACC_FAKE_WORLD = path.join(a.dir, 'world.json');
@@ -74,7 +74,7 @@ test('long lists come in pages, and a Codex without projects changes nothing', a
 });
 
 test('the app itself asks Codex for them', async () => {
-  fs.writeFileSync(process.env.ACC_FAKE_WORLD, JSON.stringify({ chatgpt: { projects: [project('w1', 'From the app', [], 3), project('w2', 'Second'), project('w3', 'Third')], threads: { w1: ['c2'] } } }));
+  put(process.env.ACC_FAKE_WORLD, { chatgpt: { projects: [project('w1', 'From the app', [], 3), project('w2', 'Second'), project('w3', 'Third')], threads: { w1: ['c2'] } } });
   const { status } = await a.post('limits/check', { provider: 'chatgpt' }); assert.equal((status || (await a.get('state')).providers.chatgpt.status).state, 'ready');
   await until(() => one('Third'));
   assert.equal(one('From the app').chats, 1);

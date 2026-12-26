@@ -3,10 +3,10 @@
 import { randomUUID } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
-import { print, readAll, record, signedOut, world } from './script.mjs';
+import { print, put, readAll, record, signedOut, world } from './script.mjs';
 
 const read = () => { try { return JSON.parse(fs.readFileSync(process.env.ACC_FAKE_CLOUD, 'utf8')); } catch { return { chats: [] }; } };
-const save = (c) => { const f = process.env.ACC_FAKE_CLOUD; fs.writeFileSync(`${f}.${process.pid}`, JSON.stringify(c)); fs.renameSync(`${f}.${process.pid}`, f); };
+const save = (c) => put(process.env.ACC_FAKE_CLOUD, c);
 const past = (c) => c.lines.filter((l) => l.at <= Date.now()), moved = (c) => Math.max(c.updated || 0, ...past(c).map((l) => l.at));
 const after = (args, name) => { const i = args.indexOf(name); return i < 0 ? null : args[i + 1] || ''; };
 export const here = (args) => args.includes('--teleport') || args.includes('--cloud');
@@ -38,7 +38,7 @@ async function list(args) {
   process.stdin.on('data', (d) => {
     for (const [k] of String(d).matchAll(/\x1b\[[AB]|\r|\x1b/g)) {
       if (k === '\x1b' || sent) return process.exit(0);
-      if (trust) { if (k === '\r') { if (trust === 2) process.exit(1); trust = 0; } else trust = k.endsWith('B') ? 1 : 2; if (w.trust && !trust) fs.writeFileSync(process.env.ACC_FAKE_WORLD, JSON.stringify({ ...world(), cloud: { ...w, trust: false } })); continue; }
+      if (trust) { if (k === '\r') { if (trust === 2) process.exit(1); trust = 0; } else trust = k.endsWith('B') ? 1 : 2; if (w.trust && !trust) put(process.env.ACC_FAKE_WORLD, { ...world(), cloud: { ...w, trust: false } }); continue; }
       if (k !== '\r') { at = Math.max(0, Math.min(rows.length - 1, at + (k.endsWith('B') ? 1 : -1))); continue; }
       const c = rows[at];
       sent = true;

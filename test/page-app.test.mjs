@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { test } from 'node:test';
 import { NEEDS, browser } from './browser.mjs';
-import { app, until } from './helper.mjs';
+import { app, put, until } from './helper.mjs';
 
 process.env.ACC_PACE = '0.01'; // limits are asked for every second or two, not every few minutes
 const a = await app();
@@ -13,7 +13,7 @@ startBackground();
 await until(async () => Object.values((await a.get('state')).providers).every((p) => p.status.models?.length > 1 && p.limits.length));
 const open = await browser(a.port);
 
-const world = (w = {}) => fs.writeFileSync(process.env.ACC_FAKE_WORLD, JSON.stringify(w)), fine = async (p) => { assert.deepEqual(p.errors, []); await p.close(); };
+const world = (w = {}) => put(process.env.ACC_FAKE_WORLD, w), fine = async (p) => { assert.deepEqual(p.errors, []); await p.close(); };
 const labels = (p, at) => p.run((s) => [...document.querySelectorAll(s)].map((e) => e.getAttribute('aria-label') || e.innerText.replace(/\s+/g, ' ')), at);
 const tight = async (p, at) => (await p.text(at)).replace(/\s/g, ''); // the digits of a number that rolls stand on their own
 /** What sticks out of its list at the side. */
@@ -58,7 +58,7 @@ test('repositories, folders and the AIs’ own projects are there, each with its
 
 test('every part of Settings opens, and what you change there counts', NEEDS, async () => {
   const p = await open('#/settings'); for (const [x, what] of [['General', 'Appearance'], ['Widget', 'Show'], ['AIs', 'Grok'], ['Sync', 'Chats on this computer'], ['GitHub', 'GitHub'], ['Cloudflare', 'Cloudflare'], ['Updates', 'Update automatically']]) { await p.click(x, '[role="tablist"]'); await p.see(x, 'h1'); await p.see(what, 'main'); }
-  await p.click('Check now'); await p.see(/You have the newest version of everything\.|This app is up to date\. Claude Code is busy right now/); for (const x of ['Claude Code', 'Codex', 'Antigravity', 'Grok Build']) assert.ok((await p.text('main')).includes(x) || (await p.run(() => document.querySelector('main').innerHTML)).includes(x), x);
+  await p.click('Check now'); await p.see(/You have the newest version of everything\.|This app is up to date\. .+ (is|are) busy right now/); for (const x of ['Claude Code', 'Codex', 'Antigravity', 'Grok Build']) assert.ok((await p.text('main')).includes(x) || (await p.run(() => document.querySelector('main').innerHTML)).includes(x), x);
   await p.click('General', '[role="tablist"]'); await p.click('Dark'); await p.until(async () => (await p.run(() => document.documentElement.dataset.look)) === 'dark'); assert.equal((await a.get('state')).settings.ui.appearance, 'dark'); await p.click('Auto'); await p.until(async () => (await p.run(() => document.documentElement.dataset.look)) === 'light');
   await p.click('AIs', '[role="tablist"]'); await p.see('Everything, without asking', 'main'); await fine(p);
 });

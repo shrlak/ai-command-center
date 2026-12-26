@@ -3,22 +3,21 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import test from 'node:test';
-import { app, until, zip } from './helper.mjs';
+import { app, put, until, zip } from './helper.mjs';
 
 process.env.ACC_PACE = '0.05';
-const { get, post } = await app(), chatOf = (n) => get(`chat?id=${encodeURIComponent(id(n))}`);
+const { calls, get, post } = await app(), chatOf = (n) => get(`chat?id=${encodeURIComponent(id(n))}`);
 const cloud = await import('../server/sources/claude-cloud.mjs'), { screenOf } = await import('../server/screen.mjs');
 const { q } = await import('../server/db.mjs'), { getChat, listChats, readChat } = await import('../server/store.mjs');
 const { importFile } = await import('../server/sources/imports.mjs'), { SCRATCH_DIR, saveSettings } = await import('../server/config.mjs');
 const MIN = 60_000, HOUR = 60 * MIN, DAY = 24 * HOUR;
 
 const FILE = process.env.ACC_FAKE_CLOUD, sid = (n) => `session_01Test${String(n).padStart(12, '0')}`, id = (n) => `claude-cloud:${sid(n)}`;
-const world = (w) => fs.writeFileSync(process.env.ACC_FAKE_WORLD, JSON.stringify(w)), there = () => JSON.parse(fs.readFileSync(FILE, 'utf8')).chats;
-const set = (chats) => fs.writeFileSync(FILE, JSON.stringify({ chats })), change = (n, fn) => { const all = there(); fn(all.find((c) => c.id === sid(n))); set(all); };
+const world = (w) => put(process.env.ACC_FAKE_WORLD, w), there = () => JSON.parse(fs.readFileSync(FILE, 'utf8')).chats;
+const set = (chats) => put(FILE, { chats }), change = (n, fn) => { const all = there(); fn(all.find((c) => c.id === sid(n))); set(all); };
 const chat = (n, title, repo, age, ...turns) => ({ id: sid(n), title, repo, branch: repo && `claude/branch-${n}`, lines: (turns.length ? turns : [['you', `Question ${n}`], ['claude', `Answer ${n}`]]).map(([by, text, more], i, all) => ({ by, text, at: Date.now() - age - (all.length - 1 - i) * 1000, ...more })) });
 const fetchAll = async (max = 30) => { for (let n = 0; n < max; n++) { const p = await until(() => cloud.nextLoad('main', 0.0001) || (q('SELECT COUNT(*) n FROM cloud WHERE gone < 2 AND (loaded_at IS NULL OR stale = 1) AND next_at IS NULL').get().n ? null : 'none')); if (p === 'none') return; await p; } };
 const texts = (n) => getChat(id(n)).messages.map((m) => `${m.role === 'user' ? 'you' : 'claude'}: ${m.text}`);
-const calls = () => fs.readFileSync(process.env.ACC_FAKE_LOG, 'utf8').trim().split('\n').map((l) => JSON.parse(l));
 const screen = (name) => cloud.readList(screenOf(fs.readFileSync(path.join(import.meta.dirname, 'cloud-screens', `${name}.txt`), 'utf8'), 400, 60));
 
 test('reads what the real tool draws', () => {

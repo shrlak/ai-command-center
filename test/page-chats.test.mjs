@@ -5,20 +5,20 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { test } from 'node:test';
 import { NEEDS, browser } from './browser.mjs';
-import { SLOW, app, until } from './helper.mjs';
+import { SLOW, app, put, until } from './helper.mjs';
 
 process.env.ACC_PACE = '0.01'; // the cloud is asked every few seconds, not every few minutes
 const a = await app();
 const { startBackground } = await import('../server/index.mjs'), again = await import('../server/again.mjs'), cloud = await import('../server/sources/claude-cloud.mjs');
 const { sampleCloud } = await import('../demo/cloud.mjs');
-fs.writeFileSync(process.env.ACC_FAKE_CLOUD, JSON.stringify(sampleCloud(Date.now())));
+put(process.env.ACC_FAKE_CLOUD, sampleCloud(Date.now()));
 startBackground();
 const all = async () => (await a.get('chats?limit=200')).chats;
 await until(async () => (await all()).filter((c) => c.source !== 'claude-cloud' || c.messages).length === 29 && Object.values((await a.get('state')).providers).every((p) => p.status.models?.length > 1));
 const open = await browser(a.port);
 
 const HOUR = 3600_000, chat = async (title, source) => (await all()).find((c) => c.title === title && (!source || c.source === source));
-const at = (c) => `#/chats/${encodeURIComponent(c.id)}`, world = (w = {}) => fs.writeFileSync(process.env.ACC_FAKE_WORLD, JSON.stringify(w));
+const at = (c) => `#/chats/${encodeURIComponent(c.id)}`, world = (w = {}) => put(process.env.ACC_FAKE_WORLD, w);
 const lastCall = (id) => a.calls().filter((c) => c.id === id && c.prompt).at(-1), after = (args, name) => args[args.indexOf(name) + 1];
 const bubbles = (p) => p.run(() => [...document.querySelectorAll('.thread .msg')].map((m) => { const b = m.querySelector('.bubble'), r = b?.getBoundingClientRect(), t = document.querySelector('.thread').getBoundingClientRect(); return { you: m.dataset.you === 'true', ai: m.dataset.ai, typing: b?.dataset.typing === 'true', text: b?.innerText.trim() || '', side: r && (r.left - t.left > t.right - r.right ? 'right' : 'left') }; }));
 const fine = async (p) => { assert.deepEqual(p.errors, []); await p.close(); };
@@ -109,7 +109,7 @@ test('at a limit it says when it goes on, and then does so by itself', NEEDS, as
 });
 
 test('a chat that only opens on a trusted device shows the steps, then its messages', NEEDS, async () => {
-  const file = process.env.ACC_FAKE_CLOUD, data = () => JSON.parse(fs.readFileSync(file, 'utf8')), id = 'session_01Test000000000901', save = (chats) => fs.writeFileSync(file, JSON.stringify({ ...data(), chats }));
+  const file = process.env.ACC_FAKE_CLOUD, data = () => JSON.parse(fs.readFileSync(file, 'utf8')), id = 'session_01Test000000000901', save = (chats) => put(file, { ...data(), chats });
   save([{ id, title: 'Fix it on my computer', repo: 'sample/robotics-site', trusted: true, updated: Date.now(), lines: [{ by: 'you', text: 'Fix it.', at: Date.now() - 2000 }, { by: 'claude', text: 'Fixed on your computer.', at: Date.now() - 1000 }] }, ...data().chats]);
   await cloud.syncClaudeCloud(); const p = await open(`#/chats/${encodeURIComponent(`claude-cloud:${id}`)}`);
   await p.see('Sign in once to open this chat'); await p.see('claude /login'); save(data().chats.map((c) => ({ ...c, trusted: false })));

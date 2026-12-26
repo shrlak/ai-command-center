@@ -156,6 +156,8 @@ export function answer(id, prompt) {
   return Array.isArray(r) ? r[Math.min(r.length - 1, Math.max(0, talk.split(`\n[${NAME[id]}]\n`).length - 2))] : r;
 }
 
+/** Writes a file in one step. Nobody ever reads half of it. */
+export const put = (file, value) => { const half = `${file}.${process.pid}`; fs.writeFileSync(half, JSON.stringify(value)); fs.renameSync(half, file); };
 /** What the stand-ins report right now. Tests and the sample change this file while the app runs. */
 export const world = () => { try { return JSON.parse(fs.readFileSync(process.env.ACC_FAKE_WORLD, 'utf8')); } catch { return {}; } };
 
@@ -181,7 +183,7 @@ export async function update(id, v) {
   const { to, fail, says } = world()[id]?.update || {};
   await wait(2500);
   if (fail) { process.stderr.write(`${fail}\n`); process.exit(1); }
-  if (to) { const all = world(); fs.writeFileSync(process.env.ACC_FAKE_WORLD, JSON.stringify({ ...all, [id]: { ...all[id], version: to, update: undefined } })); }
+  if (to) { const all = world(); put(process.env.ACC_FAKE_WORLD, { ...all, [id]: { ...all[id], version: to, update: undefined } }); }
   print(says || (to ? `Successfully updated to ${to}` : `Already up to date (${versionOf(id, v)})`));
 }
 /** The tests check which options and which prompt each tool was given. */

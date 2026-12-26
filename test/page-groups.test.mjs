@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { after, test } from 'node:test';
 import { NEEDS, browser } from './browser.mjs';
-import { WORK, app, held, until } from './helper.mjs';
+import { WORK, app, held, put, until } from './helper.mjs';
 
 const a = await app();
 const { startBackground } = await import('../server/index.mjs'), again = await import('../server/again.mjs'), { cancelDuet } = await import('../server/duet.mjs'), { checkProvider } = await import('../server/limits.mjs');
@@ -12,7 +12,7 @@ after(cancelDuet); startBackground();
 await until(async () => Object.values((await a.get('state')).providers).every((p) => p.status.models?.length > 1));
 const open = await browser(a.port);
 
-const HOUR = 3600_000, world = (w = {}) => fs.writeFileSync(process.env.ACC_FAKE_WORLD, JSON.stringify(w)), after1 = (n) => a.calls().slice(n).filter((c) => c.prompt);
+const HOUR = 3600_000, world = (w = {}) => put(process.env.ACC_FAKE_WORLD, w), after1 = (n) => a.calls().slice(n).filter((c) => c.prompt);
 const fine = async (p) => { assert.deepEqual(p.errors, []); await p.close(); };
 const said = (p) => p.run(() => { const t = document.querySelector('.thread').getBoundingClientRect(); return [...document.querySelectorAll('.thread .msg')].map((m) => { const r = m.querySelector('.bubble')?.getBoundingClientRect(); return { by: m.dataset.ai || 'you', text: m.innerText, side: r && (r.left - t.left > t.right - r.right ? 'right' : 'left') }; }); });
 const started = async (p) => (await p.until(async () => /^#\/groups\/([0-9a-f-]{36})/.exec(await p.run(() => location.hash)), 'The group never opened'))[1];

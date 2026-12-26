@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { after, test } from 'node:test';
 import { stepOf } from '../demo/fakes/script.mjs';
-import { SEATS, WORK, app, until } from './helper.mjs';
+import { SEATS, WORK, app, put, until } from './helper.mjs';
 
 const a = await app();
 process.env.ACC_FAKE_WORLD = path.join(a.dir, 'world.json');
@@ -15,7 +15,7 @@ const { refusedModel } = await import('../server/agents.mjs');
 const { kvSet, q } = await import('../server/db.mjs');
 await a.post('settings', { may: 'edit' });
 
-const world = (w = {}) => fs.writeFileSync(process.env.ACC_FAKE_WORLD, JSON.stringify(w));
+const world = (w = {}) => put(process.env.ACC_FAKE_WORLD, w);
 const check = (provider) => a.post('limits/check', { provider });
 const listOf = async (id) => (await a.get('state')).providers[id].status.models;
 const setup = async () => Object.fromEntries((await a.get('state')).setup.seats.map((s) => [s.provider, [s.model, s.level].filter(Boolean).join(' ')]));

@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { test } from 'node:test';
-import { SEATS, WORK, app, until } from './helper.mjs';
+import { SEATS, WORK, app, put, until } from './helper.mjs';
 
 const a = await app();
 const { startBackground } = await import('../server/index.mjs');
@@ -114,7 +114,7 @@ test('the Claude Code status line keeps the one you had', async () => {
   assert.equal(out.trim(), 'mine');
   // An older Claude Code can't report its limits by itself. That's what the status line is for.
   process.env.ACC_FAKE_WORLD = path.join(a.dir, 'old.json');
-  fs.writeFileSync(process.env.ACC_FAKE_WORLD, JSON.stringify({ claude: { old: true } }));
+  put(process.env.ACC_FAKE_WORLD, { claude: { old: true } });
   assert.match((await a.post('limits/check', { provider: 'claude' })).limitsError, /Update it/);
   delete process.env.ACC_FAKE_WORLD;
   assert.equal((await a.get('live')).limits.claude.short.left, 30);
@@ -143,7 +143,7 @@ test('a signed-out tool says so in the group instead of failing silently', async
   assert.match(r.messages.find((m) => m.author === 'gemini').error, /isn’t signed in/);
 });
 test('ChatGPT can’t confirm the account for a moment: that isn’t the same as being signed out', async () => {
-  const { checkProvider, readyOrWhy } = await import('../server/limits.mjs'), old = process.env.ACC_FAKE_WORLD, world = (w) => fs.writeFileSync(process.env.ACC_FAKE_WORLD, JSON.stringify(w));
+  const { checkProvider, readyOrWhy } = await import('../server/limits.mjs'), old = process.env.ACC_FAKE_WORLD, world = (w) => put(process.env.ACC_FAKE_WORLD, w);
   process.env.ACC_FAKE_WORLD = path.join(a.dir, 'account.json');
   const good = await checkProvider('chatgpt');
   world({ chatgpt: { unconfirmed: 'account' } });

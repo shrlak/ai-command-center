@@ -5,7 +5,7 @@ import path from 'node:path';
 import { createInterface } from 'node:readline';
 import { DatabaseSync } from 'node:sqlite';
 import { BY_ITSELF, CHATGPT, GEMINI, GROK, claudeName } from './models.mjs';
-import { NAME, answer, broken, edit, outOf, print, readAll, record, refused, signedOut, versionOf, wait, works } from './script.mjs';
+import { NAME, answer, broken, edit, outOf, print, put, readAll, record, refused, signedOut, versionOf, wait, works } from './script.mjs';
 
 const speak = async (text, onPiece) => { await wait(900); for (const piece of text.match(/\s*\S+/g) || []) { onPiece(piece); await wait(26); } };
 const iso = () => new Date().toISOString();
@@ -188,13 +188,12 @@ export const grokService = {
 /** Writes down what can be seen from outside: that something changed, whether a turn is running, and what the turns used. */
 export function hostNote(sid, c, { runs, turn } = {}) {
   const dir = hostChat(sid), at = (f) => path.join(dir, f);
-  const put = (f, o) => { const half = at(`${f}.${process.pid}`); fs.writeFileSync(half, JSON.stringify(o)); fs.renameSync(half, at(f)); }; // nobody ever sees half a file
   fs.mkdirSync(dir, { recursive: true });
-  put(ABOUT, c);
+  put(at(ABOUT), c);
   if (c.level) fs.writeFileSync(at('grok-session-effort'), `${c.model}\n${c.level}`);
-  if (turn) { const all = fs.existsSync(at('usage.json')) ? parse(at('usage.json')).turns : []; put('usage.json', { sessionId: sid, turns: [...all, { turnNumber: all.length + 1, ...turn }] }); }
+  if (turn) { const all = fs.existsSync(at('usage.json')) ? parse(at('usage.json')).turns : []; put(at('usage.json'), { sessionId: sid, turns: [...all, { turnNumber: all.length + 1, ...turn }] }); }
   if (runs) fs.writeFileSync(at('grok-started-run'), randomUUID()); else fs.rmSync(at('grok-started-run'), { force: true });
-  put('meta.json', { schemaVersion: 1, sessionId: sid, createdAtMs: c.created, updatedAtMs: c.updated, title: c.title, workspacePaths: [c.cwd], latestRootBlobIdHex: createHash('sha1').update(`${Date.now()}${Math.random()}`).digest('hex') });
+  put(at('meta.json'), { schemaVersion: 1, sessionId: sid, createdAtMs: c.created, updatedAtMs: c.updated, title: c.title, workspacePaths: [c.cwd], latestRootBlobIdHex: createHash('sha1').update(`${Date.now()}${Math.random()}`).digest('hex') });
 }
 export const hostStep = (sid, ...lines) => { fs.mkdirSync(hostChat(sid), { recursive: true }); fs.appendFileSync(path.join(hostChat(sid), STORE), lines.map((l) => `${JSON.stringify(l)}\n`).join('')); };
 export const hostSteps = (sid) => linesOf(path.join(hostChat(sid), STORE));

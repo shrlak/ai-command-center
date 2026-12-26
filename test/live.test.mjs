@@ -7,7 +7,7 @@ import http from 'node:http';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { after, test } from 'node:test';
-import { SLOW, app, until } from './helper.mjs';
+import { SLOW, app, put, until } from './helper.mjs';
 
 process.env.ACC_PACE = '0.05';
 const a = await app();
@@ -83,7 +83,7 @@ test('an export dropped into the import folder', async () => {
     async () => !!(await chat('Dropped in later')), 5000);
 });
 test('plan limits of all three', async () => {
-  await arrives('Limits', 'limits', () => fs.writeFileSync(process.env.ACC_FAKE_WORLD, JSON.stringify({ claude: { short: 71, week: 33 }, chatgpt: { short: 25, week: 60 }, gemini: { short: 50, week: 40 } })),
+  await arrives('Limits', 'limits', () => put(process.env.ACC_FAKE_WORLD, { claude: { short: 71, week: 33 }, chatgpt: { short: 25, week: 60 }, gemini: { short: 50, week: 40 } }),
     async () => { const l = (await a.get('live')).limits; return l.claude.short.left === 29 && l.claude.long.left === 67 && l.chatgpt.short.left === 75 && l.gemini.short.left === 50; }, 12_000);
 });
 
@@ -124,7 +124,7 @@ test('GitHub gone for a moment: the last answer stays, and it comes back', async
 
 test('this computer: memory, its pressure, and the speed of the network', async () => {
   // Replaced in one step, so a reading never sees half a file.
-  const GB = 2 ** 30, F = process.env.ACC_FAKE_SYSTEM, set = (o) => { fs.writeFileSync(`${F}.new`, JSON.stringify(o)); fs.renameSync(`${F}.new`, F); };
+  const GB = 2 ** 30, F = process.env.ACC_FAKE_SYSTEM, set = (o) => put(F, o);
   set({ app: 5 * GB, wired: 2 * GB, compressed: GB, files: 3 * GB, purgeable: 0, swap: GB / 2, level: 1, available: 64, down: 1000, up: 500 });
   await until(async () => { const { now } = await a.get('system'); return now?.memory.used === 8 * GB && now.network?.down === 0 && now.network.up === 0; }); // every part of a reading has seen these
   await arrives('Memory and network', 'system', () => set({ app: 9 * GB, wired: 2 * GB, compressed: 3 * GB, files: GB, purgeable: 0, swap: 4 * GB, level: 2, available: 21, down: 1000 + 8e6, up: 500 + 2e6 }),

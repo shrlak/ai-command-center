@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { test } from 'node:test';
-import { SEATS, WORK, app, until } from './helper.mjs';
+import { SEATS, WORK, app, put, until } from './helper.mjs';
 
 const a = await app();
 const { startBackground } = await import('../server/index.mjs');
@@ -18,7 +18,7 @@ startBackground();
 await until(async () => { const s = await a.get('state'); return [...Object.values(s.providers), s.guests.muse].every((p) => p.status.state === 'ready'); });
 
 const check = () => checkProvider('muse', { now: true });
-const world = (more) => fs.writeFileSync(process.env.ACC_FAKE_WORLD, JSON.stringify({ muse: more }));
+const world = (more) => put(process.env.ACC_FAKE_WORLD, { muse: more });
 const calls = (from = 0) => a.calls().slice(from).filter((c) => c.id === 'muse');
 const after = (args, name) => args[args.indexOf(name) + 1];
 const group = async (more) => { const { id } = await a.post('rooms', { seats: [{ provider: 'muse', role: 'designer' }], rounds: 0, text: WORK, ...more }); return a.idle(id); };

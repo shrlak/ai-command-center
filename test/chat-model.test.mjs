@@ -4,12 +4,12 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { after, test } from 'node:test';
 import { next } from '../web/js/pick.js';
-import { app, until } from './helper.mjs';
+import { app, put, until } from './helper.mjs';
 
 const a = await app();
 process.env.ACC_FAKE_WORLD = path.join(a.dir, 'world.json');
 after(() => { delete process.env.ACC_FAKE_WORLD; });
-const world = (w = {}) => fs.writeFileSync(process.env.ACC_FAKE_WORLD, JSON.stringify(w));
+const world = (w = {}) => put(process.env.ACC_FAKE_WORLD, w);
 world();
 const { startBackground } = await import('../server/index.mjs');
 const { q } = await import('../server/db.mjs');

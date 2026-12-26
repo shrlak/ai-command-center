@@ -5,6 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { after } from 'node:test';
 import { crc32 } from 'node:zlib';
+export { put } from '../demo/fakes/script.mjs';
 
 process.env.ACC_FAKE_SPEED ??= '0.01';
 process.env.ACC_OFFLINE_LIMIT ??= '400';
@@ -68,7 +69,7 @@ export async function app() {
   });
   const get = async (p) => { const r = await raw('GET', `/api/${p}`); if (r.status !== 200) throw new Error(r.json?.error || r.status); return r.json; };
   const post = async (p, body = {}) => { const r = await raw('POST', `/api/${p}`, { body: JSON.stringify(body), headers: { 'x-command-center': '1' } }); if (r.status !== 200) throw new Error(r.json?.error || r.status); return r.json; };
-  const calls = () => (fs.existsSync(process.env.ACC_FAKE_LOG) ? fs.readFileSync(process.env.ACC_FAKE_LOG, 'utf8').trim().split('\n').map((l) => JSON.parse(l)) : []);
+  const calls = () => (fs.existsSync(process.env.ACC_FAKE_LOG) ? fs.readFileSync(process.env.ACC_FAKE_LOG, 'utf8').split('\n').slice(0, -1).map((l) => JSON.parse(l)) : []); // without a line that's still being written
   const idle = (id) => until(async () => { const r = await get(`room?id=${id}`); return r.status === 'idle' && r; });
   return { dir, port, raw, get, post, calls, idle };
 }

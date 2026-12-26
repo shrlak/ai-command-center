@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { after, test } from 'node:test';
-import { SEATS, WORK, app, until } from './helper.mjs';
+import { SEATS, WORK, app, put, until } from './helper.mjs';
 
 process.env.ACC_FAKE_SPEED = '0.03';
 const a = await app();
@@ -16,7 +16,7 @@ startBackground();
 await until(async () => { const s = await a.get('state'); return s.guests.duet.status.state === 'not-connected' && s.providers.claude.status.state === 'ready'; });
 
 const status = async () => (await a.get('state')).guests.duet.status, press = (what) => a.post('duet', { do: what });
-const world = (duet = {}) => fs.writeFileSync(process.env.ACC_FAKE_WORLD, JSON.stringify({ duet }));
+const world = (duet = {}) => put(process.env.ACC_FAKE_WORLD, { duet });
 const calls = (id) => a.calls().filter((c) => c.id === id);
 const connected = async () => { if ((await status()).state === 'ready') return; await press('connect'); await until(async () => (await status()).state === 'ready'); };
 const start = (more) => a.post('rooms', { seats: [{ provider: 'duet', role: 'editor' }], rounds: 0, text: WORK, ...more });

@@ -4,9 +4,9 @@ import { randomUUID } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { test } from 'node:test';
-import { WORK, app, until } from './helper.mjs';
+import { WORK, app, put, until } from './helper.mjs';
 
-const world = (more = {}) => fs.writeFileSync(process.env.ACC_FAKE_WORLD, JSON.stringify({ grok: { version: '2.0.25', ...more } }));
+const world = (more = {}) => put(process.env.ACC_FAKE_WORLD, { grok: { version: '2.0.25', ...more } });
 process.env.ACC_PACE = '0.05';
 const a = await app();
 const { startBackground } = await import('../server/index.mjs');
