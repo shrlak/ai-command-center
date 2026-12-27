@@ -48,15 +48,19 @@ const all = () => q('SELECT * FROM cloud').all(), one = (id) => q('SELECT * FROM
 export function readList(grid) {
   const lines = grid.map((r) => r.join('').trimEnd()), find = (re) => lines.findIndex((l) => re.test(l));
   for (const l of lines) { const m = /--teleport ((?:session|cse)_\w+) from a checkout of (\S+?)\.?$/.exec(l); if (m) return { told: { id: sid(m[1]), repo: m[2] } }; }
-  const head = find(/^\s+updated\s+session title$/i), foot = find(/enter to resume/i);
+  // “Updated”, “Session title”, and between them whatever this version of Claude Code has to say. “Origin” is there only while one of the chats has one.
+  const cols = lines.map((l) => [...l.matchAll(/\S+(?: \S+)*/g)].map((m) => ({ name: m[0].toLowerCase(), at: m.index })));
+  const head = cols.findIndex((c) => c.length > 1 && c[0].name === 'updated' && c.at(-1).name === 'session title'), foot = find(/enter to resume/i);
   if (head >= 0 && foot > head) {
-    const at = lines[head].search(/session title$/i), rows = [], names = {};
+    const c = cols[head], at = c.at(-1).at, o = c.findIndex((x) => x.name === 'origin'), rows = [], names = {};
+    const text = (cells, from, to) => cells.slice(from, to).join('').replace(/\s+/g, ' ').trim();
     for (const cells of grid.slice(head + 1, foot)) {
-      const m = /^\s*([^\s\d]?)\s*(\d+)\.\s+(.+?)\s*$/.exec(cells.slice(0, at).join('')), title = cells.slice(at).join('').replace(/\s+/g, ' ').trim();
-      if (m && title) { names[title] = (names[title] || 0) + 1; rows.push({ n: +m[2], on: m[1] === '❯', ago: m[3], title, key: `${title}#${names[title]}` }); }
+      const m = /^\s*([^\s\d]?)\s*(\d+)\.\s+(.+?)\s*$/.exec(cells.slice(0, c[1].at).join('')), title = text(cells, at);
+      if (m && title) { names[title] = (names[title] || 0) + 1; rows.push({ n: +m[2], on: m[1] === '❯', ago: m[3], title, key: `${title}#${names[title]}`, ...(o > 0 && /remote control/i.test(text(cells, c[o].at, c[o + 1].at)) && { remote: true }) }); }
     }
     return rows.length && rows.every((r, i) => r.n === i + 1) ? { rows } : { why: 'changed' };
   }
+  if (foot >= 0) return { why: 'changed' };
   if (find(/no cloud sessions yet/i) >= 0) return { rows: [] };
   if (find(/couldn.t load cloud sessions/i) >= 0) return { why: find(/sign-in|auth login/i) >= 0 ? 'signed-out' : 'service' };
   const yes = find(/yes, i trust this folder/i);
@@ -189,7 +193,7 @@ function keep({ rows, to }, told) {
     }
     // A chat that ought to stand in the list and doesn't was archived or deleted at claude.ai. Once can be a hiccup.
     const last = rows.at(-1), few = known.filter((k) => !k.gone).length <= 20 && rows.length < 20;
-    if (of.size === rows.length) for (const k of known) {
+    if (rows.every((r) => r.remote || of.has(r))) for (const k of known) {
       if (k.gone || here.has(k.id) || !(few || (last && k.lo > last.hi))) continue;
       const missed = k.missed + 1;
       q('UPDATE cloud SET missed = ?, gone = ? WHERE id = ?').run(missed, missed > 1 ? 1 : 0, k.id);
@@ -200,12 +204,12 @@ function keep({ rows, to }, told) {
 }
 
 let askAgain = 0;
-/** Reads the list. Returns how many chats have news there. Their messages come with nextLoad(). */
+/** Reads the list. Returns how many chats have news there. Their messages come with nextLoad(). One under Remote Control runs on a computer of yours, and comes from there. */
 export async function syncClaudeCloud() {
   follow();
   const told = new Map();
   for (let news = 0; ;) {
-    const list = await look((rows) => (told.size < 25 && Date.now() >= askAgain ? rows.find((r) => !match(rows, all(), told).has(r)) : null));
+    const list = await look((rows) => (told.size < 25 && Date.now() >= askAgain ? rows.find((r) => !r.remote && !match(rows, all(), told).has(r)) : null));
     if (list.stuck) askAgain = Date.now() + 5 * MIN;
     const t = list.told;
     if (t) {

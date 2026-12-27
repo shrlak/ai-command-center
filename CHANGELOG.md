@@ -2,6 +2,11 @@
 
 The app shows the part for its next version under "What's new". Every version needs one.
 
+## 1.6.1
+
+- New Claude Code chats in the cloud come in again. Claude Code's list has a new column as soon as one of your chats runs under Remote Control, and the app couldn't read the list anymore
+- In a group with a project folder, every AI now knows who carries out the result. Before, they could spend a round asking each other to do it
+
 ## 1.6.0
 
 - All of Grok is here: your chats from grok.com, the Grok app and X, your projects there, and what you made with Imagine. They come in with Grok's export, and **Settings → Sync** has the steps

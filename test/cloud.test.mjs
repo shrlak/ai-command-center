@@ -29,6 +29,13 @@ test('reads what the real tool draws', () => {
   assert.deepEqual(screen('picked'), { told: { id: 'session_01AAAAAAAAAAAAAAAAAAAAA2', repo: 'example/garden' } });
   assert.deepEqual(screen('trust'), { ask: false, on: false }, 'a question about another folder is none of the app’s business');
   assert.equal(cloud.readList([[...'nothing yet']]), null);
+  // The same list while one of the chats runs under Remote Control, and with a column nobody has heard of yet.
+  const drawn = (...lines) => cloud.readList(lines.map((l) => [...l]));
+  assert.deepEqual(drawn('  Teleport', '', '        Updated  Origin          Session title', '', '  ❯ 1.  59s ago                  Plan the spring garden', '    2.  3m ago   Remote Control  my-laptop-kind-otter', '    10. 2d ago                   Fix  the login page', '', '  ↑/↓ to navigate · enter to resume · esc to cancel'), { why: 'changed' }, 'a row is missing');
+  assert.deepEqual(drawn('        Updated  Origin          Session title', '  ❯ 1.  59s ago                  Plan the spring garden', '    2.  3m ago   Remote Control  my-laptop-kind-otter', '  enter to resume'), { rows: [
+    { n: 1, on: true, ago: '59s ago', title: 'Plan the spring garden', key: 'Plan the spring garden#1' }, { n: 2, on: false, ago: '3m ago', title: 'my-laptop-kind-otter', key: 'my-laptop-kind-otter#1', remote: true }] });
+  assert.deepEqual(drawn('        Updated  Weather  Origin          Session title', '  ❯ 1.  59s ago  Sunny                    Plan the garden', '  enter to resume').rows.map((r) => [r.ago, r.title, r.remote]), [['59s ago', 'Plan the garden', undefined]]);
+  assert.deepEqual(drawn('        When     Name', '  ❯ 1.  59s ago  Plan the garden', '  enter to resume'), { why: 'changed' }, 'it says so right away and doesn’t blame the service');
 });
 
 test('tells chats with the same name apart', () => {
@@ -112,6 +119,21 @@ test('an archived chat counts as done, and comes back', async () => {
   change(2, (c) => { c.archived = false; });
   await cloud.syncClaudeCloud();
   assert.equal(getChat(id(2)).chat.status, 'waiting');
+});
+
+test('a chat under Remote Control in the list doesn’t keep the others from coming in', async () => {
+  const before = there(), far = { ...chat(50, 'my-laptop-kind-otter', null, 30_000), remote: true };
+  set([...before, far, chat(51, 'Newer than that', 'sample/sensor-logger', 5000)]);
+  assert.equal(await cloud.syncClaudeCloud(), 1);
+  await cloud.syncClaudeCloud(); await fetchAll();
+  assert.deepEqual([texts(51), getChat(id(51)).chat.repo], [['you: Question 51', 'claude: Answer 51'], 'sample/sensor-logger']);
+  assert.equal(getChat(id(50)), null, 'it runs on your computer, and comes from there');
+  assert.ok(!there().some((c) => c.opened), 'the app never opens it');
+  assert.ok([1, 2, 3, 4].every((n) => getChat(id(n)).chat.status !== 'done'), 'nothing counts as gone');
+  // Archived at claude.ai is still noticed while such a chat is in the list.
+  change(51, (c) => { c.archived = true; }); await cloud.syncClaudeCloud(); await cloud.syncClaudeCloud();
+  assert.equal(getChat(id(51)).chat.status, 'done');
+  set(before); q('DELETE FROM cloud WHERE id = ?').run(sid(51));
 });
 
 test('takes a list of older chats, and fetches those one by one', async () => {

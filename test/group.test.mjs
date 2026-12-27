@@ -59,6 +59,8 @@ test('files change only after you ask, and the changed files are listed', async 
   const { id } = await a.post('rooms', { seats: SEATS, rounds: 0, lead: 'claude', projectId: project, text: WORK });
   await a.idle(id);
   assert.equal(fs.readFileSync(file, 'utf8'), before);
+  const told = a.calls().filter((c) => /decides afterwards whether the result is carried out/.test(c.prompt || ''));
+  assert.ok(told.length >= 3 && told.every((c) => /don’t ask the others to/.test(c.prompt)), 'without your leave, nobody is told that it will be done');
   await a.post('room/apply', { id, provider: 'claude' });
   const m = (await a.idle(id)).messages.at(-1);
   assert.equal(m.stage, 'apply');
@@ -81,6 +83,10 @@ test('you allow everything: whoever writes the final answer does the work at onc
       assert.notEqual(fs.readFileSync(file, 'utf8'), LOGGER);
       assert.ok(line(calls.at(-1)).includes(free), line(calls.at(-1))); assert.match(calls.at(-1).prompt, /carried out right away[\s\S]*asked you not to change anything/);
       for (const c of calls.slice(0, -1)) { assert.ok(!/bypass|danger/.test(line(c)), 'while several write, they only read'); assert.match(c.prompt, /Don’t change any files/); }
+      // Everybody knows who will do the work, so nobody spends the discussion asking the others to.
+      const name = { claude: 'Claude', chatgpt: 'ChatGPT', gemini: 'Gemini' }[lead];
+      for (const c of calls.slice(0, -1)) assert.ok(c.prompt.includes(c.id === lead ? 'Once it’s over, you carry out what was agreed and check it.' : `Once it’s over, ${name} carries out what was agreed and checks it.`), c.prompt);
+      assert.ok(!/Nobody changes files during/.test(calls.at(-1).prompt), 'the final step is where it happens');
       assert.ok(calls.slice(0, -1).filter((c) => c.id === lead).every((c) => line(c).includes(box)));
       // Asked on its own, one AI may work too. Asked together, they don't.
       const before = a.calls().length;

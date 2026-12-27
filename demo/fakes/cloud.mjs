@@ -1,5 +1,5 @@
 // Stands in for Claude Code's chats in the cloud: the list, bringing a chat over, and writing into one. Same screens and files as the real tool.
-// ACC_FAKE_CLOUD is a file with { chats: [{ id, title, repo, branch, archived, trusted, updated, cut, lines: [{ by, text, at, midway, cut }], next }] }. next: what Claude answers next.
+// ACC_FAKE_CLOUD is a file with { chats: [{ id, title, repo, branch, archived, trusted, remote, updated, cut, lines: [{ by, text, at, midway, cut }], next }] }. next: what Claude answers next.
 import { randomUUID } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -27,12 +27,12 @@ async function list(args) {
   let trust = w.trust ? 2 : 0, at = 0, sent = false;
   process.stdin.setRawMode?.(true);
   if (w.screen) { draw(...w.screen); setInterval(() => {}, 1000); return; }
-  const rows = read().chats.filter((c) => !c.archived).sort((a, b) => moved(b) - moved(a)).slice(0, 20), names = rows.map((c) => ago(Date.now() - moved(c)));
+  const rows = read().chats.filter((c) => !c.archived).sort((a, b) => moved(b) - moved(a)).slice(0, 20), names = rows.map((c) => ago(Date.now() - moved(c))), far = rows.some((c) => c.remote);
   const show = () => {
     if (trust) return draw('─'.repeat(process.stdout.columns || 80), ' Trust this folder?', '', ` ${process.cwd()}`, '', ' Files here can run code without asking.', '', ` ${trust === 2 ? '❯' : ' '} No, exit`, ` ${trust === 2 ? ' ' : '❯'} Yes, I trust this folder`, '', ' enter to confirm · esc to cancel');
     if (w.fails) return draw('', '  ✘ Couldn’t load cloud sessions'.replace('’', '\''), '    Unable to connect. Check your internet connection.', '  r to retry · esc to cancel');
     if (!rows.length) return draw('', '  No cloud sessions yet.', '  esc to cancel');
-    draw('─'.repeat(process.stdout.columns || 80), '  Teleport', '        Updated  Session title', ...rows.map((c, i) => `  ${i === at ? '❯' : ' '} ${`${i + 1}.`.padEnd(4)}${names[i].padEnd(8)} ${c.title}`), '  ↑/↓ to navigate · enter to resume · esc to cancel');
+    draw('─'.repeat(process.stdout.columns || 80), '  Teleport', `        Updated  ${far ? 'Origin          ' : ''}Session title`, ...rows.map((c, i) => `  ${i === at ? '❯' : ' '} ${`${i + 1}.`.padEnd(4)}${names[i].padEnd(8)} ${far ? (c.remote ? 'Remote Control' : '').padEnd(16) : ''}${c.title}`), '  ↑/↓ to navigate · enter to resume · esc to cancel');
   };
   show();
   process.stdin.on('data', (d) => {
@@ -42,6 +42,7 @@ async function list(args) {
       if (k !== '\r') { at = Math.max(0, Math.min(rows.length - 1, at + (k.endsWith('B') ? 1 : -1))); continue; }
       const c = rows[at];
       sent = true;
+      if (c.remote) { const all = read(); all.chats.find((x) => x.id === c.id).opened = true; save(all); return process.exit(1); }
       note(`Resuming code session ID: ${c.id}`);
       if (w.silent) { note('No git remote URL found'); return draw('', c.repo ? elsewhere(c) : '❯ '); }
       note(c.repo ? `Session is for repository: ${c.repo}, current repo: none` : 'Session has no repo requirement and not in git directory, proceeding');
