@@ -22,7 +22,7 @@ export function Sync({ state }) {
   const service = (icon, name, at, idle) => html`<div class="line"><span>${icon}${name}</span><small>${at ? `Checked ${since(at)}` : idle}</small></div>`;
   return html`<p class="lead">Everything here updates by itself while the app is open, also when only the widget shows.</p>
     ${!s ? html`<${Skeleton} rows=${4} />` : html`<section class="inset"><h2>Chats on this computer and in the cloud</h2><div>${s.sources.filter((x) => x.provider).map((x) => html`<${LitLine} key=${x.key} value=${x.changedAt} class="tall"><span class="with-face"><${Avatar} ai=${x.provider} size=${32} /><span><b>${x.name}</b><small>${x.count ? cloudLine(x) : x.state === 'missing' ? `Appears here once you use ${x.name}` : latest(x)}</small></span></span>${x.why === 'ask' ? html`<button type="button" class="button" onClick=${() => attempt(() => call('cloud/allow', {}), 'Allowed. Your cloud chats are on their way.')}>Allow</button>` : html`<${Live} state=${x.state} words=${WORDS} />`}<//>`)}</div>
-      <p>New messages show up within a second. The cloud is checked every minute or so. Chats you archive in Claude count as done here.</p></section>`}
+      <p>New messages show up within a second. For the cloud it takes a few seconds in the chat you’re looking at, and up to half a minute in the others. Chats you archive in Claude count as done here.</p></section>`}
     <${Websites} />
     ${s && html`<section class="inset"><h2>Everything else</h2><div>
       ${service(html`<${Icon} name="usage" />`, 'Plan limits', newest(s.limits), 'Not checked yet')}

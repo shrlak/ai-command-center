@@ -79,6 +79,8 @@ export function readChat(id, on) {
 }
 /** Are you looking at this chat right now? */
 export const front = (id) => inFront.get(id) > Date.now();
+/** All of them. */
+export const inView = () => [...inFront.keys()].filter(front);
 /** Something new is in this chat. If you're looking at it, you've read it. */
 export const arrived = (id) => { if (front(id)) seen(id); };
 /** Chats in which an AI asks whether it may do something. They count as new until you've answered. */

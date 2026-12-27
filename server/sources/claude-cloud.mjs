@@ -9,7 +9,7 @@ import { SCRATCH_DIR, settings } from '../config.mjs';
 import { kvGet, kvSet, q, tx } from '../db.mjs';
 import { ownSession } from '../duet.mjs';
 import { screenOf } from '../screen.mjs';
-import { CLOUD, front, seen, upsertChat } from '../store.mjs';
+import { CLOUD, front, inView, seen, upsertChat } from '../store.mjs';
 import { claudeCodeRoot, readWhole, saveSession } from './claude-code.mjs';
 import { walk } from './jsonl.mjs';
 
@@ -310,7 +310,7 @@ export function wantCloud(id, { sent, again } = {}) {
   const signIn = k && needsTrust(k) && now - (refused.get(k.id) || 0) > 30 * SEC;
   if (!k || (!sent && !again && !signIn && ((k.loaded_at && !k.stale) || k.next_at > now))) return;
   if (again) q('UPDATE cloud SET next_at = NULL, error = NULL WHERE id = ?').run(k.id);
-  if (sent || !wanted.has(k.id)) wanted.set(k.id, { sent, until: now + (sent ? 10 : 1) * MIN, every: 8 * SEC });
+  if (sent || !wanted.has(k.id)) wanted.set(k.id, { sent, until: now + (sent ? 10 : 1) * MIN, every: 4 * SEC });
 }
 /** The chat whose messages are to be fetched next, or null. quiet: an old one that nobody waits for. */
 function next(who, pace) {
@@ -322,11 +322,18 @@ function next(who, pace) {
     if (now - (w.last || 0) >= Math.max(w.every * pace, 3 * (k.took || 0))) { w.last = now; return k; }
   }
   if (now < rest) return null;
+  // A long chat takes longer to fetch, so it has to wait longer.
+  const due = (k, every, times) => now - k.loaded_at >= Math.max(every * pace, times * (k.took || 0));
+  // The one in front of you comes first, so you can follow it, also when you write in it on your phone.
+  for (const id of who === 'main' ? inView() : []) {
+    const k = q(`SELECT cloud.*, chats.turn FROM cloud JOIN chats ON chats.native_id = cloud.id AND chats.source = '${CLOUD}' WHERE chats.id = ? AND gone = 0 AND loaded_at IS NOT NULL AND ${can}`).get(id, now);
+    if (k && due(k, (k.turn === 'working' ? 4 : 10) * SEC, k.turn === 'working' ? 3 : 6)) return k;
+  }
   const news = q(`SELECT * FROM cloud WHERE place IS NOT NULL AND gone = 0 AND stale = 1 AND ${can} ORDER BY place LIMIT 1`).get(now);
   if (news) return news;
-  // Claude is at work in these. When it's done, the list says so. Until then, a look now and then shows how far it is. A long chat takes longer to fetch, so it has to wait longer.
+  // Claude is at work in these. When it's done, the list says so. Until then, a look now and then shows how far it is.
   for (const k of q(`SELECT cloud.* FROM cloud JOIN chats ON chats.native_id = cloud.id AND chats.source = '${CLOUD}' WHERE chats.turn = 'working' AND chats.updated_at > ? AND gone = 0 AND loaded_at IS NOT NULL AND ${can} ORDER BY loaded_at`).all(now - 30 * MIN, now)) {
-    if (now - k.loaded_at >= Math.max((front(chatId(k.id)) ? 20 * SEC : who ? 2 * MIN : 5 * MIN) * pace, 40 * (k.took || 0))) return k;
+    if (due(k, who === 'main' ? 20 * SEC : who ? MIN : 5 * MIN, who === 'main' ? 12 : 40)) return k;
   }
   const old = q(`SELECT * FROM cloud WHERE loaded_at IS NULL AND gone < 2 AND ${can} ORDER BY hi DESC LIMIT 1`).get(now);
   return old && { ...old, quiet: true };

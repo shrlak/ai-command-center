@@ -85,6 +85,21 @@ test('asks nothing twice, and fetches only what has news', async () => {
   assert.equal(listChats({ limit: 200 }).chats.filter((c) => c.source === 'claude-cloud').length, 4, 'a new name is not a new chat');
 });
 
+test('the chat in front of you is followed without waiting for the list', async () => {
+  const more = (text) => change(2, (c) => c.lines.push({ by: 'claude', text, at: Date.now() - 500 }));
+  await fetchAll();
+  more('A look nobody waits for.');
+  assert.equal(cloud.nextLoad('main', 0.0001), null, 'the list hasn’t said anything, and you aren’t looking at it');
+  assert.equal(getChat(id(2)).messages.at(-1).text, 'Sure.');
+  await post('chat/read', { id: id(2), on: true });
+  await until(async () => { await cloud.nextLoad('main', 0.0001); return texts(2).at(-1) === 'claude: A look nobody waits for.'; });
+  assert.equal(getChat(id(2)).chat.unread, false, 'you saw it come in');
+  assert.equal(cloud.nextLoad('main', 1000), null, 'not again before its turn');
+  assert.equal(cloud.nextLoad('widget', 0.0001), null, 'and only while the window is open');
+  await post('chat/read', { id: id(2), on: false });
+  assert.equal(cloud.nextLoad('main', 0.0001), null, 'nor once you’ve left it');
+});
+
 test('writes into a chat, and the answer arrives there', async () => {
   change(1, (c) => { c.next = ['It is tested now.']; });
   assert.deepEqual(await post('chat/say', { id: id(1), text: 'Did you test it?' }), { id: id(1) });

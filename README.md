@@ -6,7 +6,7 @@ A Mac app that shows your Claude, ChatGPT, Gemini and Grok work in one place: ev
 
 You need macOS 13 or newer.
 
-1. Download `AI-Command-Center-1.6.2.dmg` from the newest release of this repository and open it.
+1. Download `AI-Command-Center-1.6.3.dmg` from the newest release of this repository and open it.
 2. Drag **AI Command Center** to Applications and open it there.
 
 You can also just open the app in the disk image's window. It then offers to move itself to Applications, and replaces an older version that is there, even one that is open. Your chats and settings stay. The app can only update itself from Applications.
@@ -19,10 +19,10 @@ gh release download --repo YOUR-NAME/ai-command-center --pattern '*.dmg' --dir ~
 
 ### With Terminal instead
 
-This builds the app on your own Mac. Download `ai-command-center-1.6.2.zip`, double-click it in Downloads to unpack it, then run this:
+This builds the app on your own Mac. Download `ai-command-center-1.6.3.zip`, double-click it in Downloads to unpack it, then run this:
 
 ```bash
-bash ~/Downloads/ai-command-center-1.6.2/install.sh
+bash ~/Downloads/ai-command-center-1.6.3/install.sh
 ```
 
 If macOS asks whether Terminal may open your Downloads folder, choose Allow.
@@ -81,7 +81,7 @@ Everything below arrives by itself. **Settings → Sync** shows when each part l
 | | How it arrives |
 |---|---|
 | Claude Code, Claude Cowork, Codex, Antigravity and Grok Build chats | From their folders on your Mac, about 0.1 seconds after a message is written. Names and the archive of the Claude app count here too: an archived chat is done |
-| Claude Code chats in the cloud | Claude Code on your Mac is asked for them every 1 to 3 minutes while you look at the app, and every 10 minutes otherwise. See below |
+| Claude Code chats in the cloud | The chat on your screen every 4 seconds while Claude works in it, otherwise every 10. The list of all chats every 15 to 30 seconds while you look at the app, every minute with only the widget, and every 5 minutes otherwise. Long chats take longer. See below |
 | The chats you already have on claude.ai, chatgpt.com, gemini.google.com and grok.com, with Grok's from its app and from X | From each company's own export. The app finds the file in Downloads and adds what's new |
 | New chats on claude.ai, gemini.google.com and your phone | Through a connector you add to each AI, right after a reply. See below |
 | Plan limits | Every 3 minutes while the app is open, 1.5 minutes after you use an AI on this Mac, and right after a reply in a group chat |

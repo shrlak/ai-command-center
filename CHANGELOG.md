@@ -2,6 +2,11 @@
 
 The app shows the part for its next version under "What's new". Every version needs one.
 
+## 1.6.3
+
+- Chats in the cloud come in much faster. The one on your screen is followed every few seconds, also when you write in it on your phone, and the list of all chats is read every 15 to 30 seconds. Before, it took one to three minutes
+- The chats you already have in Claude Duet are in Claude's own data export. The app used to say there's no way to get them. It can't read that part yet
+
 ## 1.6.2
 
 - A chat in which Claude can use your computer says exactly why it doesn't open: this computer still has to be registered, or Claude only opens the chat at claude.ai and in the Claude app. Before, it always asked you to sign in again, even where that doesn't help

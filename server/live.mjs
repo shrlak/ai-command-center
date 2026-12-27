@@ -28,8 +28,8 @@ const agyMark = () => ['', '-wal'].map((x) => { try { const s = fs.statSync(path
 let agyRead = '';
 
 // ---- Chats: watched folders, and one list that has to be asked for ----
-/** Asking starts Claude Code for about a second, so it's done less often when nothing happens there or nobody is looking. */
-const cloudPace = (s, who) => (who === 'main' ? (Date.now() - s.changedAt < 20 * MIN ? 1 : 3) : who ? 3 : 10) * MIN;
+/** Asking starts Claude Code for about a second and a half, so it's done less often when nothing happens there or nobody is looking. */
+const cloudPace = (s, who) => (who === 'main' ? (Date.now() - s.changedAt < 20 * MIN ? 15 * SEC : 30 * SEC) : who ? MIN : 5 * MIN);
 /** only(name, folder): 'file' if that one file can be read alone, 'all' if the whole folder needs a look, null if it doesn't matter. pace: how long until a source without a folder is asked again. */
 const sources = [
   { key: 'claude-code', name: 'Claude Code', provider: 'claude', folders: () => [claudeCodeRoot(), claudeInfoRoot()], read: async (only) => await syncClaudeCode(only) + await syncClaudeInfo(), only: (n) => (/^[^/]+\/[^/]+\.jsonl$/.test(n) || /^([^/]+\/){2}(local|deleted)_[^/]+$/.test(n) ? 'file' : /^[^/]+$/.test(n) ? 'all' : null) },
@@ -153,7 +153,7 @@ export function startLive() {
     if (kind !== 'main') return;
     for (const k of ['system', 'clock', 'look']) due[k] = 0;
     for (const id in asked) if (Date.now() - asked[id] > MIN) asked[id] = 0;
-    for (const s of listed) if (Date.now() - s.asked > 20 * SEC) s.asked = 0;
+    for (const s of listed) if (Date.now() - s.asked > 10 * SEC) s.asked = 0;
   });
 }
 
