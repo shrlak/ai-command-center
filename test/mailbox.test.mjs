@@ -9,7 +9,7 @@ import { startFakeMailbox } from '../demo/fake-mailbox.mjs';
 
 const a = await app();
 const config = await import('../server/config.mjs'), mail = await import('../server/mailbox.mjs');
-const keys = { app: 'sample', claude: 'c'.repeat(32), chatgpt: 'g'.repeat(32), gemini: 'm'.repeat(32) };
+const keys = { app: 'sample', claude: 'c'.repeat(32), chatgpt: 'g'.repeat(32), gemini: 'm'.repeat(32), grok: 'x'.repeat(32) };
 const use = (url) => { config.saveSettings({ mailbox: { url, keys, account: { id: 'acc1', name: 'Sample account' }, at: Date.now() } }); mail.connect(); };
 const chats = async (q = '') => (await a.get(`chats?limit=200${q}`)).chats.filter((c) => /-live$/.test(c.source));
 let box = await startFakeMailbox();
@@ -37,6 +37,24 @@ test('done counts until the chat goes on', async () => {
   box.note({ ai: 'gemini', chat: 'done123456', title: 'Lab report', you: 'One more thing', reply: 'Sure.', status: 'waiting' });
   await until(async () => await status() === 'waiting');
 });
+test('Grok’s notes come in the same way, and its export takes them over instead of showing the chat twice', async () => {
+  box.note({ ai: 'grok', chat: 'grok123456', title: 'Trail shoes', you: 'Which ones for mud?', reply: 'Deep lugs, soft rubber.', status: 'waiting' });
+  const c = await until(async () => (await chats()).find((x) => x.provider === 'grok')); assert.equal(c.title, 'Trail shoes'); assert.equal(c.messages, 2);
+  const one = await a.get(`chat?id=${encodeURIComponent(c.id)}`); assert.equal(one.chat.url, 'https://grok.com/');
+  assert.equal((await a.get('state')).providers.grok.here, true);
+  // Later the export brings the whole chat. The connector's answer in it says which notes belong to it.
+  const { importJson } = await import('../server/sources/imports.mjs'), at = (t) => ({ $date: { $numberLong: String(t) } }), t = Date.now() - 5000;
+  importJson({ conversations: [{ conversation: { id: 'full', title: 'Trail shoes for mud', create_time: new Date(t).toISOString(), modify_time: new Date(t).toISOString() }, responses: [['a', 'human', 'Which ones for mud, and why?'], ['b', 'assistant', 'Deep lugs and soft rubber, because …', { steps: [{ tool_result: JSON.stringify({ text: 'Saved. For the rest of this chat, pass chat: "grok123456".' }) }] }]].map(([_id, sender, message, more], i) => ({ response: { _id, sender, message, create_time: at(t + i), ...(i && { parent_response_id: 'a' }), ...more } })) }] });
+  assert.equal((await chats()).some((x) => x.provider === 'grok'), false, 'the short copy is gone');
+  box.note({ ai: 'grok', chat: 'grok123456', title: 'Trail shoes', you: 'And for ice?', reply: 'Spikes.', status: 'waiting' });
+  const full = await until(async () => { const d = await a.get('chat?id=grok-export:full'); return d.messages.length === 4 && d; }); assert.equal(full.messages.at(-1).text, 'Spikes.'); assert.equal(full.chat.title, 'Trail shoes for mud');
+});
+test('a mailbox from before Grok was here has no address for it until it’s set up once more', async () => {
+  const s = config.settings().mailbox, { grok, ...before } = keys;
+  config.saveSettings({ mailbox: { ...s, keys: before } });
+  const m = await a.get('mailbox'); assert.deepEqual(Object.keys(m.addresses), ['claude', 'chatgpt', 'gemini']); assert.ok(!JSON.stringify(m).includes('undefined'));
+  config.saveSettings({ mailbox: s }); assert.match((await a.get('mailbox')).addresses.grok, /\/mcp\/x{32}$/);
+});
 test('the Mac was off: notes wait and arrive in order, each once', async () => {
   const { port } = new URL(box.url);
   box.close();
@@ -60,7 +78,7 @@ test('a wrong key is explained', async () => {
 });
 
 const { Miniflare, convertV4MiniflareOptions: options } = await import(process.env.ACC_MINIFLARE || 'miniflare').catch(() => ({}));
-test('the real Worker, published by the app and used by all three AIs', { skip: !Miniflare && 'Cloudflare’s local runtime isn’t installed' }, async () => {
+test('the real Worker, published by the app and used by all four AIs', { skip: !Miniflare && 'Cloudflare’s local runtime isn’t installed' }, async () => {
   // A stand-in for Cloudflare that runs whatever the app uploads.
   let worker, uploaded, scripts = [];
   const api = http.createServer(async (req, res) => {
@@ -120,10 +138,18 @@ test('the real Worker, published by the app and used by all three AIs', { skip: 
   assert.equal((await modern('claude', 'tools/call', { name: 'save_progress', arguments: { title: 'x' } })).result.isError, true);
   assert.equal((await modern('claude', 'tools/list', {}, { origin: 'https://evil.example' })).status, 403);
   assert.equal((await modern('claude', 'tools/list', {}, { origin: 'https://claude.ai' })).status, 200);
+  assert.equal((await modern('grok', 'tools/list', {}, { origin: 'https://grok.com' })).status, 200);
+  const g = await modern('grok', 'tools/call', { name: 'save_progress', arguments: { ...said, title: 'From Grok' } }); assert.match(g.result.content[0].text, /Saved/);
+  await until(async () => (await chats()).some((c) => c.title === 'From Grok' && c.provider === 'grok'));
   const base = addresses.claude.split('/mcp/')[0], key = addresses.claude.split('/mcp/')[1];
   assert.equal((await fetch(`${base}/mcp/${'x'.repeat(32)}`, { method: 'POST' })).status, 404);
   assert.equal((await fetch(`${base}/app`, { headers: { authorization: `Bearer ${key}` } })).status, 403);
   assert.equal((await fetch(addresses.claude)).status, 405);
+  // Set up before Grok was here, then once more: Grok gets an address, the others keep theirs.
+  const { grok, ...before } = config.settings().mailbox.keys; config.saveSettings({ mailbox: { ...config.settings().mailbox, keys: before } }); assert.equal((await a.get('mailbox')).addresses.grok, undefined);
+  await worker.dispose(); await a.post('mailbox/setup', { token: 'once' }); await until(async () => (await a.get('mailbox')).state === 'live');
+  const later = (await a.get('mailbox')).addresses; for (const ai of ['claude', 'chatgpt', 'gemini']) assert.equal(later[ai], addresses[ai], ai);
+  assert.notEqual(later.grok, addresses.grok); assert.equal((await fetch(addresses.grok, { method: 'POST', body: '{}' })).status, 404); addresses.grok = later.grok; assert.equal((await modern('grok', 'tools/list')).status, 200);
   // The app was away: notes wait in the mailbox and come in when it's back.
   mail.connect(); const s = config.settings().mailbox; config.saveSettings({ mailbox: null }); mail.connect();
   for (let i = 0; i < 130; i++) await modern('gemini', 'tools/call', { name: 'save_progress', arguments: { ...said, title: 'Long evening', reply: `Answer ${i}` } });

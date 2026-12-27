@@ -14,7 +14,7 @@ const { sampleCloud } = await import('../demo/cloud.mjs');
 put(process.env.ACC_FAKE_CLOUD, sampleCloud(Date.now()));
 startBackground();
 const all = async () => (await a.get('chats?limit=200')).chats;
-await until(async () => (await all()).filter((c) => c.source !== 'claude-cloud' || c.messages).length === 29 && Object.values((await a.get('state')).providers).every((p) => p.status.models?.length > 1));
+await until(async () => (await all()).filter((c) => c.source !== 'claude-cloud' || c.messages).length === 32 && Object.values((await a.get('state')).providers).every((p) => p.status.models?.length > 1));
 const open = await browser(a.port);
 
 const HOUR = 3600_000, chat = async (title, source) => (await all()).find((c) => c.title === title && (!source || c.source === source));
@@ -30,26 +30,26 @@ const say = async (p, name, text) => {
 };
 
 test('every chat of every AI is in the list, under its repository, with the app it comes from', NEEDS, async () => {
-  const p = await open('#/chats'), chats = await all(); await p.see('29 chats');
+  const p = await open('#/chats'), chats = await all(); await p.see('32 chats');
   const sections = () => p.run(() => { const out = []; for (const e of document.querySelectorAll('aside h2, aside a[href^="#/chats/"]')) { if (e.tagName === 'H2') out.push([e.innerText.replace(/\s+/g, ' ').trim(), []]); else (out.at(-1) || out[out.push(['', []]) - 1])[1].push([decodeURIComponent(e.hash.slice(8)), e.innerText.replace(/\s+/g, ' ')]); } return out; });
-  const repo = (await sections()).filter(([name]) => name); assert.equal(repo.reduce((n, [name]) => n + Number(/, (\d+) chats?$/.exec(name)[1]), 0), 29); assert.match(repo.map(([name]) => name).join('|'), /Robotics site , 4 chats/);
+  const repo = (await sections()).filter(([name]) => name); assert.equal(repo.reduce((n, [name]) => n + Number(/, (\d+) chats?$/.exec(name)[1]), 0), 32); assert.match(repo.map(([name]) => name).join('|'), /Robotics site , 4 chats/);
   await p.click(/^Show all 6/, 'aside'); await p.see('Show fewer', 'aside');
   for (const [name, r] of repo) { const of = new Set(r.map(([id]) => chats.find((c) => c.id === id).repo).filter(Boolean)); assert.ok(of.size < 2, `${name} holds one repository`); }
   const links = () => p.run(() => document.querySelectorAll('aside a[href^="#/chats/"]').length);
-  await p.choose('Arrange chats', 'Newest'); await p.until(async () => (await links()) === 29);
+  await p.choose('Arrange chats', 'Newest'); await p.until(async () => (await links()) === 32);
   const order = (await sections()).flatMap(([, r]) => r.map(([id]) => chats.find((c) => c.id === id).updatedAt)); assert.deepEqual(order, order.toSorted((x, y) => y - x));
   const rows = new Map((await sections()).flatMap(([, r]) => r));
   assert.deepEqual([...rows.keys()].sort(), chats.map((c) => c.id).sort());
-  const APP = { 'claude-code': 'Claude Code', 'claude-cloud': 'Claude Code in the cloud', cowork: 'Claude Cowork', codex: 'Codex', antigravity: 'Antigravity', grok: 'Grok Build', 'claude-export': 'Claude', 'chatgpt-export': 'ChatGPT', 'gemini-export': 'Gemini' };
+  const APP = { 'claude-code': 'Claude Code', 'claude-cloud': 'Claude Code in the cloud', cowork: 'Claude Cowork', codex: 'Codex', antigravity: 'Antigravity', grok: 'Grok Build', 'claude-export': 'Claude', 'chatgpt-export': 'ChatGPT', 'gemini-export': 'Gemini', 'grok-export': 'Grok' };
   assert.deepEqual([...new Set(chats.map((c) => c.source))].sort(), Object.keys(APP).sort(), 'the sample has a chat from everywhere');
   for (const c of chats) assert.ok(rows.get(c.id).includes(APP[c.source]), `${c.title}: ${rows.get(c.id)}`);
   await p.choose('Arrange chats', 'By app'); await p.see('Claude Cowork', 'aside h2'); await fine(p);
 });
 
 test('the list narrows down by kind, by AI and by any word in a message', NEEDS, async () => {
-  const p = await open('#/chats'), chats = await all(), regular = (c) => /export|cowork/.test(c.source); await p.see('29 chats');
+  const p = await open('#/chats'), chats = await all(), regular = (c) => /export|cowork/.test(c.source); await p.see('32 chats');
   await p.choose('Which chats', 'Regular'); await p.see(`${chats.filter(regular).length} chats`); await p.choose('Which chats', 'Coding'); await p.see(`${chats.filter((c) => !regular(c)).length} chats`);
-  await p.click('Grok', 'aside'); await p.see('2 chats'); await p.click('Grok', 'aside'); await p.choose('Which chats', 'All kinds'); await p.see('29 chats');
+  await p.click('Grok', 'aside'); await p.see('2 chats'); await p.choose('Which chats', 'Regular'); await p.see('3 chats'); await p.see('What people say about e-bike batteries', 'aside'); await p.click('Grok', 'aside'); await p.choose('Which chats', 'All kinds'); await p.see('32 chats');
   await p.type('Search every message', 'lead-free'); await p.see('Shopping list for the workshop', 'aside'); await p.gone('Tests for the CSV importer', 'aside'); await fine(p);
 });
 
@@ -73,7 +73,7 @@ for (const [name, title, source] of [['Claude', 'Tests for the CSV importer'], [
     const c = await chat(title, source), p = await open(at(c)); await p.see(title, '.thread-head'); const before = await p.until(async () => { const b = await bubbles(p); return b.length && b; });
     const now = await say(p, name, 'Please go on with this.');
     const mine = now.findIndex((b) => b.text === 'Please go on with this.'); assert.ok(mine >= before.length - 1); assert.deepEqual([now[mine].side, now[mine + 1].side, now[mine + 1].you], ['right', 'left', false], 'yours on the right, theirs on the left');
-    assert.equal(now.filter((b) => b.text === 'Please go on with this.').length, 1); assert.equal((await all()).length, 29, 'no second chat'); await p.see('Read', '.receipt');
+    assert.equal(now.filter((b) => b.text === 'Please go on with this.').length, 1); assert.equal((await all()).length, 32, 'no second chat'); await p.see('Read', '.receipt');
     if (source) assert.ok(a.calls().some((x) => x.args.includes('--cloud'))); else assert.ok(lastCall({ Claude: 'claude', ChatGPT: 'chatgpt', Gemini: 'gemini', Grok: 'grok' }[name])); await fine(p);
   });
 }

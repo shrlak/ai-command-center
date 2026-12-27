@@ -41,7 +41,7 @@ export async function prepare({ dir = ownFolder(), live = true } = {}) {
   const apis = await startFakeApis(), mail = live ? await startFakeMailbox() : null;
   Object.assign(process.env, { ACC_DEMO: '1', ...(live && { ACC_PACE: '0.2' }), ACC_HOME: at('home'), CLAUDE_CONFIG_DIR: at('claude'), CODEX_HOME: at('codex'), ACC_CLAUDE_APP_DIR: at('claude-app'), ACC_DOWNLOADS: at('downloads'), ACC_AGY_DIR: at('antigravity'), GROK_HOME: at('grok'), ACC_GITHUB_API: apis.url, ACC_CLOUDFLARE_API: apis.url, ACC_SYSTEM_TOOLS: path.join(import.meta.dirname, 'fakes', 'system'), ACC_FAKE_SYSTEM: at('system.json'), ACC_FAKE_WORLD: at('world.json') });
   const fake = (n) => path.join(import.meta.dirname, 'fakes', `${n}.mjs`);
-  write(at('home', 'settings.json'), JSON.stringify({ name: 'You', githubToken: 'sample', cloudflareToken: 'sample', ...(mail && { mailbox: { url: mail.url, keys: { app: 'sample', claude: 'sample-address', chatgpt: 'sample-address', gemini: 'sample-address' }, account: { id: 'acc1', name: 'Sample account' }, at: now } }), binPaths: { claude: fake('claude'), chatgpt: fake('codex'), gemini: fake('agy'), grok: fake('grok'), muse: fake('muse') }, plans: { claude: { name: 'Claude Pro', price: null, renewsOn: 4 }, chatgpt: { name: 'ChatGPT Plus', price: null, renewsOn: 18 }, gemini: { name: 'Google AI Pro', price: null, renewsOn: 27 }, grok: { name: 'SuperGrok', price: null, renewsOn: 12 } } }));
+  write(at('home', 'settings.json'), JSON.stringify({ name: 'You', githubToken: 'sample', cloudflareToken: 'sample', ...(mail && { mailbox: { url: mail.url, keys: { app: 'sample', claude: 'sample-address', chatgpt: 'sample-address', gemini: 'sample-address', grok: 'sample-address' }, account: { id: 'acc1', name: 'Sample account' }, at: now } }), binPaths: { claude: fake('claude'), chatgpt: fake('codex'), gemini: fake('agy'), grok: fake('grok'), muse: fake('muse') }, plans: { claude: { name: 'Claude Pro', price: null, renewsOn: 4 }, chatgpt: { name: 'ChatGPT Plus', price: null, renewsOn: 18 }, gemini: { name: 'Google AI Pro', price: null, renewsOn: 27 }, grok: { name: 'SuperGrok', price: null, renewsOn: 12 } } }));
   write(at('home', 'claude-limits.json'), JSON.stringify({ at: now - 6 * MIN, rate_limits: { five_hour: { used_percentage: 36, resets_at: Math.floor((now + 2.4 * HOUR) / 1000) }, seven_day: { used_percentage: 19, resets_at: Math.floor((now + 3.2 * DAY) / 1000) } } }));
 
   // Folders with projects in them: four repositories, two of which have the same name, and one folder without Git
@@ -229,6 +229,22 @@ export async function prepare({ dir = ownFolder(), live = true } = {}) {
   write(at('home', 'import', 'gemini-activity.json'), JSON.stringify([
     { header: 'Gemini Apps', title: 'Prompted Summarize three papers on wearable sweat sensors', time: iso(now - 3.4 * DAY), products: ['Gemini Apps'], safeHtmlItem: [{ html: '<p>All three measure sodium and lactate. They differ in how they collect sweat: a patch, a wristband and a thread sewn into a shirt.</p><p>The patch has the largest test group.</p>' }] },
   ]));
+  // Grok's export: chats in xAI's own dates, a project, and pictures made with Imagine. A private chat is in there too, and doesn't show up.
+  const xai = (t) => ({ $date: { $numberLong: String(Math.round(t)) } }), lab = randomUUID();
+  const gk = (title, start, turns, more) => {
+    let from = null;
+    return { conversation: { id: randomUUID(), title, create_time: iso(start), modify_time: iso(start + turns.length * MIN), temporary: false, starred: false, ...more }, responses: turns.map(([who, message, extra], i) => { const _id = randomUUID(), r = { _id, sender: who === 'you' ? 'human' : 'assistant', message, create_time: xai(start + i * MIN), ...(from && { parent_response_id: from }), ...(who !== 'you' && { model: 'grok-9-6' }), ...extra }; from = _id; return { response: r, share_link: null }; }) };
+  };
+  write(at('home', 'import', 'prod-grok-backend.json'), JSON.stringify({
+    conversations: [
+      gk('What people say about e-bike batteries', now - 3.7 * DAY, [['you', 'What do people on X say about e-bike batteries in winter?'], ['ai', 'Most report about a quarter less range below 5 °C. Many keep the battery indoors overnight and put it in right before the ride.<grok:render card_id="c1" card_type="citation_card" type="render_inline_citation"><argument name="citation_id">1</argument></grok:render>', { card_attachments_json: [JSON.stringify({ id: 'c1', cardType: 'citation_card', url: 'https://example.com/ebikes' })] }]]),
+      gk('Name for the lab’s newsletter', now - 11 * DAY, [['you', 'Five short names for a lab newsletter about sensors.'], ['ai', 'Pressure Points, The Readout, Signal and Skin, Zero Drift, and Lab Notes. I’d take The Readout.']], { project_id: lab }),
+      gk('Private chat', now - 5 * DAY, [['you', 'This stays private.'], ['ai', 'Understood.']], { temporary: true }),
+    ],
+    projects: [{ id: lab, name: 'Lab newsletter', description: 'Everything for the monthly newsletter.', custom_personality: 'Short and friendly, no buzzwords.' }],
+    tasks: [],
+    media_posts: [['A bike made of glass, studio light', 'image', 0], ['The same bike rolling through the rain', 'video', 4]].map(([original_prompt, media_type, m]) => { const id = randomUUID(); return { id, original_prompt, media_type, create_time: iso(now - 6.6 * DAY + m * MIN), link: `https://grok.com/imagine/post/${id}` }; }),
+  }));
   for (const f of fs.readdirSync(at('home', 'import'))) fs.utimesSync(at('home', 'import', f), new Date(now - DAY), new Date(now - DAY));
 
   // Group chats, usage and projects go straight into the app's own database.

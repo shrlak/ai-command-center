@@ -75,7 +75,7 @@ export function noteApp(app, list) {
 }
 
 // ---- Projects on the websites ----
-const PAGE = { claude: (id) => `https://claude.ai/project/${encodeURIComponent(id)}`, chatgpt: (id) => `https://chatgpt.com/g/${encodeURIComponent(id)}/project` };
+const PAGE = { claude: (id) => `https://claude.ai/project/${encodeURIComponent(id)}`, chatgpt: (id) => `https://chatgpt.com/g/${encodeURIComponent(id)}/project`, grok: (id) => `https://grok.com/project/${encodeURIComponent(id)}` };
 const pageOf = (key) => PAGE[kindOf(key)]?.(key.slice(key.indexOf(':') + 1)) || null;
 /** ChatGPT's export doesn't say what a project is called. As long as nobody knows, its name is empty in the table, and this stands on the screen. */
 const called = (name, kind) => name || (PROVIDERS[kind] ? `${PROVIDERS[kind].name} project` : null);

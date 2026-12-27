@@ -15,6 +15,9 @@ export function noteIn(blocks, state) {
   return state.notes || null;
 }
 
+/** The same for an export that doesn't say how it keeps an AI's tools: the connector's answer reads the same wherever it stands. */
+export const noteAnywhere = (x) => JSON.stringify(x ?? null).match(/pass chat: \\*"([a-z0-9]{6,20})\\*"/)?.[1] || null;
+
 /** Where the notes of a website chat belong, if the full chat is here. */
 export const twinOf = (live) => kvGet(`twin:${live}`);
 export const NOTE = /^\d+-\d+-(you|ai)$/;

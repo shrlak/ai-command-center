@@ -105,7 +105,7 @@ test('the picked model is asked in every step, by all three, with its level', as
 });
 
 test('a change counts from the next reply, and the usual one names no model', async () => {
-  const { id } = await a.post('rooms', { seats, rounds: 1, lead: 'claude', text: WORK }), from = a.calls().length;
+  const from = a.calls().length, { id } = await a.post('rooms', { seats, rounds: 1, lead: 'claude', text: WORK });
   await until(() => a.calls().slice(from).some((c) => c.id === 'claude' && stepOf(c.prompt) === 'discussion'));
   await a.post('room/update', { id, seats: as('claude', 'haiku') });
   await a.idle(id);

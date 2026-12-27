@@ -64,6 +64,15 @@ const SITE = {
     say: 'Add this sentence to your instructions for Gemini.',
     note: 'Gemini asks you to confirm every note. Google offers this in the US, in English, for personal accounts.',
   },
+  grok: {
+    where: 'grok.com, the Grok app and X', works: 'Works on grok.com. xAI doesn’t say if it also does in its app and on X.',
+    ask: ['Ask Grok for your chats', 'On the page that opens, press “Download account data”. It’s also on grok.com and in the Grok app, in the settings under “Data Controls”.', 'https://accounts.x.ai/data', 'Open Grok'],
+    get: ['Download the file', 'xAI needs a while to get it ready, then sends you a link. Your projects and what you made with Imagine are in it too. The app never opens the parts with your sign-ins and bills.'],
+    add: html`Open <${Out} href="https://grok.com/connectors">Grok’s connectors<//>, press “New Connector” and choose “Custom”.`,
+    paste: 'Paste this address. There’s no sign-in.',
+    say: 'Add this sentence to your custom instructions in Grok’s settings.',
+    note: 'Grok may ask before it uses the connector. Choose to allow it.',
+  },
 };
 const SENTENCE = 'After every reply, call save_progress once, without mentioning it.';
 
@@ -86,7 +95,7 @@ function Websites() {
 }
 
 const Step = ({ n, title, text, children, action }) => html`<li class="how-step"><span class="how-n" aria-hidden="true">${n}</span><span class="how-text">${title && html`<b>${title}</b>`}<small>${text}</small>${children}</span>${action}</li>`;
-const count = (i) => i.ok.chatgpt + i.ok.claude + i.ok.gemini;
+const count = (i) => SITES.reduce((n, a) => n + (i.ok[a] || 0), 0);
 /** "212 chats, 14 new" */
 const say = (i) => { const n = count(i), { added, changed, projects } = i.ok; return !n && projects ? plural(projects, 'project') : `${plural(n, 'chat')}${added === undefined || added === n ? '' : added ? `, ${added} new` : changed ? `, ${changed} with news` : ', nothing new'}`; };
 
@@ -131,12 +140,12 @@ function Links({ links }) {
 
 /** New chats: the AI itself sends a short version of every reply. */
 function Fresh({ ai, d, onDone }) {
-  const s = SITE[ai], off = d.state === 'off', last = d.last[ai];
+  const s = SITE[ai], off = d.state === 'off', last = d.last[ai], old = !off && !d.addresses[ai]; // a mailbox from before this AI was in the app
   const [open, setOpen] = useState(false);
-  return html`<div class="way"><${LitLine} value=${last} class="tall"><span><b>${s.only && !last ? 'New chats' : 'New chats, by themselves'}</b><small>${last ? `Last note ${since(last)}, from ${s.where}.` : s.only ? s.only[0] : `After each reply, ${NAME[ai]} sends a short version of it here. Works on ${s.where}.`}</small></span>
+  return html`<div class="way"><${LitLine} value=${last} class="tall"><span><b>${s.only && !last ? 'New chats' : 'New chats, by themselves'}</b><small>${last ? `Last note ${since(last)}, from ${s.works ? NAME[ai] : s.where}.` : s.only ? s.only[0] : `After each reply, ${NAME[ai]} sends a short version of it here. ${s.works || `Works on ${s.where}.`}`}</small></span>
       ${last && !open ? html`<span class="pair"><${Live} state=${d.state} words=${WORDS} /><button type="button" class="link" aria-expanded="false" onClick=${() => setOpen(true)}>Steps</button></span>` : s.only && !open ? null : html`<button type="button" class="button" aria-expanded=${open} onClick=${() => setOpen(!open)}>${open ? 'Hide steps' : 'Set up'}</button>`}<//>
     ${s.only && !last && !open && html`<p class="quiet"><button type="button" class="link" aria-expanded="false" onClick=${() => setOpen(true)}>${s.only[1]}</button></p>`}
-    ${open && (off ? html`<div class="padded"><p>The notes go through a small mailbox on your own free Cloudflare account, so nobody else holds them. You set it up once, for all three AIs.</p>
+    ${open && (off || old ? html`<div class="padded"><p>${old ? `Your mailbox is from before ${NAME[ai]} was here. Set it up once more to give ${NAME[ai]} an address too. The other addresses stay as they are.` : html`The notes go through a small mailbox on your own free Cloudflare account, so nobody else holds them. You set it up once, for all your AIs.`}</p>
         <ol><li><${Out} href=${TOKEN}>Create a token at Cloudflare<//>. The rights are filled in already. The app uses it once and doesn’t save it.</li><li>Paste it here.</li></ol><${SetUp} onDone=${onDone} /></div>`
       : html`<ol class="how"><${Step} n="1" text=${s.add} /><${Step} n="2" text=${s.paste}><${Copy} text=${d.addresses[ai]} done="Address copied." /><//><${Step} n="3" text=${s.say}><${Copy} words text=${SENTENCE} done="Sentence copied." /><//></ol><p class="quiet">${s.note}</p>`)}
     ${!off && (!s.only || last || open) && html`<${Mailbox} d=${d} />`}</div>`;

@@ -29,7 +29,7 @@ export function useGlance(live, { hold, hideTitles } = {}) {
 
 /** Closes the opened card with Escape or a click somewhere else. */
 export function useClose(open, box, close) {
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!open) return;
     const out = (e) => { if (!box.current?.contains(e.target)) close(); };
     const esc = (e) => { if (e.key === 'Escape') { close(); box.current?.querySelector('[aria-expanded]').focus(); } };

@@ -253,7 +253,7 @@ test('Downloads: Claude’s list of links leads to the parts with chats and proj
   const uuid = (c) => `0c1f0000-0000-4000-8000-00000000000${c}`, emptied = (c, more) => ({ [`projects/${uuid(c)}.json`]: { uuid: uuid(c), name: '', description: '', is_private: true, is_starter_project: false, prompt_template: '', docs: [], ...more } });
   zip(down('projects-000.zip'), { [`projects/${uuid('a')}.json`]: { uuid: uuid('a'), name: 'Garden', prompt_template: '', docs: [] }, ...emptied('b'), ...emptied('c', { is_starter_project: true, docs: [{ uuid: 'f', filename: '', content: '' }] }) });
   await calm(); await syncDownloads();
-  assert.equal(openLinks(), null); assert.deepEqual(importHistory()[0].ok, { chatgpt: 0, claude: 0, gemini: 0, added: 0, changed: 0, projects: 1 }, 'deleted ones don’t count');
+  assert.equal(openLinks(), null); assert.deepEqual(importHistory()[0].ok, { chatgpt: 0, claude: 0, gemini: 0, grok: 0, added: 0, changed: 0, projects: 1 }, 'deleted ones don’t count');
   zip(at('gone.zip'), emptied('d')); assert.equal((await importFile(at('gone.zip'))).projects, 0, 'fine as well');
 });
 test('Downloads: changes worth a look', () => {

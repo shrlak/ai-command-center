@@ -2,6 +2,13 @@
 
 The app shows the part for its next version under "What's new". Every version needs one.
 
+## 1.6.0
+
+- All of Grok is here: your chats from grok.com, the Grok app and X, your projects there, and what you made with Imagine. They come in with Grok's export, and **Settings → Sync** has the steps
+- New Grok chats can come in by themselves, through the same mailbox as those of your other AIs
+- The chats with Grok in X's own archive can be read too
+- Escape closes a menu or the widget's card also in the moment it opens
+
 ## 1.5.0
 
 - Split screen: two chats next to each other, or a chat and a group, each with its own message box. Press the new button at the top of a chat, or drag a chat from the list to one side

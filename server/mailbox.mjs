@@ -1,4 +1,4 @@
-// Chats from the websites and phone apps. After each reply, Claude, ChatGPT or Gemini drops a short note into a mailbox
+// Chats from the websites and phone apps. After each reply, Claude, ChatGPT, Gemini or Grok drops a short note into a mailbox
 // on the user's own Cloudflare account (connector/worker.mjs). One open connection brings the notes here at once.
 import fs from 'node:fs';
 import path from 'node:path';
@@ -10,7 +10,7 @@ import { addMessages, summarize, titleFrom, upsertChat } from './store.mjs';
 import { twinOf } from './twins.mjs';
 
 const SCRIPT = 'ai-command-center-mailbox', TAG = 'ai-command-center', GREETING = 'AI Command Center mailbox';
-const SITES = { claude: 'https://claude.ai/recents', chatgpt: 'https://chatgpt.com/', gemini: 'https://gemini.google.com/app' };
+const SITES = { claude: 'https://claude.ai/recents', chatgpt: 'https://chatgpt.com/', gemini: 'https://gemini.google.com/app', grok: 'https://grok.com/' };
 const SEC = 1000;
 
 // ---- Notes become chats ----
@@ -118,7 +118,8 @@ export async function setUp({ token, account, subdomain }) {
 
   const url = process.env.ACC_MAILBOX_URL || `https://${SCRIPT}.${host}.workers.dev`, last = settings().mailbox;
   const key = () => randomBytes(24).toString('base64url');
-  const keys = last?.url === url && there ? last.keys : { app: key(), claude: key(), chatgpt: key(), gemini: key() };
+  // Setting it up again keeps the addresses that are in use, and adds one for an AI that came later.
+  const keys = { ...Object.fromEntries(['app', ...Object.keys(PROVIDERS)].map((k) => [k, key()])), ...(last?.url === url && there && last.keys) };
   const form = new FormData();
   form.append('metadata', JSON.stringify({ main_module: 'worker.mjs', compatibility_date: '2026-11-01', bindings: [{ type: 'durable_object_namespace', name: 'MAILBOX', class_name: 'Mailbox' }, { type: 'secret_text', name: 'KEYS', text: JSON.stringify(keys) }], exports: { Mailbox: { type: 'durable-object', storage: 'sqlite' } }, tags: [TAG] }));
   form.append('worker.mjs', new File([fs.readFileSync(path.join(import.meta.dirname, '..', 'connector', 'worker.mjs'))], 'worker.mjs', { type: 'application/javascript+module' }));
@@ -147,6 +148,6 @@ export function turnOff() {
 export function mailbox() {
   const m = settings().mailbox;
   const last = Object.fromEntries(q("SELECT provider, MAX(updated_at) at FROM chats WHERE source LIKE '%-live' GROUP BY provider").all().map((r) => [r.provider, r.at]));
-  return { ...now, last, ...(m && { account: m.account.name, manage: `https://dash.cloudflare.com/${m.account.id}/workers/services/view/${SCRIPT}/production`, addresses: Object.fromEntries(Object.keys(PROVIDERS).map((id) => [id, `${m.url}/mcp/${m.keys[id]}`])) }) };
+  return { ...now, last, ...(m && { account: m.account.name, manage: `https://dash.cloudflare.com/${m.account.id}/workers/services/view/${SCRIPT}/production`, addresses: Object.fromEntries(Object.keys(PROVIDERS).filter((id) => m.keys[id]).map((id) => [id, `${m.url}/mcp/${m.keys[id]}`])) }) };
 }
 export const mailboxState = () => ({ ...now });

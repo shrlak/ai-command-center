@@ -32,7 +32,7 @@ test('tokens go in and never come back', async () => {
 });
 test('chats from all sources, with the right status', async () => {
   const { chats, counts } = await a.get('chats');
-  assert.deepEqual(new Set(chats.map((c) => c.source)), new Set(['claude-code', 'codex', 'antigravity', 'chatgpt-export', 'claude-export', 'gemini-export', 'cowork', 'grok']));
+  assert.deepEqual(new Set(chats.map((c) => c.source)), new Set(['claude-code', 'codex', 'antigravity', 'chatgpt-export', 'claude-export', 'gemini-export', 'grok-export', 'cowork', 'grok']));
   assert.equal(counts.working, 1); assert.equal(counts.waiting, 5); assert.equal(counts.done, 2, 'one archived in Codex, one in ChatGPT');
   const w = chats.find((c) => c.status === 'working');
   assert.deepEqual(w.tasks, { done: 3, total: 5 });

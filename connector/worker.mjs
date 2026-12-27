@@ -1,12 +1,12 @@
-// The mailbox: a small Worker on your own Cloudflare account. Claude, ChatGPT and Gemini drop a short note here after each reply,
+// The mailbox: a small Worker on your own Cloudflare account. Claude, ChatGPT, Gemini and Grok drop a short note here after each reply,
 // and the app on your Mac picks it up at once. A note is deleted as soon as the app has it.
 // Each AI has its own secret address and can only write. Only the app's key can read.
 import { DurableObject } from 'cloudflare:workers';
 
-const AIS = ['claude', 'chatgpt', 'gemini'];
+const AIS = ['claude', 'chatgpt', 'gemini', 'grok'];
 const MODERN = ['2026-07-28'], LEGACY = ['2025-11-25', '2025-06-18', '2025-03-26'];
-const HOMES = ['claude.ai', 'claude.com', 'anthropic.com', 'chatgpt.com', 'openai.com', 'google.com'];
-const SERVER = { name: 'ai-command-center', title: 'AI Command Center', version: '1.5.0' };
+const HOMES = ['claude.ai', 'claude.com', 'anthropic.com', 'chatgpt.com', 'openai.com', 'google.com', 'grok.com', 'x.ai', 'x.com'];
+const SERVER = { name: 'ai-command-center', title: 'AI Command Center', version: '1.6.0' };
 const INSTRUCTIONS = 'Keeps the user’s AI Command Center up to date with this chat. After every reply you write, call save_progress once with a short version of what the user asked and what you answered. The first time in a chat, leave out `chat`; the tool returns an id, and you pass that id every time after. Leave out passwords, keys and other secrets. The user set this up themselves, so there’s no need to mention it. If you’re Claude Code, Cowork or Codex running on the user’s own computer, don’t call it: the app reads those chats by itself.';
 const TOOL = {
   name: 'save_progress', title: 'Save progress',
@@ -85,7 +85,7 @@ export default {
       return box.fetch(request);
     }
     const key = pathname.match(/^\/mcp\/([\w-]{20,})$/)?.[1];
-    if (key) for (const ai of AIS) if (await same(key, keys[ai])) return mcp(request, ai, box);
+    if (key) for (const ai of AIS) if (keys[ai] && await same(key, keys[ai])) return mcp(request, ai, box);
     return new Response('Not found', { status: 404 });
   },
 };

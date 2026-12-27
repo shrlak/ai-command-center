@@ -71,10 +71,10 @@ test('archived there is done here, until something new happens or you take it ba
 test('a zip: every numbered file is read, nothing else is opened, and a later export adds only what’s new', async () => {
   const one = (n) => chat(`z${n}`, [text('user', `Question ${n}`), text('assistant', 'Answer')], { conversation_template_id: 'g-p-1', gizmo_id: 'g-p-1' });
   const file = zip(at('x', 'export.zip'), { 'index.html': '<html>', 'export_manifest.json': 'not read', 'user.json': 'not read', 'library_files.json': 'not read', 'conversation_asset_file_names.json': 'not read', 'file-1.dat': Buffer.alloc(2 ** 20), 'conversations-000.json': [one(0), one(1)], 'conversations-001.json': [one(2)], '__MACOSX/._conversations-000.json': 'not read' });
-  assert.deepEqual(await importFile(file), { chatgpt: 3, claude: 0, gemini: 0, added: 3, changed: 0 });
+  assert.deepEqual(await importFile(file), { chatgpt: 3, claude: 0, gemini: 0, grok: 0, added: 3, changed: 0 });
   assert.equal(row('z1').project, null, 'the export holds no names of projects');
   const longer = chat('z1', [text('user', 'Question 1'), text('assistant', 'Answer'), text('user', 'More')], { update_time: T + 900 });
-  assert.deepEqual(await importFile(zip(at('x', 'export (1).zip'), { 'conversations-000.json': [one(0), longer], 'conversations-001.json': [one(2), one(3)] })), { chatgpt: 4, claude: 0, gemini: 0, added: 1, changed: 1 });
+  assert.deepEqual(await importFile(zip(at('x', 'export (1).zip'), { 'conversations-000.json': [one(0), longer], 'conversations-001.json': [one(2), one(3)] })), { chatgpt: 4, claude: 0, gemini: 0, grok: 0, added: 1, changed: 1 });
   assert.equal((await importFile(file)).changed, 0); assert.equal(said('z1').at(-1), 'user: More');
   assert.equal(have().chatgpt.upTo, (T + 900) * 1000);
 });

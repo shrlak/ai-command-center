@@ -28,24 +28,24 @@ const PARTLY = /\.(download|crdownload|part|partial|tmp)$/i;
 /** Which changes in the folder are worth a look. */
 export const maybeExport = (n) => !PARTLY.test(n) && (/\.(zip|json)$/i.test(n) || (n.split('/').length <= 2 && !/\.[a-z\d]{2,5}$/i.test(n)));
 
-const SIGNS = /"chat_messages"\s*:|"mapping"\s*:\s*\{|"data_files"\s*:|"Gemini Apps"/;
+const SIGNS = /"chat_messages"\s*:|"mapping"\s*:\s*\{|"data_files"\s*:|"Gemini Apps"|"conversation"\s*:\s*\{/;
 async function peek(file) {
   const f = await fs.promises.open(file, 'r');
   try { const b = Buffer.alloc(64 * 1024), { bytesRead } = await f.read(b, 0, b.length, 0); return b.toString('utf8', 0, bytesRead); } finally { await f.close(); }
 }
-/** The files of an unpacked export, up to three folders deep. An export has many files but few folders, so anything else is left alone early. */
+/** The files of an unpacked export, up to four folders deep. An export has many files but few folders, so anything else is left alone early. */
 async function inside(dir) {
   const out = [];
   let folders = 200;
   const go = async (rel, depth) => {
     if (--folders < 0) return;
     for (const e of await fs.promises.readdir(path.join(dir, rel), { withFileTypes: true }).catch(() => [])) {
-      if (e.name.startsWith('.') || e.name === 'node_modules' || PARTLY.test(e.name)) continue;
+      if (e.name.startsWith('.') || e.name === 'node_modules' || e.name === 'prod-mc-asset-server' || PARTLY.test(e.name)) continue;
       const p = rel ? `${rel}/${e.name}` : e.name;
       if (e.isDirectory()) { if (depth) await go(p, depth - 1); } else out.push(p);
     }
   };
-  await go('', 3);
+  await go('', 4);
   return folders < 0 ? [] : out;
 }
 
@@ -75,7 +75,7 @@ export async function syncDownloads() {
         if (stats.some((s) => s && Date.now() - s.ctimeMs < 2 * SEC)) continue;
         await read(() => importFolder(file, names).catch((x) => { throw kind === 'maybe' ? new NoChats(x.message) : x; }));
       } else if (/\.zip$/i.test(e.name)) await read(() => importFile(file, { sure: true }));
-      else if (/conversations/i.test(e.name) || SIGNS.test(await peek(file))) await read(() => importFile(file));
+      else if (/conversations|prod-grok-backend/i.test(e.name) || SIGNS.test(await peek(file))) await read(() => importFile(file));
     } catch (x) { state = x instanceof NoChats ? {} : { error: x.message }; }
     remember(key, size, touched, { ...state, at: Date.now() });
     emit('imports');

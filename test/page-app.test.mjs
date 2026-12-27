@@ -63,6 +63,13 @@ test('every part of Settings opens, and what you change there counts', NEEDS, as
   await p.click('AIs', '[role="tablist"]'); await p.see('Everything, without asking', 'main'); await fine(p);
 });
 
+test('Settings, Sync: Grok has its steps like the other AIs, and its chats and project are where they belong', NEEDS, async () => {
+  const p = await open('#/settings/sync'); await p.click('Grok', 'main [role="tablist"]'); for (const x of ['They’re here up to', '3 chats', 'Ask Grok for your chats', 'sign-ins and bills', 'Works on grok.com']) await p.see(x, 'main');
+  assert.equal(await p.run(() => [...document.querySelectorAll('main a')].find((x) => x.textContent.includes('Open Grok')).href), 'https://accounts.x.ai/data');
+  const c = (await a.get('chats?limit=200&provider=grok')).chats.find((x) => x.title.startsWith('A bike made of glass')); await p.go(`#/chats/${encodeURIComponent(c.id)}`); await p.see('Made a video.', '.thread'); assert.match(await p.run(() => [...document.querySelectorAll('.thread a')].find((x) => x.textContent.includes('Open it in Grok')).href), /^https:\/\/grok\.com\/imagine\/post\//);
+  assert.equal((await p.text('body')).includes('Private chat'), false); await p.go('#/projects'); await p.click('Lab newsletter', 'main'); await p.see('Name for the lab’s newsletter', 'main'); await p.see('Short and friendly, no buzzwords.', 'main'); await fine(p);
+});
+
 test('an export of the websites that lands in Downloads comes in by itself', NEEDS, async () => {
   const p = await open('#/settings/sync'), id = '5f0c3d52-0000-4000-8000-0000000000aa', iso = new Date(Date.now() - 60_000).toISOString(); await p.click('Look in Downloads'); await p.see('Stop watching');
   fs.mkdirSync(path.join(process.env.ACC_DOWNLOADS, 'conversations-007'), { recursive: true });

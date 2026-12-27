@@ -1,4 +1,4 @@
-// Official data exports from claude.ai, chatgpt.com and Google Takeout: a zip, the folder it unpacks to, or a single JSON file.
+// Official data exports from claude.ai, chatgpt.com, grok.com, X and Google Takeout: a zip, the folder it unpacks to, or a single JSON file.
 // They can be larger than what fits into memory, so a file is taken apart while it's being read.
 import fs from 'node:fs';
 import path from 'node:path';
@@ -11,6 +11,7 @@ import { UNNAMED, addMessages, attached, summarize, titleFrom, upsertChat } from
 import { NOTE, join, noteIn } from '../twins.mjs';
 import { chatgptMessages, chatgptModel } from './chatgpt-export.mjs';
 import { isCloudList, takeCloudList } from './claude-cloud.mjs';
+import { grokChat, grokProject, imagineChats, isGrokChat, isXItem, xChats } from './grok-export.mjs';
 
 const MIN = 60_000;
 const secs = (n) => (typeof n === 'number' ? Math.round(n * 1000) : null);
@@ -112,9 +113,15 @@ function save(n, { archived, ...chat }, messages) {
 
 /** Collects what one export holds. Everything is recognised by what it looks like, not by its file name. */
 function collector() {
-  const n = { chatgpt: 0, claude: 0, gemini: 0, added: 0, changed: 0 }, names = kvGet('claude-projects') || {}, activity = [], projects = [];
+  const n = { chatgpt: 0, claude: 0, gemini: 0, grok: 0, added: 0, changed: 0 }, names = kvGet('claude-projects') || {}, activity = [], projects = [], posts = [], items = [];
   let waiting = [], links = null;
+  const grok = (c) => {
+    const before = n.grok;
+    if (c) save(n, { ...c.chat, provider: 'grok', source: 'grok-export' }, c.messages);
+    if (c?.notes && n.grok > before) join(`grok-live:${c.notes}`, c.chat.id, c.chat.updatedAt || 1);
+  };
   const one = (c) => {
+    if (isGrokChat(c)) return grok(grokChat(c));
     if (c.mapping) {
       const nid = c.conversation_id || c.id;
       if (!nid) return;
@@ -134,13 +141,17 @@ function collector() {
   };
   const flush = () => { const list = waiting; waiting = []; if (list.length) tx(() => list.forEach(one)); };
   return {
-    take(d) {
+    /** list: which list of Grok's file this is from. */
+    take(d, list) {
       if (!d || typeof d !== 'object') return;
-      if (d.mapping || (typeof d.uuid === 'string' && (Array.isArray(d.chat_messages) || Array.isArray(d.messages)))) { waiting.push(d); if (waiting.length >= 25) flush(); }
+      if (list === 'media_posts') posts.push(d);
+      else if (list === 'projects') { const p = grokProject(d); if (p) projects.push(p); }
+      else if (isXItem(d)) items.push(d);
+      else if (isGrokChat(d) || d.mapping || (typeof d.uuid === 'string' && (Array.isArray(d.chat_messages) || Array.isArray(d.messages)))) { waiting.push(d); if (waiting.length >= 25) flush(); }
       else if (isActivity(d)) activity.push(d);
       else if (Array.isArray(d.data_files)) links = linksIn(d);
       else if (isCloudList(d)) { const { all, added } = takeCloudList(d); n.claude += all; n.added += added; }
-      else if (Array.isArray(d.conversations)) d.conversations.forEach((c) => this.take(c));
+      else if (Array.isArray(d.conversations)) for (const key of LISTS) (Array.isArray(d[key]) ? d[key] : []).forEach((x) => this.take(x, key));
       else if (typeof d.uuid === 'string' && typeof d.name === 'string' && ('prompt_template' in d || 'docs' in d || 'is_starter_project' in d)) { if (d.name.trim()) names[d.uuid] = d.name; projects.push(claudeProject(d)); }
     },
     finish() {
@@ -151,7 +162,9 @@ function collector() {
           const messages = g.flatMap((r, i) => [{ mid: `p${i}`, role: 'user', text: r.prompt, ts: r.ts }, ...(r.reply ? [{ mid: `r${i}`, role: 'assistant', text: r.reply, ts: r.ts }] : [])]);
           save(n, { id: `gemini-export:${nid}`, provider: 'gemini', source: 'gemini-export', nativeId: nid, title: titleFrom(g[0].prompt), createdAt: g[0].ts, updatedAt: g[g.length - 1].ts }, messages);
         }
-        if (projects.length) { noteProjects(projects); kvSet('claude-projects', names); for (const [id, name] of Object.entries(names)) q('UPDATE chats SET project = ? WHERE project = ?').run(name, UNNAMED + id); }
+        for (const c of [...imagineChats(posts), ...xChats(items)]) grok(c);
+        for (const p of projects) for (const id of p.chats || []) q('UPDATE chats SET project_key = ? WHERE id = ? AND placed IS NULL').run(p.key, `grok-export:${id}`);
+        if (projects.length) { noteProjects(projects.map(({ chats, ...p }) => p)); kvSet('claude-projects', names); for (const [id, name] of Object.entries(names)) q('UPDATE chats SET project = ? WHERE project = ?').run(name, UNNAMED + id); }
       });
       return { n, links, projects: projects.length ? projects.filter((p) => p.name && !p.quiet).length : null };
     },
@@ -172,6 +185,30 @@ function linksIn(d) {
 }
 
 // ---- Reading files ----
+/** Grok's file is an object with a list for each kind of thing. Its scheduled tasks aren't read: what they write is a chat like any other. */
+const LISTS = ['conversations', 'projects', 'media_posts'];
+/** Calls take(entry, name) with every entry of the lists in the outermost object, one at a time as well. */
+async function eachListed(stream, take) {
+  let depth = 0, quoted = false, escaped = false, listed = false, word = [], name = '', parts = [];
+  for await (const b of stream) {
+    let from = parts.length ? 0 : -1;
+    for (let i = 0; i < b.length; i++) {
+      const c = b[i];
+      if (quoted) { if (escaped) escaped = false; else if (c === 92) escaped = true; else if (c === 34) { quoted = false; continue; } if (depth === 1 && word.length < 100) word.push(c); continue; }
+      if (c === 34) { quoted = true; if (depth === 1) word = []; }
+      else if (c === 91 || c === 123) { // [ {
+        if (depth === 1) { listed = c === 91; name = Buffer.from(word).toString('utf8'); }
+        else if (depth === 2 && listed && LISTS.includes(name)) from = i;
+        depth++;
+      } else if (c === 93 || c === 125) { // ] }
+        depth--;
+        if (depth === 2 && from >= 0) { parts.push(b.subarray(from, i + 1)); take(JSON.parse(Buffer.concat(parts).toString('utf8')), name); parts = []; from = -1; }
+      }
+    }
+    if (from >= 0) parts.push(Buffer.from(b.subarray(from)));
+  }
+  if (depth || quoted || !name) throw new Error('cut off');
+}
 /** Calls take() with every entry of the outermost list, without ever holding the whole file. Anything but a list comes in one piece. */
 async function eachItem(stream, take) {
   let list = null, depth = 0, quoted = false, escaped = false, parts = [];
@@ -197,16 +234,18 @@ async function eachItem(stream, take) {
 }
 
 const CHATS = /(^|\/)conversations[^/]*\.json$/i, DESIGN = /(^|\/)design_chats?[^/]*(\/[^/]+)?\.json$/i;
+// Grok keeps everything in one file. The others in its export hold your sign-ins, your bills and files without a name. X's archive has the chats with Grok inside X.
+const GROK = /(^|\/)prod-grok-backend[^/]*\.json$/i, GROK_X = /(^|\/)grok-chat-item[^/]*\.js$/i;
 const ACTIVITY = /gemini[^/]*\/[^/]*\.json$|My ?Activity\.json$/i, ACTIVITY_PAGE = /gemini[^/]*\/[^/]*activity[^/]*\.html$/i;
 // Parts of an export that never hold chats. Skipping them saves time, and nobody's sign-in history is read.
-const OTHER = /(^|\/)(users?|memories|memory|login_history|reflections?|routines?|routine_runs|frames|artifacts?|comments|message_feedback|model_comparisons|shared_conversations|shopping|user_settings|export_manifest)(-\d+)?(\/.*)?(\.json)?$/i;
+const OTHER = /(^|\/)(users?|memories|memory|login_history|reflections?|routines?|routine_runs|frames|artifacts?|comments|message_feedback|model_comparisons|shared_conversations|shopping|user_settings|export_manifest|prod-mc-[\w-]+)(-\d+)?(\/.*)?(\.json)?$/i;
 // Claude's parts, and the export from OpenAI's privacy page, are zips of their own that may lie in a folder or in another zip.
 const PART = /(^|\/)(conversations|design_chats|projects)[^/]*\.zip$/i, CHAT_PART = /(^|\/)(conversations|design_chats)[^/]*\.zip$/i;
 const PROJECT = /(^|\/)projects[^/]*\/[\da-f]{8}(-[\da-f]{4}){3}-[\da-f]{12}\.json$/i;
 const real = (names) => names.filter((n) => !n.endsWith('/') && !/(^|\/)(\.|__MACOSX\/)/.test(n));
 /** The files worth reading. Once there are files that clearly hold chats, nothing but those and the project names is opened. */
 function wanted(names) {
-  const files = real(names).filter((n) => /\.json$/i.test(n) || PART.test(n)), holds = (n) => CHATS.test(n) || DESIGN.test(n) || ACTIVITY.test(n) || PART.test(n);
+  const files = real(names).filter((n) => /\.json$/i.test(n) || PART.test(n) || GROK_X.test(n)), holds = (n) => GROK.test(n) || GROK_X.test(n) || CHATS.test(n) || DESIGN.test(n) || ACTIVITY.test(n) || PART.test(n);
   const takeout = names.some((n) => /(^|\/)Takeout\//.test(n));
   const list = files.some(holds) || takeout ? files.filter((n) => holds(n) || /(^|\/)projects?[^/]*(\/[^/]+)?\.json$/i.test(n)) : files.filter((n) => !OTHER.test(n));
   return list.sort((x, y) => /projects/i.test(y) - /projects/i.test(x)); // the names of projects first
@@ -214,7 +253,7 @@ function wanted(names) {
 /** 'sure' if these files look like an export, 'maybe' if they could be one. */
 export function looksLikeExport(names) {
   const files = real(names);
-  if (files.some((n) => CHATS.test(n) || PROJECT.test(n) || DESIGN.test(n) || CHAT_PART.test(n) || /gemini[^/]*\/[^/]*\.(json|html)$/i.test(n) || /(^|\/)My ?Activity\.json$/i.test(n))) return 'sure';
+  if (files.some((n) => GROK.test(n) || GROK_X.test(n) || CHATS.test(n) || PROJECT.test(n) || DESIGN.test(n) || CHAT_PART.test(n) || /gemini[^/]*\/[^/]*\.(json|html)$/i.test(n) || /(^|\/)My ?Activity\.json$/i.test(n))) return 'sure';
   return files.length && files.length <= 200 && files.every((n) => /\.json$/i.test(n)) ? 'maybe' : null;
 }
 
@@ -223,9 +262,9 @@ async function takeParts(all, names, open, at) {
   const parts = wanted(names);
   for (const name of parts) {
     if (PART.test(name)) { await takeZip(all, name, open, at); continue; }
-    try { await eachItem(await open(name), (d) => all.take(d)); } catch (e) {
+    try { await (GROK.test(name) ? eachListed : eachItem)(await open(name), (d, list) => all.take(d, list)); } catch (e) {
       const cut = e instanceof SyntaxError || e.message === 'cut off';
-      if (!cut || CHATS.test(name) || parts.length === 1) throw new Error(cut ? `${base(name)} isn’t complete. Download the export again.` : e.message);
+      if (!cut || CHATS.test(name) || GROK.test(name) || parts.length === 1) throw new Error(cut ? `${base(name)} isn’t complete. Download the export again.` : e.message);
     }
   }
 }
@@ -248,10 +287,10 @@ async function readParts(names, open, at) {
   try { await takeParts(all, names, open, at); } finally { reading--; }
   const { n, links, projects } = all.finish();
   if (projects !== null) return { ...n, projects };
-  if (n.chatgpt || n.claude || n.gemini) return n;
+  if (n.chatgpt || n.claude || n.gemini || n.grok) return n;
   if (links) return { ...n, links };
   if (names.some((x) => ACTIVITY_PAGE.test(x))) throw new Error('This Google export holds your Gemini activity as HTML. Export it again and set the “My Activity” format to JSON.');
-  throw new NoChats(names.some((x) => OTHER.test(x)) ? 'This part of the export holds no chats. They’re in the part called “conversations”.' : 'No chats found in this file. Use the export from Claude, ChatGPT or Google Takeout (My Activity, Gemini Apps, as JSON).');
+  throw new NoChats(names.some((x) => OTHER.test(x)) ? 'This part of the export holds no chats. They’re in the part called “conversations”.' : 'No chats found in this file. Use the export from Claude, ChatGPT, Grok or Google Takeout (My Activity, Gemini Apps, as JSON).');
 }
 
 /** This part of Claude's export sounds like the chats of Claude Code in the cloud, but it only holds what they're scheduled to do. */
@@ -277,7 +316,7 @@ const stream = (file) => fs.createReadStream(file, { highWaterMark: 1 << 20 });
 export async function importFile(file, { name = path.basename(file), sure } = {}) {
   if (!isZip(file)) {
     if (sure && !/\.json$/i.test(name)) throw new NoChats('Not an export.');
-    try { return await readParts([/\.json$/i.test(name) ? name : 'conversations.json'], () => stream(file)); } catch (e) { if (e instanceof NoChats || !/isn’t complete/.test(e.message)) throw e; throw new Error('This isn’t a zip or JSON export, or it’s incomplete. Use the file exactly as Claude, ChatGPT or Google sent it.'); }
+    try { return await readParts([/\.json$/i.test(name) ? name : 'conversations.json'], () => stream(file)); } catch (e) { if (e instanceof NoChats || !/isn’t complete/.test(e.message)) throw e; throw new Error('This isn’t a zip or JSON export, or it’s incomplete. Use the file exactly as Claude, ChatGPT, Grok or Google sent it.'); }
   }
   const zip = await openZip(file).catch((e) => { throw sure && !/conversations/i.test(name) ? new NoChats(e.message) : e; });
   try {

@@ -6,7 +6,7 @@ A Mac app that shows your Claude, ChatGPT, Gemini and Grok work in one place: ev
 
 You need macOS 13 or newer.
 
-1. Download `AI-Command-Center-1.5.0.dmg` from the newest release of this repository and open it.
+1. Download `AI-Command-Center-1.6.0.dmg` from the newest release of this repository and open it.
 2. Drag **AI Command Center** to Applications and open it there.
 
 You can also just open the app in the disk image's window. It then offers to move itself to Applications, and replaces an older version that is there, even one that is open. Your chats and settings stay. The app can only update itself from Applications.
@@ -19,10 +19,10 @@ gh release download --repo YOUR-NAME/ai-command-center --pattern '*.dmg' --dir ~
 
 ### With Terminal instead
 
-This builds the app on your own Mac. Download `ai-command-center-1.5.0.zip`, double-click it in Downloads to unpack it, then run this:
+This builds the app on your own Mac. Download `ai-command-center-1.6.0.zip`, double-click it in Downloads to unpack it, then run this:
 
 ```bash
-bash ~/Downloads/ai-command-center-1.5.0/install.sh
+bash ~/Downloads/ai-command-center-1.6.0/install.sh
 ```
 
 If macOS asks whether Terminal may open your Downloads folder, choose Allow.
@@ -82,7 +82,7 @@ Everything below arrives by itself. **Settings → Sync** shows when each part l
 |---|---|
 | Claude Code, Claude Cowork, Codex, Antigravity and Grok Build chats | From their folders on your Mac, about 0.1 seconds after a message is written. Names and the archive of the Claude app count here too: an archived chat is done |
 | Claude Code chats in the cloud | Claude Code on your Mac is asked for them every 1 to 3 minutes while you look at the app, and every 10 minutes otherwise. See below |
-| The chats you already have on claude.ai, chatgpt.com and gemini.google.com | From each company's own export. The app finds the file in Downloads and adds what's new |
+| The chats you already have on claude.ai, chatgpt.com, gemini.google.com and grok.com, with Grok's from its app and from X | From each company's own export. The app finds the file in Downloads and adds what's new |
 | New chats on claude.ai, gemini.google.com and your phone | Through a connector you add to each AI, right after a reply. See below |
 | Plan limits | Every 3 minutes while the app is open, 1.5 minutes after you use an AI on this Mac, and right after a reply in a group chat |
 | The project on your screen | Its folder every 2 seconds, GitHub and Cloudflare every 15 seconds. The ones you added every 2 minutes, the others you used last every 15 minutes |
@@ -94,13 +94,20 @@ Memory in use counts apps, system and compressed memory. It is close to Activity
 
 ### Chats on the websites and your phone
 
-The three companies don't allow other apps to read your chats on their websites, so this app doesn't try. It uses the two ways they offer. **Settings → Sync** has the steps for each AI.
+None of the four companies offers other apps a way to read your chats on its website, so this app doesn't try. It uses the two ways they do offer. **Settings → Sync** has the steps for each AI.
 
 **The chats you already have: an export.** Ask the AI for your data, download the file from its email, and press **Look in Downloads**. The app recognises the export by what's in it, zipped or unpacked, and only reads it. A later export adds what's new and makes no copies.
 
 - [Claude](https://support.claude.com/en/articles/9450526-export-your-claude-data): the links work for 24 hours, and maybe only once. The first file is only a list of links. The app shows the ones to press. The part named after Claude Code holds no chats, only what you've scheduled there, so you don't need it. The part named after design holds your chats with Claude Design.
 - [ChatGPT](https://help.openai.com/en/articles/7260999-exporting-your-chatgpt-history-and-data): it can take up to 7 days to arrive, and the link works for 24 hours.
 - Gemini: Google Takeout, "My Activity", only "Gemini Apps", as JSON.
+- [Grok](https://accounts.x.ai/data): press **Download account data**, also found on grok.com and in the Grok app under **Data Controls**. xAI sends a link once the file is ready. Everything comes in from this one file:
+  - your chats from grok.com, the Grok app and X, with their dates and the model
+  - your projects, with their description and instructions
+  - what you made with Imagine: your words, and a link to each picture or video at Grok
+
+  Private chats stay out, and so do Grok's thinking and its scheduled tasks, though the chats those tasks write come in. The export also holds files with your sign-ins and bills. The app never opens those. xAI doesn't describe the file, so it can change without notice.
+- Grok inside X, if you'd rather take it from there: X's own archive has a part with these chats. The app reads that part only.
 
 **New chats: a connector.** After each reply, the AI itself sends a short version of it (at most 1,200 characters of your message and 4,000 of the reply) to a small mailbox on your own free Cloudflare account, and the app picks it up at once.
 
@@ -109,8 +116,9 @@ The three companies don't allow other apps to read your chats on their websites,
 | Claude | Works on Pro, also on your phone and for Claude Code in the cloud. Always allow the tool, and it runs by itself |
 | ChatGPT | OpenAI's [help page](https://help.openai.com/en/articles/12584461) lists this for Business, Enterprise and Edu plans only. With Plus, a fresh export now and then is the way. Your Codex chats are always live |
 | Gemini | Asks you to confirm each note. In the US, in English, for personal accounts |
+| Grok | [Connectors](https://docs.grok.com/grok/connectors) are open to every account. xAI doesn't say whether they also work in its phone app and on X. Grok may ask before it uses this one |
 
-An AI can forget to send a note, and each note uses a little of its plan. When a later export brings the full chat, it takes the place of the short one.
+An AI can forget to send a note, and each note uses a little of its plan. When a later export brings the full chat, it takes the place of the short one. If you set up the mailbox before Grok was here, press **Set up** under Grok once more: Grok gets an address too, and the others keep theirs.
 
 ### Claude Code in the cloud
 
@@ -123,7 +131,7 @@ These chats run at claude.ai/code, not on your Mac. The app gets them from Claud
 
 ## Repositories and projects
 
-**Chats** is arranged by repository. A chat belongs to the repository its folder is in, or the one it was started with in the cloud. Without a repository it belongs to its folder, or to its project at claude.ai or chatgpt.com. The menu at the top arranges the chats by time or by app instead.
+**Chats** is arranged by repository. A chat belongs to the repository its folder is in, or the one it was started with in the cloud. Without a repository it belongs to its folder, or to its project at claude.ai, chatgpt.com or grok.com. The menu at the top arranges the chats by time or by app instead.
 
 **Split screen** shows two chats next to each other, or a chat and a group, and you can write in both at the same time. Press the button with the two columns at the top of a chat (⌘\\), or drag a chat from the list to the left or right half. The blue frame marks the side you used last: the next chat you click in the list opens there. Drag the divider to change the widths. In a window narrower than 830 pixels you see one chat.
 
@@ -138,6 +146,7 @@ What the websites tell about projects differs, and none of them has a live list 
 | Claude | The names, descriptions, instructions and file names of your projects, but usually not which chat belongs to which. You can choose the project at the end of a chat |
 | ChatGPT | Which chats belong together, but not what the project is called. You can name it |
 | Gemini | Nothing about notebooks |
+| Grok | The names, descriptions and instructions of your projects, and which chats belong to them where the file says so. If it doesn't, you can choose the project at the end of a chat |
 
 To find a chat's repository, the app reads Git's own files in its folder. macOS asks you before an app may look into Desktop, Documents, Downloads, iCloud Drive or another disk, so the app looks there only when you open that folder's project.
 
