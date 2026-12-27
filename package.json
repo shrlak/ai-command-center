@@ -27,6 +27,7 @@
     "dompurify": "^3.5.2",
     "htm": "^3.1.1",
     "marked": "^18.4.4",
+    "temml": "^0.14.1",
     "yauzl": "^3.4.0"
   },
   "main": "app/main.mjs"

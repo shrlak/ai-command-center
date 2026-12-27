@@ -27,7 +27,8 @@ async function arrives(what, type, change, check, ms = 1500) {
   const start = Date.now();
   await change();
   let seen = 0;
-  await until(async () => { const n = events.filter((e) => e.type === type).length; if (n === seen) return false; seen = n; return check(); }, ms + 4000);
+  await until(async () => { const n = events.filter((e) => e.type === type).length; if (n === seen) return false; seen = n; return check(); }, ms + 4000)
+    .catch((e) => { throw new Error(`${what} never arrived. Events: ${events.map((x) => x.type).join(' ') || 'none'}. ${e.message}`); });
   const took = Date.now() - start;
   console.log(`# ${what}: ${took} ms`);
   assert.ok(took <= ms * SLOW, `${what} took ${took} ms, more than ${ms * SLOW}`);
@@ -59,6 +60,9 @@ test('Claude Code: every line of a long reply that comes in pieces', async () =>
 });
 test('Codex: a reply, and the plan’s limits that come with it', async () => {
   const file = files(codex).find((f) => fs.readFileSync(f, 'utf8').includes('Add retry to the sensor upload'));
+  assert.notEqual((await a.get('live')).limits.chatgpt.short.left, 56);
+  // ChatGPT itself says the same from now on. A look at the plan that happens to end just now then changes nothing.
+  put(process.env.ACC_FAKE_WORLD, { chatgpt: { short: 44 } });
   await arrives('Codex reply', 'chats', () => { line(file, { timestamp: now(), type: 'event_msg', payload: { type: 'task_started' } }); line(file, { timestamp: now(), type: 'response_item', payload: { type: 'message', role: 'assistant', content: [{ type: 'output_text', text: 'Kept on the card and sent later.' }] } }); line(file, { timestamp: now(), type: 'event_msg', payload: { type: 'token_count', info: {}, rate_limits: { primary: { used_percent: 44, window_minutes: 300, resets_at: Date.now() / 1000 + 9000 } } } }); line(file, { timestamp: now(), type: 'event_msg', payload: { type: 'task_complete' } }); },
     async () => { const l = (await a.get('live')).limits.chatgpt; return (await chat('Add retry to the sensor upload')).all.at(-1).text === 'Kept on the card and sent later.' && l.short.left === 56; });
 });

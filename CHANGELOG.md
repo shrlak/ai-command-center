@@ -5,6 +5,10 @@ The app shows the part for its next version under "What's new". Every version ne
 ## 1.6.1
 
 - New Claude Code chats in the cloud come in again. Claude Code's list has a new column as soon as one of your chats runs under Remote Control, and the app couldn't read the list anymore
+- Formulas are drawn as formulas. ChatGPT and Gemini write them in LaTeX, and the app used to show the bare code, partly garbled
+- Tables keep their words whole. In a narrow window they scroll instead, and a reply with a table gets more room
+- The list of chats goes on to the very last one. It used to stop at 200
+- Signs that no font has are left out, and pictures and files that aren't here are named instead of missing
 - While a message is still being sent, the cursor stays where you're writing. In a split screen, it used to jump back to the other side on a busy Mac
 - Cloud chats that may use your computer are now asked for in the way Claude Code needs to show that this Mac is a trusted device
 - In a group with a project folder, every AI now knows who carries out the result. Before, they could spend a round asking each other to do it

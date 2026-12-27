@@ -1,6 +1,7 @@
 import { html, useEffect, useErrorBoundary, useLayoutEffect, useRef, useState } from '/lib/preact.js';
 import DOMPurify from '/lib/purify.js';
 import { marked } from '/lib/marked.js';
+import { draw, formulas, inWords } from './math.js';
 import { NAME, call, dropAnswers, refresh } from './data.js';
 export { html };
 
@@ -96,11 +97,24 @@ export const Live = ({ state = 'live', words = { live: 'Live', connecting: 'Conn
 export const Dots = ({ ai, ais }) => html`<span class="dots" data-ai=${ai} aria-hidden="true">${(ais || [ai, ai, ai]).map((a, i) => html`<i data-ai=${a} key=${i} />`)}</span>`;
 
 marked.setOptions({ gfm: true, breaks: true });
+marked.use({ extensions: formulas, renderer: {
+  // Pictures aren't loaded from other sites. Their name stays, and leads there unless it's part of a link already.
+  image: ({ href, text }) => `<span data-image="${encodeURI(href || '')}">${esc(text || 'Image')}</span>`,
+} });
+const esc = (s) => s.replace(/[&<>"]/g, (c) => `&#${c.charCodeAt(0)};`);
+/** Without signs that no font has. A bullet that was pasted from a PDF becomes a real one. */
+export const neat = (s) => (s || '').replace(/[\uf0b7\uf0a7\uf02d]/g, '•').replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f\ufffd\ufffe\uffff\ue000-\uf8fe]/g, '');
 DOMPurify.addHook('afterSanitizeAttributes', (n) => { if (n.tagName === 'A') { n.setAttribute('target', '_blank'); n.setAttribute('rel', 'noopener noreferrer'); } });
 export function Markdown({ text }) {
-  const clean = DOMPurify.sanitize(marked.parse(text || ''), { FORBID_TAGS: ['img', 'style', 'form', 'input', 'button', 'svg', 'video', 'audio', 'iframe'], FORBID_ATTR: ['style', 'class', 'id'] });
+  const clean = DOMPurify.sanitize(marked.parse(neat(text)), { FORBID_TAGS: ['img', 'style', 'form', 'input', 'button', 'svg', 'video', 'audio', 'iframe'], FORBID_ATTR: ['style', 'class', 'id'] });
   const ref = useRef();
   useLayoutEffect(() => {
+    draw(ref.current);
+    for (const i of ref.current.querySelectorAll('[data-image]')) {
+      const to = i.dataset.image;
+      if (i.closest('a') || !/^https:\/\//.test(to)) { i.replaceWith(i.closest('a') ? i.textContent : `Image: ${i.textContent}`); continue; }
+      const a = Object.assign(document.createElement('a'), { href: to, target: '_blank', rel: 'noopener noreferrer', textContent: i.textContent === 'Image' ? 'Image' : `Image: ${i.textContent}` }); i.replaceWith(a);
+    }
     for (const pre of ref.current.querySelectorAll('pre')) {
       const b = document.createElement('button');
       b.type = 'button'; b.className = 'copy-code'; b.textContent = 'Copy';
@@ -109,11 +123,11 @@ export function Markdown({ text }) {
       const box = document.createElement('div'); box.className = 'code'; pre.tabIndex = 0;
       pre.replaceWith(box); box.append(pre, b);
     }
-    for (const t of ref.current.querySelectorAll('table')) { const box = document.createElement('div'); box.className = 'scroll'; t.replaceWith(box); box.append(t); }
+    for (const t of ref.current.querySelectorAll('table')) { const box = document.createElement('div'); box.className = 'scroll'; box.tabIndex = 0; t.replaceWith(box); box.append(t); }
   }, [clean]);
   return html`<div class="md" ref=${ref} key=${clean} dangerouslySetInnerHTML=${{ __html: clean }} />`;
 }
-export const plain = (s) => (s || '').replace(/```[\s\S]*?(```|$)/g, ' ').replace(/[#*`>_]/g, '').replace(/\s+/g, ' ').trim();
+export const plain = (s) => inWords(neat(s).replace(/```[\s\S]*?(```|$)/g, ' ')).replace(/[#*`>_]/g, '').replace(/\s+/g, ' ').trim();
 export async function copy(text) {
   try { await navigator.clipboard.writeText(text); } catch { const t = document.createElement('textarea'); t.value = text; document.body.append(t); t.select(); document.execCommand('copy'); t.remove(); }
 }
@@ -198,9 +212,10 @@ export function useGlide(ref, keys) {
   const old = useRef(new Map()), was = useRef(keys);
   // Where everything stands is noted every time, because rows also grow and shrink.
   useLayoutEffect(() => {
-    const next = new Map(), moved = was.current !== keys;
+    const rows = ref.current?.querySelectorAll(':scope > [data-key]') || [], next = new Map(), moved = was.current !== keys;
     was.current = keys;
-    for (const el of ref.current?.querySelectorAll(':scope > [data-key]') || []) {
+    // A list this long is only drawn where you look, so nothing in it glides.
+    if (rows.length <= 200) for (const el of rows) {
       const top = el.offsetTop, from = old.current.get(el.dataset.key);
       next.set(el.dataset.key, top);
       if (moved && from !== undefined && from !== top && !calm()) el.animate([{ transform: `translateY(${from - top}px)` }, { transform: 'none' }], { duration: 520, easing: spring('soft') });

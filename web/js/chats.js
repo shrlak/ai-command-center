@@ -9,7 +9,9 @@ const SHOW = [['', 'All'], ['waiting', 'Your turn'], ['working', 'Working'], ['d
 const KIND = { '': 'All kinds', coding: 'Coding', regular: 'Regular' };
 const GROUP = { repo: 'By repo', time: 'Newest', ai: 'By app' };
 const FIRST = 60; // chats, or sections if they're arranged by repository
-const opened = new Set(); // sections that show all their chats, until this window closes
+const MANY = 100; // from here on, rows out of sight aren't drawn
+const STEP = 200; // so many more come as you scroll on, until all of them are there
+const opened = new Map(); // sections that show more than their newest chats, and how many of them, until this window closes
 /** Sections follow their newest chat. Two that are busy at the same time would keep changing places, so one moves up only once it's five minutes ahead. */
 function steady(groups, before) {
   const was = new Map(before.map((k, i) => [k, i])), all = [...groups];
@@ -37,7 +39,7 @@ export function Chats({ state, id, query }) {
   // Asks once you pause, not after every letter.
   useEffect(() => { const t = setTimeout(() => setFind(search.trim()), search.trim() ? 180 : 0); return () => clearTimeout(t); }, [search]);
   const filter = `${new URLSearchParams({ ...(by === 'repo' && { by }), ...(show && { status: show }), ...(ai && { provider: ai }), ...(kind && { kind }), ...(find && { search: find }) })}`;
-  const chats = useApi(`chats?${filter}&${new URLSearchParams({ limit, ...(by === 'repo' && opened.size && { open: [...opened].join('\n') }) })}`, ['chats']);
+  const chats = useApi(`chats?${filter}&${new URLSearchParams({ limit, ...(by === 'repo' && opened.size && { open: [...opened].map(([key, n]) => `${key}\t${n}`).join('\n') }) })}`, ['chats']);
   const last = useRef(null), order = useRef([]);
   if (chats.data && chats.data !== last.current?.data) {
     // Another choice starts with the plain order. With the same one, nothing jumps.
@@ -50,7 +52,7 @@ export function Chats({ state, id, query }) {
   const ref = useRef();
   const groups = places ? [] : by === 'time' ? [['', rows]] : [...rows.reduce((m, c) => { const k = SOURCE[c.source] || NAME[c.provider]; return m.set(k, [...(m.get(k) || []), c]); }, new Map())];
   useGlide(ref, rows.map((c) => c.id || c.key).join());
-  const openAll = (key, on) => { if (on) opened.add(key); else opened.delete(key); redraw((n) => n + 1); };
+  const openAll = (key, n) => { if (n) opened.set(key, n); else opened.delete(key); redraw((x) => x + 1); };
   const filtered = show || ai || kind || find;
   const total = show ? data?.counts[show] : data?.counts.all;
   return html`<div class="split" data-detail=${!!id} data-two=${!!s.right}><aside class="list" aria-label="Chats"><div class="list-head"><h1>Chats</h1>
@@ -60,11 +62,22 @@ export function Chats({ state, id, query }) {
         <${Segments} label="Show" value=${show} onChange=${setShow} options=${SHOW.map(([value, label]) => ({ value, label, count: value ? data?.counts[value] : 0 }))} />
         <div class="ai-filter" role="group" aria-label="Only one AI">${AIS.map((a) => html`<button type="button" key=${a} aria-pressed=${ai === a} onClick=${() => setAi(ai === a ? '' : a)}><${Avatar} ai=${a} size=${18} />${NAME[a]}</button>`)}</div></div>
       <p class="sr" role="status">${data ? plural(total || 0, 'chat') : ''}</p>
-      ${chats.error ? html`<${Failed} error=${chats.error} retry=${chats.reload} />` : !data ? html`<${Skeleton} rows=${7} />` : rows.length ? html`<div class="rows-scroll">${places && html`<div class="places" ref=${ref}>${places.map((g) => html`<${Place} key=${g.key} g=${g} s=${s} all=${opened.has(g.key)} onAll=${(on) => openAll(g.key, on)} />`)}</div>`}${places && data.sections > places.length && html`<button type="button" class="link more" onClick=${() => setLimit(Math.min(200, limit + FIRST))}>${limit >= 200 ? `Showing ${places.length} of ${data.sections} projects. Search to find older chats.` : `Show more projects (${places.length} of ${data.sections})`}</button>`}${groups.map(([name, list]) => html`<div key=${name}>${name && html`<h2 class="rows-title">${name}</h2>`}<ul class="rows" ref=${by === 'time' ? ref : null}>${list.map((c) => html`<${Row} key=${c.id} c=${c} link=${s.row('chats', c.id)} />`)}</ul></div>`)}
-        ${!places && total > rows.length && html`<button type="button" class="link more" onClick=${() => setLimit(Math.min(200, limit + 60))}>${limit >= 200 ? `Showing ${rows.length} of ${total}. Search to find older ones.` : `Show more (${rows.length} of ${total})`}</button>`}</div>`
+      ${chats.error ? html`<${Failed} error=${chats.error} retry=${chats.reload} />` : !data ? html`<${Skeleton} rows=${7} />` : rows.length ? html`<div class="rows-scroll">${places && html`<div class="places" ref=${ref}>${places.map((g) => html`<${Place} key=${g.key} g=${g} s=${s} all=${opened.get(g.key) || 0} onAll=${(n) => openAll(g.key, n)} />`)}</div>`}${places && data.sections > places.length && html`<button type="button" class="link more" onClick=${() => setLimit(limit + FIRST)}>Show more projects (${places.length} of ${data.sections})</button>`}${groups.map(([name, list]) => html`<div key=${name}>${name && html`<h2 class="rows-title">${name}</h2>`}<ul class="rows" data-many=${list.length > MANY} ref=${by === 'time' ? ref : null}>${list.map((c) => html`<${Row} key=${c.id} c=${c} link=${s.row('chats', c.id)} />`)}</ul></div>`)}
+        ${!places && total > rows.length && html`<${More} have=${rows.length} of=${total} onMore=${() => setLimit(rows.length + STEP)} />`}</div>`
         : filtered ? html`<div class="quiet pad"><p>${find ? `No chat contains “${find}”.` : { waiting: 'No chat is waiting for you.', working: 'Nothing is running right now.', done: 'Chats you mark as done show up here.', '': kind === 'regular' ? 'No regular chats yet. They come in with an export.' : 'No chats here yet.' }[show]}</p>${kind === 'regular' && !show && !find && html`<a class="link" href="#/settings/sync">Bring them in</a>`}<button type="button" class="link" onClick=${() => { setSearch(''); setAi(''); setKind(''); setShow(''); }}>Show all chats</button></div>`
         : html`<div class="quiet pad"><p>Chats from Claude Code, Claude Cowork, Codex, Antigravity and Grok Build appear by themselves. You can connect the websites and your phone too.</p><a class="link" href="#/settings/sync">Connect the websites</a></div>`}</aside>
     <${Sides} s=${s} draw=${showSide(state)}><${Empty} icon="chats" title="Pick a chat" text="Every chat with every AI, in one list. A blue dot marks what you haven’t read yet." /><//></div>`;
+}
+
+/** The next chats come by themselves shortly before you reach the end of those that are here. */
+function More({ have, of, onMore }) {
+  const ref = useRef();
+  useEffect(() => {
+    const io = new IntersectionObserver((all) => { if (all.some((e) => e.isIntersecting)) onMore(); }, { root: ref.current.closest('.list'), rootMargin: '900px 0px' });
+    io.observe(ref.current);
+    return () => io.disconnect();
+  }, [have]);
+  return html`<button type="button" class="link more" ref=${ref} onClick=${onMore}>Show more (${have} of ${of})</button>`;
 }
 
 /** The chats of one repository, folder or project: the newest few, and all of them on request. */
@@ -72,11 +85,11 @@ function Place({ g, s, all, onAll }) {
   const web = g.kind in NAME, more = useRef();
   const name = html`${!web && g.owner && html`<span class="owner">${g.owner}/</span>`}${g.name || 'No project'}${web && g.owner && html`<span class="owner">, ${g.owner}</span>`}`;
   // With fewer chats the page gets shorter, and what you were looking at stays in sight.
-  const less = () => { onAll(false); requestAnimationFrame(() => more.current?.closest('[data-key]').scrollIntoView({ block: 'nearest' })); };
+  const less = () => { onAll(0); requestAnimationFrame(() => more.current?.closest('[data-key]').scrollIntoView({ block: 'nearest' })); };
   return html`<section data-key=${g.key}><h2 class="rows-title place">${g.project ? html`<a href=${`#/projects/${g.project}`}><span class="cut">${name}</span><${Icon} name="right" size=${14} /></a>` : html`<span class="cut">${name}</span>`}<span class="num"><span class="sr">, </span>${g.count}<span class="sr"> ${g.count === 1 ? 'chat' : 'chats'}</span></span></h2>
-    <ul class="rows">${g.chats.map((c) => html`<${Row} key=${c.id} c=${c} link=${s.row('chats', c.id)} />`)}</ul>
-    ${all && g.count > g.chats.length && html`<p class="quiet all">Showing ${g.chats.length} of ${g.count}. Search to find older ones.</p>`}
-    ${g.count > (all ? g.few : g.chats.length) && html`<button type="button" class="link all" ref=${more} onClick=${() => (all ? less() : onAll(true))}>${all ? 'Show fewer' : `Show all ${g.count}`}<span class="sr"> chats in ${g.name || 'this section'}</span></button>`}</section>`;
+    <ul class="rows" data-many=${g.chats.length > MANY}>${g.chats.map((c) => html`<${Row} key=${c.id} c=${c} link=${s.row('chats', c.id)} />`)}</ul>
+    ${all > 0 && g.count > g.chats.length && html`<${More} have=${g.chats.length} of=${g.count} onMore=${() => onAll(g.chats.length + STEP)} />`}
+    ${g.count > (all ? g.few : g.chats.length) && html`<button type="button" class="link all" ref=${more} onClick=${() => (all ? less() : onAll(STEP))}>${all ? 'Show fewer' : `Show all ${g.count}`}<span class="sr"> chats in ${g.name || 'this section'}</span></button>`}</section>`;
 }
 
 function Row({ c, link }) {

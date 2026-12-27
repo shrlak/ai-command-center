@@ -2,7 +2,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from '/lib/preact.js';
 import { MAY, NAME, SOURCE, call, home, on, stamp, useApi } from './data.js';
 import { Again } from './again.js';
-import { Avatar, Bar, Dots, Empty, Icon, Markdown, Skeleton, attempt, calm, copy, html, spring, toast } from './ui.js';
+import { Avatar, Bar, Dots, Empty, Icon, Markdown, Skeleton, attempt, calm, copy, html, spring, toast, neat } from './ui.js';
 import { Composer, fly, takeOff } from './composer.js';
 import { Models } from './models.js';
 import { readable } from './pick.js';
@@ -61,7 +61,7 @@ function Said({ item, ai, first, last, fresh }) {
     if (!fresh || calm()) return;
     if (you) fly(ref.current); else ref.current.animate([{ transform: 'scale(.55)', opacity: 0 }, { transform: 'none', opacity: 1 }], { duration: 520, easing: spring('pop') });
   }, []);
-  return html`<div class="msg" data-you=${you} data-first=${first} data-last=${last}>${!you && html`<span class="msg-face" />`}<div class="msg-body"><div class="bubble-wrap">${!you && last && html`<${Avatar} ai=${ai} size=${30} />`}<div class="bubble" ref=${ref}>${you ? html`<span class="you-text">${item.text}</span>` : html`<${Markdown} text=${item.text} />`}</div></div></div></div>`;
+  return html`<div class="msg" data-you=${you} data-first=${first} data-last=${last}>${!you && html`<span class="msg-face" />`}<div class="msg-body"><div class="bubble-wrap">${!you && last && html`<${Avatar} ai=${ai} size=${30} />`}<div class="bubble" ref=${ref}>${you ? html`<span class="you-text">${neat(item.text)}</span>` : html`<${Markdown} text=${item.text} />`}</div></div></div></div>`;
 }
 const Working = ({ ai, first, activity }) => html`<${Face} ai=${ai} data-first=${first} data-last="true"><div class="at-work"><div class="bubble" data-typing="true"><span class="sr">${NAME[ai]} is working</span><${Dots} /></div>${activity && html`<small>${activity}</small>`}</div><//>`;
 

@@ -66,7 +66,7 @@ test('chats by repository, then by folder, then by project on a website', async 
   assert.equal(g[6].project, null);
 });
 test('a section that’s open shows all its chats, and pinned ones come first', () => {
-  assert.equal(page({ open: ['repo:sample/site'] })[2], 'Site 5: s5 s4 s3 s2 s1');
+  assert.equal(page({ open: new Map([['repo:sample/site', 200]]) })[2], 'Site 5: s5 s4 s3 s2 s1');
   q("UPDATE chats SET pinned = 1 WHERE id = 'claude-code:s1'").run();
   assert.equal(page()[2], 'Site 5: s1 s5 s4');
   q('UPDATE chats SET pinned = 0').run();
@@ -256,7 +256,7 @@ test('5,000 chats in 120 places', () => {
   projects.list(); const listed = performance.now() - u;
   assert.deepEqual([groups.length, sections], [60, 120]); assert.equal(groups[0].count, 42);
   assert.deepEqual(groups.slice(0, 7).map((g) => g.chats.length), [3, 3, 3, 3, 3, 1, 1]); // so many sections stay easy to scan
-  assert.equal(chatsByPlace({ open: [groups[6].key] }).groups[6].chats.length, 42);
+  assert.equal(chatsByPlace({ open: new Map([[groups[6].key, 200]]) }).groups[6].chats.length, 42); assert.equal(chatsByPlace({ open: new Map([[groups[6].key, 10]]) }).groups[6].chats.length, 10);
   assert.ok(took < 400 * SLOW && listed < 400 * SLOW, `${Math.round(took)} and ${Math.round(listed)} ms`);
   console.log(`# ${Math.round(took)} ms for the page, ${Math.round(listed)} ms for the projects`);
 });

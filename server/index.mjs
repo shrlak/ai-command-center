@@ -112,9 +112,9 @@ const routes = {
   'POST /api/cloud/fetch': ({ body }) => { wantCloud(String(body.id), { again: true }); emit('chats'); return {}; },
   'POST /api/downloads': async ({ body }) => { try { await setLooking(!!body.on); } catch (e) { throw new Bad(e.message); } lookAgain('downloads'); return lookingState(); },
   'GET /api/chats': ({ query: s }) => {
-    const which = { provider: s.provider, kind: s.kind, status: s.status, search: s.search?.trim(), ready: !!s.ready, limit: Math.min(200, +s.limit || 60) };
-    // One section for each project. open: the sections that show all their chats, one on each line.
-    const r = s.by === 'repo' ? chatsByPlace({ ...which, open: s.open === undefined ? [] : s.open.split('\n') }) : listChats({ ...which, ...(s.project && (chatsOf(s.project) || { places: [] })), offset: +s.offset || 0 });
+    const which = { provider: s.provider, kind: s.kind, status: s.status, search: s.search?.trim(), ready: !!s.ready, limit: Math.min(20_000, +s.limit || 60) };
+    // One section for each project. open: the sections that show more than their newest chats, one on each line, and after a tab how many.
+    const r = s.by === 'repo' ? chatsByPlace({ ...which, open: new Map((s.open || '').split('\n').map((l) => l.split('\t')).map(([key, n]) => [key, Math.min(20_000, +n || 200)]).slice(s.open === undefined ? 1 : 0)) }) : listChats({ ...which, ...(s.project && (chatsOf(s.project) || { places: [] })), offset: +s.offset || 0 });
     for (const c of r.chats || r.groups.flatMap((g) => g.chats)) c.again = again.waitingFor('chat', c.id);
     return r;
   },
@@ -171,7 +171,7 @@ const routes = {
 };
 
 const TYPES = { '.html': 'text/html; charset=utf-8', '.css': 'text/css; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.mjs': 'text/javascript; charset=utf-8', '.svg': 'image/svg+xml', '.png': 'image/png', '.webp': 'image/webp', '.woff2': 'font/woff2' };
-const LIBS = { '/lib/preact.js': 'htm/preact/standalone.module.js', '/lib/marked.js': 'marked/lib/marked.esm.js', '/lib/purify.js': 'dompurify/dist/purify.es.mjs', '/lib/inter.woff2': '@fontsource-variable/inter/files/inter-latin-opsz-normal.woff2' };
+const LIBS = { '/lib/preact.js': 'htm/preact/standalone.module.js', '/lib/marked.js': 'marked/lib/marked.esm.js', '/lib/purify.js': 'dompurify/dist/purify.es.mjs', '/lib/temml.js': 'temml/dist/temml.mjs', '/lib/temml.css': 'temml/dist/Temml-Local.css', '/lib/Temml.woff2': 'temml/dist/Temml.woff2', '/lib/inter.woff2': '@fontsource-variable/inter/files/inter-latin-opsz-normal.woff2' };
 
 function serveFile(res, pathname) {
   const file = LIBS[pathname] ? path.join(ROOT, 'node_modules', LIBS[pathname]) : path.join(ROOT, 'web', path.normalize(pathname === '/' ? 'index.html' : pathname));

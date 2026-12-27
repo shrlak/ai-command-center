@@ -37,7 +37,8 @@ test('every chat of every AI is in the list, under its repository, with the app 
   for (const [name, r] of repo) { const of = new Set(r.map(([id]) => chats.find((c) => c.id === id).repo).filter(Boolean)); assert.ok(of.size < 2, `${name} holds one repository`); }
   const links = () => p.run(() => document.querySelectorAll('aside a[href^="#/chats/"]').length);
   await p.choose('Arrange chats', 'Newest'); await p.until(async () => (await links()) === 32);
-  const order = (await sections()).flatMap(([, r]) => r.map(([id]) => chats.find((c) => c.id === id).updatedAt)); assert.deepEqual(order, order.toSorted((x, y) => y - x));
+  // A chat whose messages arrive just now moves up, so the times are asked for again until both agree.
+  let order; await p.until(async () => { const now = new Map((await all()).map((c) => [c.id, c.updatedAt])); order = (await sections()).flatMap(([, r]) => r.map(([id]) => now.get(id))); return order.length === 32 && order.every((t, i) => !i || order[i - 1] >= t); }, () => `Not the newest first: ${order}`);
   const rows = new Map((await sections()).flatMap(([, r]) => r));
   assert.deepEqual([...rows.keys()].sort(), chats.map((c) => c.id).sort());
   const APP = { 'claude-code': 'Claude Code', 'claude-cloud': 'Claude Code in the cloud', cowork: 'Claude Cowork', codex: 'Codex', antigravity: 'Antigravity', grok: 'Grok Build', 'claude-export': 'Claude', 'chatgpt-export': 'ChatGPT', 'gemini-export': 'Gemini', 'grok-export': 'Grok' };

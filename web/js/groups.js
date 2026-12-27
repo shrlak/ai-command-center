@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from '/lib/preact.js';
 import { AIS, GUESTS, NAME, able, aiOf, ago, call, clock, folder, go, list, on, plural, stamp, useApi, whose } from './data.js';
-import { Avatar, Confirm, Dots, Empty, Failed, GroupAvatar, Icon, Markdown, Segments, Sheet, Skeleton, attempt, calm, copy, html, spring, toast, useGlide, useLit } from './ui.js';
+import { Avatar, Confirm, Dots, Empty, Failed, GroupAvatar, Icon, Markdown, Segments, Sheet, Skeleton, attempt, calm, copy, html, spring, toast, useGlide, useLit, neat } from './ui.js';
 import { Composer, fly } from './composer.js';
 import { Again, againLine } from './again.js';
 import { Models } from './models.js';
@@ -103,7 +103,7 @@ function Bubble({ item, room, roles, fresh, onRetry, onApply, running }) {
     ${!you && html`<span class="msg-face" />`}
     <div class="msg-body">${!you && first && html`<span class="msg-name"><b>${NAME[m.author]}</b> ${roleName(seat, roles)}</span>`}
       ${(m.text || typing) && html`<div class="bubble-wrap">${face}<div class="bubble" ref=${ref} data-typing=${typing}>
-        ${typing ? html`<span class="sr">${NAME[m.author]} is writing</span><${Dots} />` : you ? html`<span class="you-text">${m.text}</span>` : html`<${Markdown} text=${m.text} />`}</div>
+        ${typing ? html`<span class="sr">${NAME[m.author]} is writing</span><${Dots} />` : you ? html`<span class="you-text">${neat(m.text)}</span>` : html`<${Markdown} text=${m.text} />`}</div>
         ${taps.length > 0 && html`<span class="taps" aria-hidden="true">${taps.map((a) => html`<i key=${a} data-ai=${a}><${Icon} name="check" size=${13} stroke-width="3" /></i>`)}</span>`}</div>`}
       ${!m.text && !typing && html`<div class="bubble-wrap" ref=${ref}>${(stopped || limit) && face}</div>`}
       ${m.detail?.note && html`<small class="msg-note">${m.detail.note}</small>`}

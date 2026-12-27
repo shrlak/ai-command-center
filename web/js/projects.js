@@ -71,11 +71,11 @@ function Project({ id }) {
 
 /** The chats of a project, with every AI: the newest few, and all of them on request. */
 function ItsChats({ id, none }) {
-  const [all, setAll] = useState(false), chats = useApi(`chats?project=${id}&limit=${all ? 200 : FEW + 1}`, ['chats']), last = useRef(null);
+  const [all, setAll] = useState(false), chats = useApi(`chats?project=${id}&limit=${all ? 20_000 : FEW + 1}`, ['chats']), last = useRef(null);
   if (chats.data) last.current = chats.data;
   const d = last.current, total = d?.counts.all, list = d && (all || total <= FEW + 1 ? d.chats : d.chats.slice(0, FEW));
   return html`<section class="inset"><h2>Chats${total > 0 && html`<span class="many">${total}</span>`}</h2><div>${!d ? html`<${Skeleton} rows=${2} />` : !total ? html`<div class="line quiet">${none}</div>` : list.map((c) => html`<a class="line link-line" key=${c.id} href=${`#/chats/${encodeURIComponent(c.id)}`}><span><${Avatar} ai=${c.provider} size=${24} /><span class="cut">${c.title}</span></span><small>${{ working: 'Working', waiting: 'Your turn', done: 'Done', quiet: ago(c.updatedAt) }[c.status]}</small></a>`)}
-    ${d && total > FEW + 1 && html`<div class="line"><button type="button" class="link" onClick=${() => setAll(!all)}>${all ? 'Show fewer' : `Show all ${total}`}</button>${all && total > list.length && html`<small>The newest ${list.length} of ${total}. Search on the Chats page to find older ones.</small>`}</div>`}</div></section>`;
+    ${d && total > FEW + 1 && html`<div class="line"><button type="button" class="link" onClick=${() => setAll(!all)}>${all ? 'Show fewer' : `Show all ${total}`}</button></div>`}</div></section>`;
 }
 
 /** What an export says about a project at claude.ai. */
