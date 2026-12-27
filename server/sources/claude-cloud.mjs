@@ -18,7 +18,18 @@ const ROOM = path.join(SCRATCH_DIR, 'cloud');
 const room = () => { fs.mkdirSync(ROOM, { recursive: true, mode: 0o700 }); return ROOM; };
 /** What looks like a fresh copy of a chat's repository from outside. Claude Code hands a chat over only there. Nothing is ever fetched into it. */
 const COPY = path.join(ROOM, 'repo');
-const QUIET = { CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: '1', GIT_ALLOW_PROTOCOL: 'none', GIT_TERMINAL_PROMPT: '0' };
+const OPEN = { DISABLE_AUTOUPDATER: '1', GIT_ALLOW_PROTOCOL: 'none', GIT_TERMINAL_PROMPT: '0' }, QUIET = { ...OPEN, CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: '1' };
+/**
+ * A chat that may use your computer only opens on a trusted device. By its documentation, Claude Code can show that this computer is one only while nothing keeps
+ * it from asking which features are on, so such a chat is asked for without that switch.
+ */
+const trusting = new Set();
+async function ask(id, args, more) {
+  const go = () => run(claude(), args, { ...more, env: trusting.has(id) ? OPEN : QUIET }), r = await go();
+  if (trusting.has(id) || !/trusted.device/i.test(`${r.stderr}\n${r.stdout.slice(0, 2000)}`) || more.signal?.aborted) return r;
+  trusting.add(id);
+  return go();
+}
 const COLS = 400, ROWS = 60, LONGEST = 20_000;
 const SEC = 1000, MIN = 60 * SEC, HOUR = 60 * MIN, DAY = 24 * HOUR;
 
@@ -250,8 +261,8 @@ function onItsWay(id) {
 const looksLike = (id) => { const c = q('SELECT message_count n, last_text t, updated_at at, turn, title, tasks_done d, repo FROM chats WHERE id = ?').get(id); return c ? Object.values(c).join('|') : ''; };
 
 async function load(k, fresh = true) {
-  const bin = claude(), id = chatId(k.id), from = Date.now();
-  const r = await run(bin, ['-p', '/usage', '--teleport', k.id, '--output-format', 'json', '--safe-mode', '--strict-mcp-config', '--tools', ''], { cwd: standIn(k.repo), env: QUIET, timeout: 2 * MIN });
+  const id = chatId(k.id), from = Date.now();
+  const r = await ask(k.id, ['-p', '/usage', '--teleport', k.id, '--output-format', 'json', '--safe-mode', '--strict-mcp-config', '--tools', ''], { cwd: standIn(k.repo), timeout: 2 * MIN });
   const a = parseLine(lastLine(r.stdout, Infinity)), says = `${r.stderr}\n${a?.is_error ? a.result : ''}`;
   if (r.code || !a?.session_id || a.is_error) {
     // The chat moved to another repository, or the app didn't know which one it belongs to.
@@ -340,7 +351,7 @@ export function nextLoad(who, pace = 1) {
 
 /** Writes into the chat at claude.ai. Claude goes on with it there, so the answer comes with one of the next loads. */
 export async function sendToCloud(id, text, signal) {
-  const r = await run(claude(), ['-p', '--cloud', id, '--output-format', 'json'], { cwd: room(), env: QUIET, input: text, timeout: MIN, signal });
+  const r = await ask(id, ['-p', '--cloud', id, '--output-format', 'json'], { cwd: room(), input: text, timeout: MIN, signal });
   const a = parseLine(lastLine(r.stdout, Infinity)), says = a?.error || lastLine(r.stderr);
   if (a?.ok) return;
   if (/is archived/i.test(says)) throw Object.assign(new Error('This chat is archived at claude.ai, so nothing can be added to it.'), { gone: true });

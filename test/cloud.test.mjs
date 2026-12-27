@@ -231,3 +231,12 @@ test('says what is wrong when there is no list', async () => {
   world({});
   assert.ok(!fs.readdirSync(path.join(SCRATCH_DIR, 'cloud')).some((f) => /\.log$/.test(f) && Date.now() - parseInt(f, 10) > MIN), 'logs don’t pile up');
 });
+
+test('on a trusted device such a chat opens and takes your messages', async () => {
+  const was = there(); set([{ ...chat(320, 'Here on this computer', 'sample/old-things', 5 * MIN), trusted: 'here', next: ['Seen.'] }, chat(321, 'Any other', 'sample/old-things', 6 * MIN), ...was]);
+  await cloud.syncClaudeCloud(); await fetchAll();
+  assert.deepEqual([texts(320), texts(321).length, (await chatOf(320)).cloud.error], [['you: Question 320', 'claude: Answer 320'], 2, null]);
+  await post('chat/say', { id: id(320), text: 'Can you see this?' });
+  await until(async () => (await chatOf(320)).turns.at(-1)?.state === 'done');
+  assert.equal(there().find((c) => c.id === sid(320)).lines.filter((l) => l.text === 'Can you see this?').length, 1, 'sent once');
+});

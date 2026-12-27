@@ -7,6 +7,8 @@ import { print, put, readAll, record, signedOut, world } from './script.mjs';
 
 const read = () => { try { return JSON.parse(fs.readFileSync(process.env.ACC_FAKE_CLOUD, 'utf8')); } catch { return { chats: [] }; } };
 const save = (c) => put(process.env.ACC_FAKE_CLOUD, c);
+/** trusted: true is a computer that isn't one yet. 'here': this one is, but Claude Code can only show it while it may ask which features are on. */
+const locked = (c) => c.trusted === true || (c.trusted === 'here' && !!process.env.CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC);
 const past = (c) => c.lines.filter((l) => l.at <= Date.now()), moved = (c) => Math.max(c.updated || 0, ...past(c).map((l) => l.at));
 const after = (args, name) => { const i = args.indexOf(name); return i < 0 ? null : args[i + 1] || ''; };
 export const here = (args) => args.includes('--teleport') || args.includes('--cloud');
@@ -57,7 +59,7 @@ function bring(id, args) {
   const c = read().chats.find((x) => x.id === id), w = world().cloud || {}, at = repoHere();
   if (w.fails) return fail('Error: Unable to connect to API');
   if (!c) return fail(`Error: Session not found: ${id}`);
-  if (c.trusted) return fail('Error: elevated session requires a trusted device');
+  if (locked(c)) return fail('Error: elevated session requires a trusted device');
   if (c.repo && at !== c.repo) return fail(`Error: ${elsewhere(c)}${at ? `\nThis repo is ${at}.` : ''}`);
   const sid = randomUUID(), file = path.join(process.env.CLAUDE_CONFIG_DIR, 'projects', process.cwd().replace(/[^a-z\d]/gi, '-'), `${sid}.jsonl`);
   const of = (o, more) => JSON.stringify({ ...o, sessionId: sid, cwd: process.cwd(), gitBranch: 'HEAD', version: '2.1.358', ...more });
@@ -82,6 +84,7 @@ async function write(id, args) {
   const no = (error) => { print({ ok: false, session_id: id, error }); process.exit(1); };
   if (w.fails) return no(`failed to send message to cloud session ${id}: Unable to connect`);
   if (!c) return no(`Session not found: ${id}`);
+  if (locked(c)) return no('elevated session requires a trusted device');
   if (c.archived) return no(`cloud session ${id} is archived and cannot accept new messages`);
   const now = Date.now(), slow = Number(process.env.ACC_FAKE_SPEED ?? 1);
   c.lines.push({ by: 'you', text, at: now + 1500 * slow }, { by: 'claude', text: c.next?.shift() || 'This is the sample version, so I’m not connected to Claude. Once you start the app normally and sign in, my real answer appears here.', at: now + 14_000 * slow });

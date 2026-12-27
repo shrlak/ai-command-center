@@ -48,6 +48,17 @@ test('a second chat opens next to the first, and both answer at the same time', 
   await fine(p);
 });
 
+test('while one side is still sending, the cursor stays where you write', NEEDS, async () => {
+  const p = await open(at(await chat(CSV), await chat(RETRY))); await shows(p, CSV, RETRY);
+  await p.run(() => { const real = window.fetch; window.fetch = async (...x) => { if (String(x[0]).includes('chat/say')) { window.sending = (window.sending || 0) + 1; await new Promise((go) => { (window.go ??= []).push(go); }); } return real(...x); }; });
+  const where = () => p.run(() => document.activeElement.getAttribute('aria-label')), free = () => p.run(() => { window.go.shift()(); });
+  await p.type('Message ChatGPT', 'First this one.'); await p.key('Enter'); await p.until(() => p.run(() => window.sending === 1));
+  await p.type('Message Claude', 'And this one here.'); await free(); await p.until(async () => (await talk(p, RIGHT)).some((m) => m.you && m.text === 'First this one.'));
+  await answered(p, RIGHT, 'First this one.'); assert.equal(await where(), 'Message Claude', 'the other side doesn’t take the cursor back');
+  await p.key('Enter'); await p.until(() => p.run(() => window.sending === 2)); await free(); await answered(p, LEFT, 'And this one here.');
+  await p.until(async () => (await where()) === 'Message Claude', 'After sending you can go on writing in the same box'); await fine(p);
+});
+
 test('it survives a reload, another page and going back', NEEDS, async () => {
   const [one, two] = [await chat(CSV), await chat(RETRY)], p = await open(at(one, two)); await shows(p, CSV, RETRY);
   await p.run(() => { window.old = true; location.reload(); }); await p.until(() => p.run(() => !window.old)); await shows(p, CSV, RETRY); await p.click('Usage', 'nav'); await p.see('Tokens per day'); await p.click(/^Chats/, 'nav'); await shows(p, CSV, RETRY);

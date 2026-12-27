@@ -39,9 +39,11 @@ export function Composer({ placeholder, onSend, onStop, running, ais = [], autof
     if (hold) { setError(hold); return; }
     from = area.current.getBoundingClientRect();
     setBusy(true); setText('');
-    try { await onSend(t); } catch (e) { setText(t); setError(e.message); takeOff(); }
+    try { await onSend(t); } catch (e) { setText((now) => (now.trim() ? `${t}\n${now}` : t)); setError(e.message); takeOff(); }
     setBusy(false);
-    area.current?.focus();
+    // Sending can take a while on a busy computer. If you're already writing somewhere else by then, the cursor stays there.
+    const on = document.activeElement;
+    if (!on || on === document.body || on.closest('.composer') === area.current?.closest('.composer')) area.current?.focus();
   };
   const key = (e) => {
     if (e.keyCode === 229) return; // This Enter only finishes a word in an input method. Safari doesn't say isComposing for it.
