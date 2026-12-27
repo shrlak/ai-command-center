@@ -6,7 +6,7 @@ A Mac app that shows your Claude, ChatGPT, Gemini and Grok work in one place: ev
 
 You need macOS 13 or newer.
 
-1. Download `AI-Command-Center-1.6.3.dmg` from the newest release of this repository and open it.
+1. Download `AI-Command-Center-1.6.4.dmg` from the newest release of this repository and open it.
 2. Drag **AI Command Center** to Applications and open it there.
 
 You can also just open the app in the disk image's window. It then offers to move itself to Applications, and replaces an older version that is there, even one that is open. Your chats and settings stay. The app can only update itself from Applications.
@@ -19,10 +19,10 @@ gh release download --repo YOUR-NAME/ai-command-center --pattern '*.dmg' --dir ~
 
 ### With Terminal instead
 
-This builds the app on your own Mac. Download `ai-command-center-1.6.3.zip`, double-click it in Downloads to unpack it, then run this:
+This builds the app on your own Mac. Download `ai-command-center-1.6.4.zip`, double-click it in Downloads to unpack it, then run this:
 
 ```bash
-bash ~/Downloads/ai-command-center-1.6.3/install.sh
+bash ~/Downloads/ai-command-center-1.6.4/install.sh
 ```
 
 If macOS asks whether Terminal may open your Downloads folder, choose Allow.
@@ -114,11 +114,19 @@ None of the four companies offers other apps a way to read your chats on its web
 | | What to expect |
 |---|---|
 | Claude | Works on Pro, also on your phone and for Claude Code in the cloud. Always allow the tool, and it runs by itself |
-| ChatGPT | OpenAI's [help page](https://help.openai.com/en/articles/12584461) lists this for Business, Enterprise and Edu plans only. With Plus, a fresh export now and then is the way. Your Codex chats are always live |
+| ChatGPT | OpenAI's [help page](https://help.openai.com/en/articles/12584461) lists this for Business, Enterprise and Edu plans only. With Plus, use one of the live ways below, and a fresh export for the rest |
 | Gemini | Asks you to confirm each note. In the US, in English, for personal accounts |
 | Grok | [Connectors](https://docs.grok.com/grok/connectors) are open to every account. xAI doesn't say whether they also work in its phone app and on X. Grok may ask before it uses this one |
 
 An AI can forget to send a note, and each note uses a little of its plan. When a later export brings the full chat, it takes the place of the short one. If you set up the mailbox before Grok was here, press **Set up** under Grok once more: Grok gets an address too, and the others keep theirs.
+
+**Live with every plan, ChatGPT Plus too:**
+
+- Chats you start in the app. **Settings → Sync** has a **New chat with** button for each AI. They're complete, not shortened.
+- Codex chats in the ChatGPT app on your Mac.
+- ChatGPT from your phone. In the ChatGPT app on your Mac, open **Settings → Connections → Control this Mac or PC**, press **Set up** and scan the code with your phone. What you start under **Codex** in the phone app then runs on your Mac, so it shows up here right away. The Mac has to be awake. See [OpenAI's guide](https://learn.chatgpt.com/docs/remote-connections).
+
+The app doesn't read chatgpt.com's pages by itself. OpenAI's [terms](https://openai.com/policies/terms-of-use/) don't allow taking out data or replies automatically.
 
 ### Claude Code in the cloud
 

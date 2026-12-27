@@ -2,6 +2,11 @@
 
 The app shows the part for its next version under "What's new". Every version needs one.
 
+## 1.6.4
+
+- Start a chat with one AI: Settings → Sync has a button for Claude, ChatGPT, Gemini and Grok. Such a chat is live and complete
+- How to use ChatGPT from your phone so that the chats show up here right away, also with the Plus plan
+
 ## 1.6.3
 
 - Chats in the cloud come in much faster. The one on your screen is followed every few seconds, also when you write in it on your phone, and the list of all chats is read every 15 to 30 seconds. Before, it took one to three minutes

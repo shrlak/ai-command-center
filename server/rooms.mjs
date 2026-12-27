@@ -59,7 +59,8 @@ function cleanSeats(seats) {
   return out;
 }
 
-export function createRoom({ seats, rounds, lead, projectId, contextChats, text }) {
+/** one: a chat with a single AI. The next group starts with everyone from the last group all the same. */
+export function createRoom({ seats, rounds, lead, projectId, contextChats, text, one }) {
   const clean = cleanSeats(seats);
   if (!String(text || '').trim()) throw new Error('Describe the work first.');
   const id = randomUUID();
@@ -67,7 +68,7 @@ export function createRoom({ seats, rounds, lead, projectId, contextChats, text 
   const last = leadOf(clean, lead);
   q('INSERT INTO rooms (id, title, project_id, seats, rounds, lead, context_chats, status, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
     .run(id, titleFrom(text), projectId || null, JSON.stringify(clean), Math.max(0, Math.min(4, rounds ?? 1)), last, JSON.stringify((contextChats || []).slice(0, 5)), 'idle', now, now);
-  kvSet('last-seats', { seats: clean, rounds, lead: last });
+  if (!one) kvSet('last-seats', { seats: clean, rounds, lead: last });
   emit('rooms');
   say(id, text);
   return id;

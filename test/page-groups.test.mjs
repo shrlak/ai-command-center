@@ -63,6 +63,15 @@ test('they work in your folder, change the file without asking, and show what ch
   } finally { fs.writeFileSync(file, was); }
 });
 
+test('a chat with one AI starts from Settings, and the next group still has everyone in it', NEEDS, async () => {
+  const p = await fresh('claude', 'chatgpt', 'gemini'); await a.idle(await begin(p));
+  await p.run(() => { location.hash = '#/settings/sync'; }); await p.click('ChatGPT', '.sites'); await p.see('From your phone', '.sites'); await p.see('Control this Mac or PC', '.sites');
+  await p.click('New chat with ChatGPT', '.sites'); await p.see('New chat with ChatGPT', 'h1'); assert.deepEqual(await seats(p), ['chatgpt']); await p.see('ChatGPT answers on its own.');
+  const n = a.calls().length; await p.type('Message', 'Which unit is torque in?'); await p.key('Enter'); await p.until(async () => !/\/new/.test(await p.run(() => location.hash)));
+  const id = await started(p); await a.idle(id); assert.deepEqual([...new Set(after1(n).map((c) => c.id))], ['chatgpt']); assert.ok((await said(p)).some((m) => m.by === 'chatgpt' && m.side === 'left'));
+  await p.run(() => { location.hash = '#/groups/new'; }); await p.see('To:'); assert.deepEqual((await seats(p)).sort(), ['chatgpt', 'claude', 'gemini']); await fine(p);
+});
+
 test('@ lists everyone in the group, and only the one you name answers', NEEDS, async () => {
   const p = await fresh('claude', 'chatgpt', 'gemini', 'grok', 'muse'), id = await begin(p, 'Pick a colour.'); await a.idle(id); await p.gone('Stop the group'); const n = (await a.get(`room?id=${id}`)).messages.length;
   await p.type('Message the group', '@'); await p.see('Muse', '.mentions'); for (const x of ['Claude', 'ChatGPT', 'Gemini', 'Grok']) await p.see(x, '.mentions');

@@ -49,11 +49,12 @@ const SITE = {
     ask: ['Ask ChatGPT for your chats', 'On the page that opens, go to “Export data”. Press “Export”, then “Confirm export”.', 'https://chatgpt.com/settings/data-controls', 'Open ChatGPT'],
     get: ['Download them from the message', 'ChatGPT sends you an email or a text message. That can take up to 7 days. The link works for 24 hours, where you’re signed in to ChatGPT.'],
     // OpenAI's help page, December 2026: only for these plans.
-    only: ['With the Plus plan, there’s no way for new chats to come here by themselves. Ask for a fresh export now and then. Your Codex chats are always live.', 'Business, Enterprise or Edu plan?'],
+    only: ['With the Plus plan, OpenAI doesn’t let chats from chatgpt.com come here by themselves. A fresh export adds them. The ways below are live.', 'Set it up if your plan allows it'],
+    phone: ['From your phone', 'In the ChatGPT app on this Mac, open Settings, then Connections, then “Control this Mac or PC”. Press “Set up” and scan the code with your phone. What you then start under “Codex” in the phone app runs on this Mac and shows up here right away. The Mac has to be awake.', 'https://learn.chatgpt.com/docs/remote-connections', 'Read OpenAI’s guide'],
     add: html`Open <${Out} href="https://chatgpt.com/plugins">ChatGPT’s plugins<//>, press the plus and choose “Add custom MCP server”.`,
     paste: 'Paste this address under “Connection” and choose “No authentication”. Confirm, then choose “Create as a plugin”.',
     say: 'Add this sentence to your custom instructions.',
-    note: 'ChatGPT may ask you to confirm each note. In a company or school workspace, an admin has to allow this first.',
+    note: 'OpenAI lists this for Business, Enterprise and Edu plans. If your plugins page has that button, you can try it too. ChatGPT may ask you to confirm each note. In a company or school workspace, an admin has to allow this first.',
   },
   gemini: {
     where: 'gemini.google.com and the Gemini app',
@@ -148,7 +149,9 @@ function Fresh({ ai, d, onDone }) {
     ${open && (off || old ? html`<div class="padded"><p>${old ? `Your mailbox is from before ${NAME[ai]} was here. Set it up once more to give ${NAME[ai]} an address too. The other addresses stay as they are.` : html`The notes go through a small mailbox on your own free Cloudflare account, so nobody else holds them. You set it up once, for all your AIs.`}</p>
         <ol><li><${Out} href=${TOKEN}>Create a token at Cloudflare<//>. The rights are filled in already. The app uses it once and doesn’t save it.</li><li>Paste it here.</li></ol><${SetUp} onDone=${onDone} /></div>`
       : html`<ol class="how"><${Step} n="1" text=${s.add} /><${Step} n="2" text=${s.paste}><${Copy} text=${d.addresses[ai]} done="Address copied." /><//><${Step} n="3" text=${s.say}><${Copy} words text=${SENTENCE} done="Sentence copied." /><//></ol><p class="quiet">${s.note}</p>`)}
-    ${!off && (!s.only || last || open) && html`<${Mailbox} d=${d} />`}</div>`;
+    ${!off && (!s.only || last || open) && html`<${Mailbox} d=${d} />`}
+    ${s.phone && html`<div class="line tall"><span><b>${s.phone[0]}</b><small>${s.phone[1]}</small></span><${Out} button href=${s.phone[2]}>${s.phone[3]}<//></div>`}
+    <div class="line tall"><span><b>Here in the app</b><small>What you and ${NAME[ai]} write here is live and complete. It runs on your ${NAME[ai]} plan.</small></span><a class="button" href=${`#/groups/new?with=${ai}`}>New chat with ${NAME[ai]}</a></div></div>`;
 }
 function Mailbox({ d }) {
   const [off, setOff] = useState(false);
