@@ -4,7 +4,7 @@ import temml from '/lib/temml.js';
 // \[ … \] and $$ … $$ stand on their own, \( … \) and $ … $ in the text. No formula goes on over an empty line.
 const ALL = String.raw`(?:(?!\n[ \t]*\n)[\s\S])+?`, own = (s) => new RegExp(s);
 const BLOCK = own(String.raw`^ {0,3}(?:\$\$(${ALL})\$\$|\\\[(${ALL})\\\]|(\\begin\{(equation|align|gather|alignat|multline)(\*?)\}${ALL}\\end\{\4\5\}))[ \t]*(?:\n|$)`);
-const INLINE = own(String.raw`^(?:\$\$(${ALL})\$\$|\\\[(${ALL})\\\]|\\\((${ALL})\\\)|\$(?![\s$])((?:\\[^\n\x60]|[^\\$\n\x60])*?[^\s\\$\x60])\$(?![\w$]))`);
+const INLINE = own(String.raw`^(?:\$\$(${ALL})\$\$|\\\[(${ALL})\\\]|\\\((${ALL})\\\)|\$(?![\s$])((?:\\[^\n\x60]|[^\\$\n\x60])*?[^\s\\$\x60])\$(?![\w$])|\$([^$\n\x60]*\\[A-Za-z]{2,}[^$\n\x60]*)\$)`);
 const at = (re) => (s) => { const i = s.search(re); return i < 0 ? undefined : i; };
 const esc = (s) => s.replace(/[&<>"]/g, (c) => `&#${c.charCodeAt(0)};`);
 const hold = (tex, block) => `<span data-tex="${esc(tex.trim())}"${block ? ' data-block="true"' : ''}></span>`;
@@ -12,14 +12,20 @@ const hold = (tex, block) => `<span data-tex="${esc(tex.trim())}"${block ? ' dat
 export const formulas = [
   { name: 'formulas', level: 'block', start: at(/(?:^|\n) {0,3}(?:\$\$|\\\[|\\begin\{(?:equation|align|gather|alignat|multline))/),
     tokenizer(src) { const m = BLOCK.exec(src); return m ? { type: 'formulas', raw: m[0], tex: m[1] ?? m[2] ?? m[3] } : undefined; }, renderer: (t) => `<p>${hold(t.tex, true)}</p>` },
-  { name: 'formula', level: 'inline', start: at(/(?<![\w$])\$|\$\$|\\[([]/),
-    tokenizer(src) { const m = INLINE.exec(src); return m ? { type: 'formula', raw: m[0], tex: m[1] ?? m[2] ?? m[3] ?? m[4], block: (m[1] ?? m[2]) != null } : undefined; }, renderer: (t) => hold(t.tex, t.block) },
+  { name: 'formula', level: 'inline', start: at(/\$|\\[([]/),
+    tokenizer(src) { const m = INLINE.exec(src); return m ? { type: 'formula', raw: m[0], tex: m[1] ?? m[2] ?? m[3] ?? m[4] ?? m[5], block: (m[1] ?? m[2]) != null } : undefined; }, renderer: (t) => hold(t.tex, t.block) },
 ];
+// Numbers with units, and the numbers of heat transfer and flow, which aren't part of the language itself.
+const UNITS = { meter: 'm', metre: 'm', gram: 'g', kilogram: 'kg', second: 's', newton: 'N', pascal: 'Pa', joule: 'J', watt: 'W', kelvin: 'K', celsius: '°C', degreeCelsius: '°C', degree: '°', volt: 'V', ampere: 'A', ohm: 'Ω', hertz: 'Hz', liter: 'L', litre: 'L', mole: 'mol', radian: 'rad', minute: 'min', hour: 'h', bar: 'bar', percent: '\\%', kilo: 'k', mega: 'M', giga: 'G', milli: 'm', micro: 'µ', nano: 'n', centi: 'c', per: '/' };
+const unit = (s) => s.replace(/\\squared/g, '^2').replace(/\\cubed/g, '^3').replace(/\\([A-Za-z]+)\s*/g, (all, w) => UNITS[w] ?? all).replace(/~/g, '\\,');
+export const known = (tex) => tex.replace(/\\(?:SI|qty)\s*\{([^{}]*)\}\s*\{([^{}]*)\}/g, (_, n, u) => `${n}\\,\\mathrm{${unit(u)}}`).replace(/\\(?:si|unit)\s*\{([^{}]*)\}/g, (_, u) => `\\mathrm{${unit(u)}}`).replace(/\\num\s*\{([^{}]*)\}/g, '$1').replace(/\\(Re|Ra|Gr|Nu|Pr|Bi|Fo|Ma|We|Ca)(?![A-Za-z])/g, '\\mathrm{$1}');
 /** Draws the formulas in `box`. One that can't be read stays there the way it was written. */
 export function draw(box) {
   for (const e of box.querySelectorAll('[data-tex]')) {
     const tex = e.dataset.tex, block = e.dataset.block === 'true';
-    try { temml.render(tex, e, { displayMode: block, throwOnError: true, strict: false, annotate: true }); if (block) e.tabIndex = 0; } catch { const c = document.createElement('code'); c.textContent = tex; e.replaceChildren(c); }
+    // Some things are only allowed in a formula that stands on its own.
+    const done = [block, true].some((displayMode) => { try { temml.render(known(tex), e, { displayMode, throwOnError: true, strict: false, annotate: true }); return true; } catch { return false; } });
+    if (!done) { const c = document.createElement('code'); c.textContent = tex; e.replaceChildren(c); } else if (block) e.tabIndex = 0;
   }
 }
 

@@ -23,10 +23,10 @@ where:
 1. In one line:
    $$\rho\frac{\partial u}{\partial t} = -\nabla p$$
 
-It costs $5 to $10, or $20/month. In code: ` + '`$HOME/\\(x\\)`' + R`, and \[ \nosuchthing{x} \]`]));
-  await p.until(() => p.run(() => document.querySelectorAll('.bubble math').length === 4), 'four formulas are drawn');
-  const [says, codes, frac] = await p.run(() => { const b = [...document.querySelectorAll('.bubble')].at(-1), c = b.cloneNode(true); c.querySelectorAll('math').forEach((m) => m.remove()); return [c.textContent, [...b.querySelectorAll('code')].map((x) => x.textContent), b.querySelectorAll('mfrac').length]; });
-  assert.ok(says.includes('It costs $5 to $10, or $20/month.'), says); assert.deepEqual(codes, ['$HOME/\\(x\\)', '\\nosuchthing{x}'], 'code stays code, and a formula nobody can read stays as written'); assert.equal(frac, 2);
+It costs $5 to $10, or $20/month. In code: ` + '`$HOME/\\(x\\)`' + R`, and \[ \nosuchthing{x} \]. With units \(\SI{5}{\newton\per\meter}\), and $ \tau = 1 \tag{2} $ here.`]));
+  await p.until(() => p.run(() => document.querySelectorAll('.bubble math').length === 6), 'six formulas are drawn');
+  const [says, codes, frac, all] = await p.run(() => { const b = [...document.querySelectorAll('.bubble')].at(-1), c = b.cloneNode(true); c.querySelectorAll('math').forEach((m) => m.remove()); return [c.textContent, [...b.querySelectorAll('code')].map((x) => x.textContent), b.querySelectorAll('mfrac').length, b.innerText.replace(/\s/g, '')]; });
+  assert.ok(says.includes('It costs $5 to $10, or $20/month.'), says); assert.deepEqual(codes, ['$HOME/\\(x\\)', '\\nosuchthing{x}'], 'code stays code, and a formula nobody can read stays as written'); assert.equal(frac, 2); assert.match(all, /Withunits5N\/m,/);
   assert.ok(!/\\\[|\\\(|\$\$/.test(says.replaceAll('$HOME/\\(x\\)', '')), says); assert.deepEqual(await out(p), []); await fine(p);
   put('math-row', 'A formula at the end', ['And?', R`So \( \sigma = \frac{F}{A} \) it is, \(\alpha \leq 90^\circ\).`]);
   const q = await open('#/chats'); await q.choose('Arrange chats', 'Newest'); await q.see('So σ = F/A it is, α ≤ 90°.', 'aside'); await q.see('The stress is σmax = M c/I where', 'aside'); await fine(q);
