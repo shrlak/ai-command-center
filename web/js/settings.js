@@ -72,7 +72,7 @@ const Guest = ({ ai, state }) => html`<section class="inset"><h2><${Avatar} ai=$
   <p>${GUEST[ai]}</p></section>`;
 const GUEST = {
   muse: 'Muse only takes part in group chats. It can read files anywhere on this computer, and Meta’s tool has no switch for that. It only uses the web and runs commands if you allow everything. Its Contributor mode stays off here, so Meta doesn’t train its models on what you write.',
-  duet: 'Duet only takes part in group chats, and only talks there. It uses your Claude plan. The app reaches it through a small Claude Code session called “AI Command Center”, which does nothing but pass messages on. Claude has no way for other apps to read the chats you already have in Duet, so those can’t show up here.',
+  duet: 'Duet only takes part in group chats, and only talks there. It uses your Claude plan. The app reaches it through a small Claude Code session called “AI Command Center”, which does nothing but pass messages on. The chats you already have in Duet are in Claude’s own data export. The app can’t read that part yet.',
 };
 
 function Token({ field, saved, name, onSaved }) {

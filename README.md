@@ -198,7 +198,7 @@ A group of three with one round of discussion is up to 7 replies, counted agains
 **+ Grok**, **+ Muse** and **+ Duet** add a seat, and show what's missing if one isn't connected yet. Two things about the last two:
 
 - **Muse** only takes part in group chats. The app keeps its Contributor mode off, so Meta doesn't train on what you write. Meta gives a little less use for that.
-- **Claude Duet** only talks. It can't look into the group's folder, so the final answer and the changes come from the others. The app reaches it through a small Claude Code session named "AI Command Center" that only passes messages on. To connect it, you ask Duet once to write to that session and turn on **Always allow messages** there. The chats you already have in Duet can't show up in the app, because Claude has no way for other apps to read them.
+- **Claude Duet** only talks. It can't look into the group's folder, so the final answer and the changes come from the others. The app reaches it through a small Claude Code session named "AI Command Center" that only passes messages on. To connect it, you ask Duet once to write to that session and turn on **Always allow messages** there. The chats you already have in Duet are in [Claude's own data export](https://support.claude.com/en/articles/9450526-export-your-claude-data). The app can't read that part yet.
 
 If a plan runs out in the middle, the others carry on. When the limit resets, the group picks up where it stopped: missing replies first, then the rest of the discussion and the final answer. The note in the chat says when, with **Continue now** and **Don't continue**. This works as long as the app is open and your Mac is awake, and it catches up after sleep. **Settings → AIs** turns it off.
 
