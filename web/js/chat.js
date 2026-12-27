@@ -81,8 +81,8 @@ function Ended({ id, ai, item, first, same, busy, side }) {
 }
 
 /** A chat from the cloud whose messages aren't here yet. */
-const Fetching = ({ c, error, trust }) => (error ? html`<${Empty} icon="cloud" title=${trust ? 'Sign in once to open this chat' : 'The messages couldn’t be fetched'} text=${trust ? 'Claude can use your computer in this chat, so it only opens on computers you trust.' : error}>
-    ${trust && html`<div class="setup"><ol><li>Run this in Terminal:<${Command} text="claude /login" /></li><li>Choose your Claude account and sign in.</li><li>Come back here. The messages show up by themselves.</li></ol></div>`}<span class="pair"><button type="button" class="button" onClick=${() => attempt(() => call('cloud/fetch', { id: c.id }))}>Try again</button><a class="button" href=${c.url} target="_blank" rel="noopener noreferrer">Open website</a></span><//>`
+const Fetching = ({ c, error, trust, says, elsewhere }) => (error ? html`<${Empty} icon="cloud" title=${trust ? 'Sign in once to open this chat' : elsewhere ? 'This chat only opens in Claude' : 'The messages couldn’t be fetched'} text=${trust ? 'Claude can use your computer in this chat, so it only opens on computers you trust.' : error}>
+    ${trust && html`<div class="setup"><ol><li>Run this in Terminal:<${Command} text="claude /login" /></li><li>Choose your Claude account and sign in.</li><li>Come back here within 10 minutes. The messages show up by themselves.</li></ol>${says && html`<p>Claude Code says: “${says}”</p>`}</div>`}<span class="pair"><button type="button" class="button" onClick=${() => attempt(() => call('cloud/fetch', { id: c.id }))}>Try again</button><a class="button" href=${c.url} target="_blank" rel="noopener noreferrer">Open website</a></span><//>`
   : html`<div role="status"><span class="sr">Fetching the messages from claude.ai</span><${Skeleton} kind="bubbles" rows=${5} /></div>`);
 
 /** What you should know before you write. One thing at a time, the most important first. */
@@ -148,7 +148,7 @@ export function Chat({ id, state, side }) {
     <div class="scroller" ref=${box} tabindex="0" role="log" aria-label="Messages" aria-busy=${!d || (!!mine && !mine.ask)} onScroll=${(e) => { const el = e.currentTarget; stick.current = el.scrollHeight - el.scrollTop - el.clientHeight < 80; setAway(!stick.current); }}><div class="messages">
       ${!d ? html`<${Skeleton} kind="bubbles" rows=${5} />` : html`${more && html`<button type="button" class="link more" onClick=${loadOlder}>Show earlier messages</button>`}
       ${!more && d.cloud?.cut && html`<p class="chat-note" key="cut">This chat is long. What came before Claude’s last summary is only at <a class="link" href=${c.url} target="_blank" rel="noopener noreferrer">claude.ai</a>.</p>`}
-      ${d.cloud && !d.cloud.here && !items.length && html`<${Fetching} key="fetching" c=${c} error=${d.cloud.error} trust=${d.cloud.trust} />`}${items.map(draw)}
+      ${d.cloud && !d.cloud.here && !items.length && html`<${Fetching} key="fetching" c=${c} error=${d.cloud.error} trust=${d.cloud.trust} says=${d.cloud.says} elsewhere=${d.cloud.elsewhere} />`}${items.map(draw)}
       ${working && !mine && html`<${Working} key="elsewhere" ai=${ai} first=${items.at(-1)?.role === 'user'} />`}
       ${!mine && !working && html`<${Again} kind="chat" id=${id} note=${d.again || (d.stopped && { ...d.stopped, providers: [d.stopped.provider], offer: () => call('chat/go-on', { id }) })} />`}`}</div></div>
     ${away && html`<button type="button" class="to-end" aria-label="Go to the newest message" onClick=${() => box.current.scrollTo({ top: box.current.scrollHeight, behavior: calm() ? 'auto' : 'smooth' })}><${Icon} name="down" /></button>`}

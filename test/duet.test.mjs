@@ -18,7 +18,7 @@ await until(async () => { const s = await a.get('state'); return s.guests.duet.s
 const status = async () => (await a.get('state')).guests.duet.status, press = (what) => a.post('duet', { do: what });
 const world = (duet = {}) => put(process.env.ACC_FAKE_WORLD, { duet });
 const calls = (id) => a.calls().filter((c) => c.id === id);
-const connected = async () => { if ((await status()).state === 'ready') return; await press('connect'); await until(async () => (await status()).state === 'ready'); };
+const connected = async () => { if ((await status()).state === 'ready') return; await press('connect'); await until(async () => (await status()).state === 'ready' && calls('duet').length); }; // handed over, and read by Duet
 const start = (more) => a.post('rooms', { seats: [{ provider: 'duet', role: 'editor' }], rounds: 0, text: WORK, ...more });
 const group = async (more) => a.idle((await start(more)).id), ofDuet = (r) => r.messages.filter((m) => m.author === 'duet');
 

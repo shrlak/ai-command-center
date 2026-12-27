@@ -43,10 +43,15 @@ const WHY = {
   old: 'This version of Claude Code is too old for it. Update it under Settings, Updates.',
   changed: 'Claude Code shows the list in a way this version of the app can’t read.',
   gone: 'This chat is no longer at claude.ai.',
-  trusted: 'Claude can use your computer in this chat, so it only opens on a trusted device. Run “claude /login” in Terminal and sign in again. That makes this computer one.',
+  trusted: 'Claude can use your computer in this chat, so it only opens on a trusted device. Run “claude /login” in Terminal, sign in, and press Try again within 10 minutes. That registers this computer.',
+  elsewhere: 'Claude can use your computer in this chat, and it refused to open it here even after registering this computer again. Signing in once more doesn’t change that. The chat opens at claude.ai and in the Claude app.',
+  paused: 'Claude can use your computer in this chat, and Claude’s service isn’t registering any computers for that right now. The app tries again by itself.',
 };
 /** words: what Claude Code says itself. That's the best there is when the app doesn't know the reason. */
-const problem = (why, words) => { const said = why === 'service' && lastLine(words, 200).replace(/^error:\s*/i, ''); return Object.assign(new Error(said ? `Claude Code couldn’t fetch this chat. It says: “${said}” The app tries again by itself.` : WHY[why]), { why }); };
+const problem = (why, words) => {
+  const said = /service|trusted/.test(why) && lastLine(words, 200).replace(/^error:\s*/i, '');
+  return Object.assign(new Error(!said ? WHY[why] : why === 'trusted' ? `${WHY.trusted} Claude Code says: “${said}”` : `Claude Code couldn’t fetch this chat. It says: “${said}” The app tries again by itself.`), { why });
+};
 const claude = () => { const bin = providerBin('claude'); if (!bin) throw problem('missing'); if (process.platform === 'win32') throw problem('windows'); return bin; };
 
 const chatId = (id) => `${CLOUD}:${id}`;
@@ -245,7 +250,9 @@ function standIn(repo) {
   fs.writeFileSync(path.join(COPY, '.git', 'config'), `[core]\n\trepositoryformatversion = 0\n\tbare = false\n[remote "origin"]\n\turl = https://github.com/${repo}\n\tfetch = +refs/heads/*:refs/remotes/origin/*\n`);
   return COPY;
 }
-const reasonOf = (text) => (/session not found/i.test(text) ? 'gone' : /trusted.device/i.test(text) ? 'trusted' : /unknown option/i.test(text) ? 'old' : /not logged in|log ?in|sign.?in|\bauth/i.test(text) ? 'signed-out' : 'service');
+/** Claude Code tells a computer that isn't registered yet from one that was refused all the same. Only for the first does it help to sign in. */
+const trustOf = (text) => (/paused/i.test(text) ? 'paused' : /still refused|isn.t one\b.*open it at/i.test(text) ? 'elsewhere' : 'trusted');
+const reasonOf = (text) => (/session not found/i.test(text) ? 'gone' : /trusted.device/i.test(text) ? trustOf(text) : /unknown option/i.test(text) ? 'old' : /not logged in|log ?in|sign.?in|\bauth/i.test(text) ? 'signed-out' : 'service');
 /** Claude Code saves its copy where it saves every chat: in a folder named after the one it ran in. */
 const copies = (dir) => path.join(claudeCodeRoot(), real(dir).replace(/[^a-z\d]/gi, '-'));
 const toss = (copy) => { fs.rmSync(copy, { force: true }); fs.rmSync(copy.slice(0, -'.jsonl'.length), { recursive: true, force: true }); };
@@ -336,7 +343,7 @@ export function nextLoad(who, pace = 1) {
     if (!wanted.get(k.id)?.sent || (!onItsWay(at) && q('SELECT turn FROM chats WHERE id = ?').get(at)?.turn !== 'working')) wanted.delete(k.id);
     return { id: chatId(k.id), changed: !!changed, quiet: k.quiet };
   }, (e) => {
-    const gone = e.why === 'gone', only = gone || e.why === 'trusted', tries = k.tries + 1; // only: this one chat, so the others needn't wait
+    const gone = e.why === 'gone', only = gone || /^(trusted|elsewhere|paused)$/.test(e.why), tries = k.tries + 1; // only: this one chat, so the others needn't wait
     fails += only ? 0 : 1; rest = Date.now() + (only ? 2.5 * SEC : Math.min(30 * MIN, 15 * SEC * 2 ** Math.min(7, fails))) * pace;
     q('UPDATE cloud SET tries = ?, next_at = ?, error = ?, gone = MAX(gone, ?) WHERE id = ?').run(tries, Date.now() + (gone ? 365 * DAY : (only ? 6 * HOUR : Math.min(DAY, MIN * 2 ** tries)) * pace), e.why ? e.message : WHY.service, gone ? 1 : 0, k.id);
     if (gone) q('UPDATE chats SET done_at = ? WHERE id = ? AND done_at IS NULL').run(Date.now(), chatId(k.id));
@@ -356,14 +363,14 @@ export async function sendToCloud(id, text, signal) {
   if (a?.ok) return;
   if (/is archived/i.test(says)) throw Object.assign(new Error('This chat is archived at claude.ai, so nothing can be added to it.'), { gone: true });
   const why = reasonOf(says || '');
-  throw Object.assign(problem(why), { gone: why === 'gone' });
+  throw Object.assign(problem(why, why === 'trusted' ? says : ''), { gone: why === 'gone' });
 }
 
 // ---- For the pages ----
 /** What the chat page has to know: are its messages here, why not, and is a part of them missing? */
 export function cloudView(id) {
   const k = one(q('SELECT native_id FROM chats WHERE id = ?').get(id)?.native_id);
-  return k ? { here: !!k.loaded_at, error: k.loaded_at ? null : k.error, cut: !!k.cut, gone: k.gone === 1, ...(!k.loaded_at && needsTrust(k) && { trust: true }) } : null;
+  return k ? { here: !!k.loaded_at, error: k.loaded_at ? null : k.error, cut: !!k.cut, gone: k.gone === 1, ...(!k.loaded_at && needsTrust(k) && { trust: true, says: /says: “(.+?)”/.exec(k.error)?.[1] }), ...(!k.loaded_at && k.error === WHY.elsewhere && { elsewhere: true }) } : null;
 }
 export const cloudCount = () => ({ ...q('SELECT COUNT(*) total, COUNT(loaded_at) here FROM cloud WHERE gone < 2').get() });
 

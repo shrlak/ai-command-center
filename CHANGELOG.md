@@ -2,6 +2,10 @@
 
 The app shows the part for its next version under "What's new". Every version needs one.
 
+## 1.6.2
+
+- A chat in which Claude can use your computer says exactly why it doesn't open: this computer still has to be registered, or Claude only opens the chat at claude.ai and in the Claude app. Before, it always asked you to sign in again, even where that doesn't help
+
 ## 1.6.1
 
 - New Claude Code chats in the cloud come in again. Claude Code's list has a new column as soon as one of your chats runs under Remote Control, and the app couldn't read the list anymore

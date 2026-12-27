@@ -189,6 +189,19 @@ test('a chat that Claude opens only on trusted devices says what to do, and hold
   assert.deepEqual([after.error, after.trust], [null, undefined]);
 });
 
+test('says when signing in doesn’t help, or when nothing can be registered right now', async () => {
+  const on = (n, refusal) => ({ ...chat(n, `Refused ${n}`, 'sample/old-things', 5 * MIN), trusted: true, refusal });
+  set([on(314, 'This session requires a trusted device, and this computer isn\'t recognized as one. Sign in with `/login` in Claude Code on this computer to enroll it (`claude auth login` does not enroll), then try again.'),
+    on(315, 'This session requires a trusted device, and it still refused this computer after its trusted-device enrollment was renewed. Open the session at claude.ai/code or in the Claude app instead.'),
+    on(316, 'This session requires a trusted device, and this computer isn\'t one. Open it at claude.ai/code or in the Claude app to verify your device and keep using the session.'),
+    on(317, 'This session requires a trusted device, and enrolling devices is paused right now. Try again later.'), ...there()]);
+  await cloud.syncClaudeCloud(); await fetchAll();
+  const is = async (n) => { const { error, trust, says, elsewhere } = (await chatOf(n)).cloud; return [/Signing in once more doesn’t change that|within 10 minutes|isn’t registering any computers/.exec(error)?.[0], !!trust, !!elsewhere, says]; };
+  assert.deepEqual((await is(314)).slice(0, 3), ['within 10 minutes', true, false]); assert.match((await is(314))[3], /does not enroll/);
+  for (const n of [315, 316]) assert.deepEqual(await is(n), ['Signing in once more doesn’t change that', false, true, undefined]);
+  assert.deepEqual(await is(317), ['isn’t registering any computers', false, false, undefined]);
+});
+
 test('such a chat comes in by itself after the sign-in, while it’s open or when it’s opened again', async () => {
   set([{ ...chat(312, 'Also on my computer', 'sample/old-things', 5 * MIN), trusted: true }, ...there()]);
   await cloud.syncClaudeCloud(); await fetchAll(); await cloud.nextLoad('main', 0.0001);
