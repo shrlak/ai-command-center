@@ -11,8 +11,9 @@ const date = new Intl.DateTimeFormat(undefined, { month: 'long', day: 'numeric' 
 const latest = (x) => (x.error ? x.error : x.changedAt ? `Last change ${since(x.changedAt)}` : 'Watching its chats');
 function cloudLine(x) {
   if (x.error || x.state !== 'live') return x.error || (x.state === 'missing' ? 'Appears here once you use Claude Code' : 'Looking for your chats');
-  const { total, here } = x.count;
-  return total > here ? `The messages of ${here} of ${total} chats are here. The rest follows by itself.` : total ? `All ${total} chats, checked ${since(x.checkedAt)}` : 'You have no chats there yet';
+  const { total, here, away = 0 } = x.count, still = total - here - away;
+  if (total > here) return `${here} of ${total} chats are here.${still > 0 ? ` ${still === 1 ? 'One more is' : `${still} more are`} on the way.` : ''}${away ? ` ${away === 1 ? 'One opens' : `${away} open`} only in the Claude app and at claude.ai.` : ''}`;
+  return total ? `All ${total} chats, checked ${since(x.checkedAt)}` : 'You have no chats there yet';
 }
 const longDate = (t) => (new Date(t).getFullYear() === new Date().getFullYear() ? date : dateYear).format(t);
 
@@ -20,7 +21,7 @@ export function Sync({ state }) {
   const s = useApi('sync', ['sync', 'chats', 'limits', 'projects', 'cloudflare', 'settings'], { every: 10_000 }).data;
   const newest = (list) => Math.max(0, ...list.map((l) => l.checkedAt || 0)) || null;
   const service = (icon, name, at, idle) => html`<div class="line"><span>${icon}${name}</span><small>${at ? `Checked ${since(at)}` : idle}</small></div>`;
-  return html`<p class="lead">Everything here updates by itself while the app is open, also when only the widget shows.</p>
+  return html`<p class="lead">What says Live updates by itself while the app is open, also when only the widget shows.</p>
     ${!s ? html`<${Skeleton} rows=${4} />` : html`<section class="inset"><h2>Chats on this computer and in the cloud</h2><div>${s.sources.filter((x) => x.provider).map((x) => html`<${LitLine} key=${x.key} value=${x.changedAt} class="tall"><span class="with-face"><${Avatar} ai=${x.provider} size=${32} /><span><b>${x.name}</b><small>${x.count ? cloudLine(x) : x.state === 'missing' ? `Appears here once you use ${x.name}` : latest(x)}</small></span></span>${x.why === 'ask' ? html`<button type="button" class="button" onClick=${() => attempt(() => call('cloud/allow', {}), 'Allowed. Your cloud chats are on their way.')}>Allow</button>` : html`<${Live} state=${x.state} words=${WORDS} />`}<//>`)}</div>
       <p>New messages show up within a second. For the cloud it takes a few seconds in the chat you’re looking at, and up to half a minute in the others. Chats you archive in Claude count as done here.</p></section>`}
     <${Websites} />
@@ -181,5 +182,5 @@ function SetUp({ onDone }) {
 
 function History({ list }) {
   if (!list.length) return null;
-  return html`<section class="inset"><h2>Exports that came in</h2><div>${list.map((i) => html`<${LitLine} key=${i.name + i.at} value=${i.at}><span class="cut">${i.name}</span><small>${i.error || `${say(i)}, ${ago(i.at)}`}</small><//>`)}</div></section>`;
+  return html`<section class="inset"><h2>Exports that came in</h2><div>${list.map((i) => html`<${LitLine} key=${i.name + i.at} value=${i.at}><span class="cut" title=${i.name}>${i.name}</span><small>${i.error || `${say(i)}, ${ago(i.at)}`}</small><//>`)}</div></section>`;
 }

@@ -379,7 +379,8 @@ export function cloudView(id) {
   const k = one(q('SELECT native_id FROM chats WHERE id = ?').get(id)?.native_id);
   return k ? { here: !!k.loaded_at, error: k.loaded_at ? null : k.error, cut: !!k.cut, gone: k.gone === 1, ...(!k.loaded_at && needsTrust(k) && { trust: true, says: /says: “(.+?)”/.exec(k.error)?.[1] }), ...(!k.loaded_at && k.error === WHY.elsewhere && { elsewhere: true }) } : null;
 }
-export const cloudCount = () => ({ ...q('SELECT COUNT(*) total, COUNT(loaded_at) here FROM cloud WHERE gone < 2').get() });
+/** away: chats that Claude opens only in its own app or on its website, so waiting doesn't bring them here. */
+export const cloudCount = () => ({ ...q("SELECT COUNT(*) total, COUNT(loaded_at) here, COUNT(CASE WHEN loaded_at IS NULL AND error LIKE 'Claude can use your computer in this chat%' THEN 1 END) away FROM cloud WHERE gone < 2").get() });
 
 /**
  * A list of older chats from elsewhere, since Claude Code itself only names the newest 20:

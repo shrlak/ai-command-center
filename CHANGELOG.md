@@ -2,6 +2,11 @@
 
 The app shows the part for its next version under "What's new". Every version needs one.
 
+## 1.6.5
+
+- Settings, Sync: a very long file name no longer pushes the page out of the window. The same is fixed for long names of chats, folders, repositories, accounts and models on every page, in dialogs and in the model menu
+- Settings, Sync says it when a cloud chat opens only in the Claude app and at claude.ai, instead of promising that it comes by itself
+
 ## 1.6.4
 
 - Start a chat with one AI: Settings → Sync has a button for Claude, ChatGPT, Gemini and Grok. Such a chat is live and complete

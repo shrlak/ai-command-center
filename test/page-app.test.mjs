@@ -56,6 +56,26 @@ test('repositories, folders and the AIs’ own projects are there, each with its
   await p.click('Remove project'); await p.click(/^Remove/, 'dialog'); await p.gone('Pump stand', 'aside'); await fine(p);
 });
 
+test('very long names stay inside their cards on every page', NEEDS, async () => {
+  const chat = (await a.get('chats?limit=60')).chats.find((c) => c.source === 'claude-code').id;
+  const pages = ['home', 'groups/new', 'chats', `chats/${encodeURIComponent(chat)}`, 'usage', 'usage/chatgpt', 'usage/mac', 'projects', 'settings/ais', 'settings/sync', 'settings/github', 'settings/cloudflare', 'settings/updates'];
+  await Promise.all([[1280, 820], [480, 760]].map(async ([width, height]) => {
+    const p = await open('#/settings/general', { width, height });
+    await p.run(() => { // every name the server sends gets 121 characters without a space, as a real export from ChatGPT had
+      const KEYS = /^(name|title|folder|branch|account|label|repo|file|path|project|email|login|plan|detail|error|note|role|where)$/, AI = /^(claude|chatgpt|gemini|grok|muse|duet)$/, real = window.fetch;
+      const long = (v, k) => (Array.isArray(v) ? v.map((x) => long(x, k)) : v && typeof v === 'object' ? Object.fromEntries(Object.entries(v).map(([x, y]) => [x, long(y, x)])) : typeof v === 'string' && v && KEYS.test(k) && !AI.test(v) && !/^https?:/.test(v) ? (v + '-export_of_the_whole_year'.repeat(6)).slice(0, 121) : v);
+      window.fetch = async (u, o) => { const r = await real(u, o); if (o?.method === 'POST' || !r.ok) return r; return new Response(JSON.stringify(long(await r.json(), '')), { status: 200, headers: { 'content-type': 'application/json' } }); };
+    });
+    for (const h of pages) {
+      await p.run((x) => { location.hash = `#/${x}`; }, h); await p.until(async () => /export_of_the_whole_year/.test(await p.text('main')), `${h}: no long name`); await new Promise((ok) => setTimeout(ok, 200)); // the page before is gone by then
+      const bad = await p.run(() => [document.documentElement, ...document.querySelectorAll('main, main *')].filter((e) => { const c = getComputedStyle(e); return (e === document.documentElement || /auto|scroll/.test(c.overflowX)) && e.scrollWidth > e.clientWidth + 1 && !e.matches('.segments, .panes, textarea, .scroll, pre, [data-block]'); }).map((e) => `${e.tagName}.${e.className} ${e.scrollWidth} > ${e.clientWidth}`)
+        .concat([...document.querySelectorAll('.inset > div')].flatMap((card) => { const end = card.getBoundingClientRect().right; return [...card.querySelectorAll('.line > *, .line > * > *')].filter((e) => e.getBoundingClientRect().right > end + 1.5 && getComputedStyle(e.parentElement).overflowX === 'visible').map((e) => `${e.tagName}.${e.className} leaves its card`); })));
+      assert.deepEqual(bad, [], `${h} at ${width}`);
+    }
+    await fine(p);
+  }));
+});
+
 test('every part of Settings opens, and what you change there counts', NEEDS, async () => {
   const p = await open('#/settings'); for (const [x, what] of [['General', 'Appearance'], ['Widget', 'Show'], ['AIs', 'Grok'], ['Sync', 'Chats on this computer'], ['GitHub', 'GitHub'], ['Cloudflare', 'Cloudflare'], ['Updates', 'Update automatically']]) { await p.click(x, '[role="tablist"]'); await p.see(x, 'h1'); await p.see(what, 'main'); }
   await p.click('Check now'); await p.see(/You have the newest version of everything\.|This app is up to date\. .+ (is|are) busy right now/); for (const x of ['Claude Code', 'Codex', 'Antigravity', 'Grok Build']) assert.ok((await p.text('main')).includes(x) || (await p.run(() => document.querySelector('main').innerHTML)).includes(x), x);

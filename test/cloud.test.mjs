@@ -66,7 +66,7 @@ test('brings every chat over with its repository, branch and messages', async ()
   assert.deepEqual([c.branch, c.repo, c.cwd, c.status, c.unread, c.resume], ['claude/branch-1', 'sample/sensor-logger', null, 'waiting', false, `claude --teleport ${sid(1)}`]);
   assert.ok(Math.abs(c.updatedAt - (Date.now() - 3 * MIN)) < 30_000, 'the time is that of the last message');
   assert.deepEqual([long.cloud, long.same, texts(4)], [{ here: true, error: null, cut: true, gone: false }, true, ['claude: Going on.']]);
-  assert.deepEqual(cloud.cloudCount(), { total: 4, here: 4 });
+  assert.deepEqual(cloud.cloudCount(), { total: 4, here: 4, away: 0 });
   assert.deepEqual(fs.readdirSync(path.join(process.env.CLAUDE_CONFIG_DIR, 'projects')).filter((d) => /scratch-cloud/.test(d)).flatMap((d) => fs.readdirSync(path.join(process.env.CLAUDE_CONFIG_DIR, 'projects', d))), [], 'no copy stays behind');
 });
 
@@ -163,7 +163,7 @@ test('takes a list of older chats, and fetches those one by one', async () => {
   assert.equal(getChat(id(1)).chat.title, 'Fix the logger, for good', 'what the list says is older than what the app knows');
   assert.equal(getChat(id(103)).chat.status, 'done');
   await cloud.syncClaudeCloud(); await fetchAll();
-  assert.deepEqual(cloud.cloudCount(), { total: 26, here: 26 });
+  assert.deepEqual(cloud.cloudCount(), { total: 26, here: 26, away: 0 });
   assert.deepEqual([texts(121), getChat(id(121)).chat.repo, getChat(id(121)).chat.unread], [['you: Question 121', 'claude: Answer 121'], 'sample/old-things', false]);
   assert.notEqual(getChat(id(121)).chat.status, 'done', 'one that isn’t among the newest 20 is still there');
 });
@@ -195,7 +195,7 @@ test('a chat that Claude opens only on trusted devices says what to do, and hold
   set([{ ...chat(310, 'On my computer', 'sample/old-things', 5 * MIN), trusted: true }, chat(311, 'The next one', 'sample/old-things', 6 * MIN), ...there()]);
   await cloud.syncClaudeCloud(); await fetchAll();
   const { cloud: before } = await chatOf(310);
-  assert.match(before.error, /only opens on a trusted device.*claude \/login/); assert.equal(before.trust, true);
+  assert.match(before.error, /only opens on a trusted device.*claude \/login/); assert.equal(before.trust, true); assert.equal(cloud.cloudCount().away, 1, 'Settings doesn’t promise that it comes by itself');
   assert.deepEqual(texts(311), ['you: Question 311', 'claude: Answer 311']);
   change(310, (c) => { c.trusted = false; });
   await post('cloud/fetch', { id: id(310) });

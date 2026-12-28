@@ -117,7 +117,7 @@ function PickFolder({ start, onPick, onClose }) {
   const [at, setAt] = useState(start || '');
   const b = useApi(`browse?path=${encodeURIComponent(at)}`);
   const d = b.data;
-  return html`<${Sheet} title="Choose folder" onClose=${onClose} footer=${html`<button type="button" class="button" onClick=${onClose}>Back</button><button type="button" class="button primary" disabled=${!d} onClick=${() => onPick(d.path)}>Choose ${d?.name || ''}</button>`}>
+  return html`<${Sheet} title="Choose folder" onClose=${onClose} footer=${html`<button type="button" class="button" onClick=${onClose}>Back</button><button type="button" class="button primary" disabled=${!d} onClick=${() => onPick(d.path)}><span class="cut">Choose ${d?.name || ''}</span></button>`}>
     ${d && html`<p class="path">${d.path}</p>`}${b.error && html`<${Failed} error=${b.error} retry=${() => setAt('')} />`}
     <ul class="rows picker">${d?.parent && html`<li><button type="button" class="row slim" onClick=${() => setAt(d.parent)}><${Icon} name="left" /><span class="row-main"><b>${folder(d.parent) || d.parent}</b></span></button></li>`}${d?.folders.map((f) => html`<li key=${f.path}><button type="button" class="row slim" onClick=${() => setAt(f.path)}><${Icon} name="projects" /><span class="row-main"><b>${f.name}</b></span>${f.git && html`<${Logo} name="git" size=${17} label="Git" />`}<${Icon} name="right" size=${16} /></button></li>`)}</ul>${d && !d.folders.length && html`<p class="quiet center">No folders inside.</p>`}${b.loading && html`<${Skeleton} rows=${4} />`}<//>`;
 }
