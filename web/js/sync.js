@@ -6,7 +6,7 @@ import { Avatar, Confirm, Dots, Icon, LitLine, Live, Logo, Segments, Skeleton, S
 
 const Out = ({ href, children, button }) => html`<a class=${button ? 'button' : 'out'} href=${href} target="_blank" rel="noopener noreferrer">${children}<${Icon} name="out" size=${15} /></a>`;
 const Copy = ({ text, done, words }) => html`<span class="command">${words ? html`<span>${text}</span>` : html`<code>${text}</code>`}<button type="button" class="link" onClick=${async () => { await copy(text); toast(done); }}>Copy</button></span>`;
-const WORDS = { live: 'Live', missing: 'Not used yet', error: 'Problem', connecting: 'Connecting', off: 'Off' };
+const WORDS = { live: 'Live', missing: 'Not used yet', error: 'Problem', connecting: 'Connecting', waiting: 'Waiting for Duet', off: 'Off' };
 const date = new Intl.DateTimeFormat(undefined, { month: 'long', day: 'numeric' }), dateYear = new Intl.DateTimeFormat(undefined, { month: 'long', day: 'numeric', year: 'numeric' });
 /** What the row of a source says below its name. */
 const latest = (x) => (x.error ? x.error : x.changedAt ? `Last change ${since(x.changedAt)}` : 'Watching its chats');
@@ -179,20 +179,17 @@ function FreshSite({ d, onDone }) {
 }
 /** Duet writes to a small Claude Code session on this computer. No mailbox and no other account. */
 function FreshDuet({ d }) {
-  const [open, setOpen] = useState(false), [off, setOff] = useState(false), began = useRef(false), st = d.setup || {};
-  if (d.setup) began.current = true;
-  // It waits 20 minutes for Duet. After that you start it again.
-  const over = began.current && !d.on && !d.setup, failed = st.step === 'failed' || over;
+  const [open, setOpen] = useState(false), [off, setOff] = useState(false);
   const go = () => attempt(() => call('duet', { do: 'chats' }));
-  const show = () => { if (!open && !d.on && !d.setup) go(); if (open && d.setup) call('duet', { do: 'cancel' }).catch(() => { /* it ends by itself */ }); setOpen(!open); };
-  const wait = d.on ? (d.last ? null : 'Waiting for Duet’s first note') : over ? 'Nothing came from Duet yet' : failed ? 'That didn’t work' : st.step === 'starting' || !d.setup ? 'Getting ready' : 'Waiting for Duet’s first message';
-  return html`<div class="way"><${LitLine} value=${d.last} class="tall"><span><b>New chats, by themselves</b><small>${d.chat ? html`Last note ${since(d.last)}: <a class="link" href=${`#/chats/${encodeURIComponent(d.chat.id)}`}>${d.chat.title || 'Show the chat'}</a>` : d.on ? 'Connected. The first note comes after Duet’s next reply.' : 'After each reply, Duet sends a short version of it here. Works in its app, at claude.ai/duet and on your phone.'}</small></span>
+  const show = () => { if (!open && !d.on) go(); setOpen(!open); };
+  const wait = d.met ? null : d.state === 'waiting' ? 'Waiting for Duet’s first message' : d.state === 'error' ? 'That didn’t work' : 'Getting ready';
+  return html`<div class="way"><${LitLine} value=${d.last} class="tall"><span><b>New chats, by themselves</b><small>${d.chat ? html`Last note ${since(d.last)}: <a class="link" href=${`#/chats/${encodeURIComponent(d.chat.id)}`}>${d.chat.title || 'Show the chat'}</a>` : !d.on ? 'After each reply, Duet sends a short version of it here. Works in its app, at claude.ai/duet and on your phone.' : d.met ? 'Duet’s message arrived. The first note comes after its next reply.' : 'Nothing from Duet yet. The steps show what to send it.'}</small></span>
       ${d.on && !open ? html`<span class="pair"><${Live} state=${d.state} words=${WORDS} /><button type="button" class="link" aria-expanded="false" onClick=${show}>Steps</button></span>` : html`<button type="button" class="button" aria-expanded=${open} onClick=${show}>${open ? 'Hide steps' : 'Set up'}</button>`}<//>
     ${open && html`<ol class="how">
-      <${Step} n="1" title="Tell Duet once" text="Copy this text and send it to Duet. It asks Duet to send this app a short note after each reply." action=${html`<button type="button" class="button primary" disabled=${!d.on && st.step !== 'waiting' && st.step !== 'other'} onClick=${async () => { await copy(d.text); toast('Text copied. Paste it into Duet.'); }}>Copy the text</button>`}><span class="ways"><${Out} href="https://claude.ai/duet">Open Duet<//></span><//>
+      <${Step} n="1" title="Tell Duet once" text="Copy this text and send it to Duet. It asks Duet to send this app a short note after each reply." action=${html`<button type="button" class="button primary" disabled=${!['waiting', 'live'].includes(d.state)} onClick=${async () => { await copy(d.text); toast('Text copied. Paste it into Duet.'); }}>Copy the text</button>`}><span class="ways"><${Out} href="https://claude.ai/duet">Open Duet<//></span><//>
       <${Step} n="2" title="Always allow it" text="Duet asks if it may message this app. Choose to always allow it, or it asks after every reply. It may first ask you to limit that chat to your trusted devices." />
-      <${Step} n="3" title="Come back here" text="Duet’s first message connects it by itself." action=${wait ? html`<span class="pair" role="status"><small>${wait}</small>${failed ? html`<button type="button" class="button" onClick=${go}>Try again</button>` : html`<${Dots} />`}</span>` : html`<span class="state" data-state="success" role="status"><${Icon} name="check" size=${15} stroke-width="2.2" />Connected</span>`} /></ol>
-      ${!d.on && html`<${DuetTrouble} st=${st} />`}
+      <${Step} n="3" title="Done when it says Connected" text="The app takes Duet’s messages without answering. If Duet tells you it got no reply, look at the line below. That’s what counts."><span class="ways">${wait ? html`<span class="pair" role="status"><small>${wait}</small>${d.state === 'error' ? html`<button type="button" class="button" onClick=${go}>Try again</button>` : html`<${Dots} />`}</span>` : html`<span class="state" data-state="success" role="status"><${Icon} name="check" size=${15} stroke-width="2.2" />Connected</span>`}</span><//></ol>
+      ${d.state === 'error' && html`<${DuetTrouble} st=${{ step: 'failed', trust: d.trust, detail: d.error }} />`}
       <p class="quiet">Writing a note takes Duet a little of your Claude plan. What arrives here costs nothing. While this Mac is off, Claude keeps the notes and delivers them later. Duet can forget one now and then.</p>`}
     ${d.on && html`<div class="line tall"><span class="with-face"><${Avatar} ai="duet" size=${24} /><span><b>Connection</b><small>${d.trust ? 'Claude wants you to sign in once more. Run “claude /login” in Terminal.' : d.error || 'A small Claude Code session on this computer'}</small></span></span><button type="button" class="link danger" onClick=${() => setOff(true)}>Turn off</button></div>`}
     ${off && html`<${Confirm} title="Turn off new Duet chats?" text="This app stops taking Duet’s notes. Chats that already arrived stay. Tell Duet to stop sending them too, so it doesn’t use your plan for nothing." action="Turn off" cancel="Keep on" onClose=${() => setOff(false)} onConfirm=${async () => { await call('duet', { do: 'quiet' }); toast('New Duet chats are off.'); }} />`}

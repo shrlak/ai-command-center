@@ -1,5 +1,5 @@
 // Stands in for the Claude Code session that talks with Claude Duet, and for Duet itself. Same format as the real tool.
-// world().duet: { trust: false, refuses, name, hello: false, listed: false, silent, late, limit, bare, notes: [what Duet writes after its hello], ends: true }
+// world().duet: { trust: false, refuses, name, hello: false, listed: false, silent, late, limit, bare, nameless: it writes without a name and an address, as before you've allowed the way back, notes: [what Duet writes after its hello], ends: true }
 import { createInterface } from 'node:readline';
 import { answer, print, record, stepOf, wait, world } from './script.mjs';
 
@@ -11,9 +11,9 @@ export async function claude(args) {
   const hook = (callback_id, input) => new Promise((ok) => { const request_id = `hook-${++n}`; asked.set(request_id, ok); print({ type: 'control_request', request_id, request: { subtype: 'hook_callback', callback_id, input } }); });
   /** Duet writes to the session. */
   const writes = async (text, name = set().name || 'Duet') => {
-    const got = await hook('in', { hook_event_name: 'UserPromptSubmit', prompt: `Another Claude session sent a message:\n<cross-session-message from="${FROM}" from-name="${name}">\n${text}\n</cross-session-message>` });
+    const got = await hook('in', { hook_event_name: 'UserPromptSubmit', prompt: `Another Claude session sent a message:\n<cross-session-message${set().nameless ? '' : ` from="${FROM}" from-name="${name}"`}>\n${text}\n</cross-session-message>` });
     if (got.decision !== 'block') await record('duet-read', args, text); // a model would have read it, which costs
-    if (!set().bare) print({ type: 'result', subtype: 'success', is_error: false, num_turns: 0, result: `UserPromptSubmit operation blocked by hook:\n${got.reason}`, origin: { kind: 'peer', from: FROM, name, msg_id: `m${++n}`, body: text } });
+    if (!set().bare) print({ type: 'result', subtype: 'success', is_error: false, num_turns: 0, result: `UserPromptSubmit operation blocked by hook:\n${got.reason}`, origin: { kind: 'peer', ...(!set().nameless && { from: FROM, name }), msg_id: `m${++n}`, body: text } });
   };
   /** What Duet does with a message from the session. */
   const reads = async (text) => {

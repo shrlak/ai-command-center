@@ -2,6 +2,12 @@
 
 The app shows the part for its next version under "What's new". Every version needs one.
 
+## 1.8.1
+
+- Claude Duet's messages are taken again. They come without a name until you've allowed the app to write back, and the app waited for you to say who it was. The same goes for Duet's seat in groups
+- The connection for Duet's chats waits as long as it takes. Before, it gave up after 20 minutes
+- The text for Duet now says that the app never answers, so Duet doesn't report that as a failure
+
 ## 1.8.0
 
 - New chats from Claude Duet come in by themselves, as short versions of its replies. Settings, Sync, Duet gives you a text that you send to Duet once, and shows when it's connected

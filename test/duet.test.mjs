@@ -32,7 +32,7 @@ test('its first message connects it, once the app could write back', async () =>
   await until(async () => (await status()).step === 'waiting');
   world({}); await press('cancel'); assert.deepEqual([(await status()).state, (await status()).step], ['not-connected', undefined]);
   await connected();
-  assert.match(calls('duet')[0].prompt, /You have a seat in your user’s group chats.*please don’t answer this message/);
+  assert.match(calls('duet')[0].prompt, /no answer means it has arrived.*a seat in the group chats.*please don’t answer this message/);
   const { args, keys, cwd } = calls('duet-send')[0], after = (name) => args[args.indexOf(name) + 1];
   assert.deepEqual([after('--tools'), after('--model'), after('--permission-mode'), after('--name')], ['SendMessage', 'haiku', 'default', 'AI Command Center']);
   assert.deepEqual(keys, []); assert.equal(path.basename(cwd), 'duet');
@@ -115,7 +115,7 @@ test('a note is read as Duet means it, and nothing else is taken for one', () =>
 test('its chats come in by themselves, one for each channel, and look new', async () => {
   world({ notes: [NOTE('Main thread', 'What’s on today?', 'Two meetings, and a draft that needs your OK.', 'waiting'), NOTE('Lab trip', 'Find a train.', 'Booked the 9:10.', 'done'), NOTE('main thread', 'Move the first one.', 'Moved to 11.', 'done')] });
   await press('forget'); assert.deepEqual([(await own()).on, (await own()).state], [false, 'off']); assert.match((await own()).text, /Note for AI Command Center\nChat: /);
-  await press('chats'); await until(async () => (await list()).length === 2 && (await own()).state === 'live'); await until(async () => (await status()).state === 'ready');
+  await press('chats'); await until(async () => (await list()).length === 2 && (await own()).state === 'live'); await until(async () => (await status()).state === 'ready'); // it could write back, so it has its seat in groups too
   const all = await list(), main = all.find((c) => c.title === 'Main thread'), trip = all.find((c) => c.title === 'Lab trip');
   await until(async () => (await list()).find((c) => c.id === main.id).messages === 4);
   for (const c of [main, trip]) assert.deepEqual([c.source, c.provider, c.status, c.unread], ['duet-live', 'claude', 'waiting', true]);
@@ -140,4 +140,25 @@ test('turned off, it takes no more notes until you turn it on again', async () =
   world({ notes: [NOTE('Main thread', 'Still there?', 'Yes.', 'waiting')] }); await group(); await new Promise((ok) => setTimeout(ok, 400));
   assert.equal((await own()).last, from); assert.equal((await own()).on, false);
   cancelDuet(); await press('chats'); await until(async () => (await own()).last > from); world({});
+});
+test('without a name and an address it’s Duet all the same, and a note is kept', async () => {
+  const { cancelDuet, quietDuet } = await import('../server/duet.mjs'), restart = async () => { quietDuet(); cancelDuet(); await press('forget'); };
+  for (const bare of [false, true]) {
+    await restart(); const before = (await own()).last;
+    world({ nameless: true, bare, listed: false, notes: [NOTE('Nameless', 'Anyone there?', `Yes, ${bare}.`, 'waiting')] });
+    await press('chats'); await until(async () => (await own()).last > before); const now = await own();
+    assert.deepEqual([now.on, now.state, now.seen.name, now.seen.address, now.seen.duet, now.seen.note], [true, 'live', false, false, true, true]);
+    assert.ok(!/Anyone|Yes/.test(JSON.stringify(now.seen)));
+  }
+  // A seat in groups: it needs the way back, which has a step of its own.
+  await restart(); world({ nameless: true, listed: false }); await press('connect'); await until(async () => (await status()).step === 'oneway');
+  await restart(); world({ nameless: true }); await connected(); assert.equal(ofDuet(await group())[0].status, 'done');
+  // Without its number, a nameless message is no answer. Another session with a name of its own isn't Duet.
+  await restart(); world({ name: 'Another session', notes: [NOTE('Stranger', 'Hi', 'Not from Duet.', 'done')] }); await press('chats'); await until(async () => (await own()).seen?.note === false && (await own()).seen.name && !(await own()).seen.duet);
+  await new Promise((ok) => setTimeout(ok, 300)); assert.ok(!(await list()).some((c) => c.title === 'Stranger')); assert.equal((await own()).state, 'waiting'); await restart(); world({});
+});
+test('it waits for Duet as long as it takes, and its text says that no answer is fine', async () => {
+  world({ hello: false }); await press('chats'); await until(async () => (await own()).state === 'waiting');
+  assert.match((await own()).text, /never answers/); assert.deepEqual([(await own()).on, (await own()).met], [true, null]); await press('forget'); assert.equal((await own()).on, false); world({});
+  assert.equal(noteOf(`A message from Duet:\n\n${NOTE('Trip', 'Hi', 'Hello.', 'done')}\n</message>`).status, 'done');
 });

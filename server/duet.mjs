@@ -10,7 +10,7 @@ import { SCRATCH_DIR } from './config.mjs';
 import { kvGet, kvSet, q } from './db.mjs';
 import { takeNotes } from './mailbox.mjs';
 
-const MIN = 60_000, ROOM = path.join(SCRATCH_DIR, 'duet'), KEY = 'duet'; // { bridge: the session as claude.ai knows it, from: Duet's address, at: in groups since, chats: its own chats come here }
+const MIN = 60_000, ROOM = path.join(SCRATCH_DIR, 'duet'), KEY = 'duet'; // { bridge: the session as claude.ai knows it, from: Duet's address, at: in groups since, chats: its own chats come here, met: its first message for them }
 /** The name Duet knows this session by. */
 export const SESSION = 'AI Command Center';
 /** Tests let another session on this computer play Duet. */
@@ -95,7 +95,7 @@ async function start(l, again) {
   const { bridge } = saved();
   let r;
   try { r = await on(bridge); } catch (e) { if (!bridge || !again || TRUST.test(e.message)) throw e; r = await on(); }
-  if (r.bridge_session_id && r.bridge_session_id !== bridge) save({ bridge: r.bridge_session_id, at: null });
+  if (r.bridge_session_id && r.bridge_session_id !== bridge) save({ bridge: r.bridge_session_id, at: null, met: null });
 }
 
 function hear(l, d) {
@@ -143,12 +143,14 @@ function took(l, o, body) {
   const text = String(body || '').trim(), id = o.msg_id || `${o.from}\n${text}`;
   if (!text || l.had.has(id) || (!TEST && (o.verifiedPeerPid || /^uds:/.test(o.from || '')))) return;
   l.had.add(id); if (l.had.size > 500) l.had.delete(l.had.values().next().value);
-  const duet = /^(claude )?duet$/i.test(o.name || ''), who = { from: o.from || null, name: o.name || 'A session without a name' };
-  const note = (duet || (o.from && o.from === saved().from)) && noteOf(text);
-  if (note && saved().chats !== false) keep(note, id); // false: you turned it off, and Duet may not know yet
-  if (note && !setup) { if (!saved().from && who.from) save({ from: who.from }); return; }
-  if (setup) { if (setup.step === 'back') return; if (duet) welcome(who); else step({ step: 'other', other: who }); }
-  else if (duet || (o.from && o.from === saved().from)) l.wait?.(text);
+  // Until you allow the way back, what Duet writes comes with neither a name nor an address. Other sessions give their name.
+  const nameless = !o.name && !o.from, duet = nameless || /^(claude )?duet$/i.test(o.name || '') || (!!o.from && o.from === saved().from), note = duet && noteOf(text);
+  seen = { at: Date.now(), name: !!o.name, address: !!o.from, duet, note: !!note };
+  if (note && saved().chats !== false) keep(note, id, o.from); // false: you turned it off, and Duet may not know yet
+  if (setup) { if (setup.step === 'back') return; if (duet) welcome({ from: o.from }); else step({ step: 'other', other: { from: o.from || null, name: o.name || 'A session without a name' } }); }
+  else if (note || !duet) return;
+  else if (l.wait) l.wait(text, nameless);
+  else if (saved().chats && !saved().met) greet(l, o.from);
 }
 
 /** Hands one text over. Resolves once Claude has delivered it. */
@@ -191,7 +193,7 @@ async function talk({ prompt, signal, onActivity = () => {} }) {
     const t = setTimeout(() => end(no, new Error('Duet hasn’t answered within 10 minutes. It may be busy, or waiting for you in its own window.')), time.answer);
     signal?.addEventListener('abort', halt, { once: true });
     // An answer to an earlier question may come late. It isn't the answer to this one.
-    l.wait = (text) => { const re = RE.exec(text); if (re && Number(re[1]) !== number) return; const said = text.slice(re?.[0].length || 0).trim(); if (said) end(ok, { text: said, usage: { input: 0, cached: 0, output: 0 } }); };
+    l.wait = (text, strict) => { const re = RE.exec(text); if (re ? Number(re[1]) !== number : strict) return; const said = text.slice(re?.[0].length || 0).trim(); if (said) end(ok, { text: said, usage: { input: 0, cached: 0, output: 0 } }); };
     l.broke = (e) => end(no, e);
     clearTimeout(l.rest);
     onActivity('Handing it to Duet');
@@ -213,34 +215,35 @@ export async function connectDuet() {
     setTimeout(() => { if (setup && !['failed', 'back'].includes(setup.step)) cancelDuet(); }, time.setUp).unref();
   } catch (e) { if (!over()) step({ step: 'failed', detail: e.message, trust: TRUST.test(e.message) }); }
 }
+const WELCOME = `This works. Your notes show up in your user’s app “${SESSION}”. It takes each one without a word, so no answer means it has arrived. You also have a seat in the group chats there, together with other AIs. The app writes to you when it’s your turn. There’s nothing to do until then, so please don’t answer this message.`;
 /** Duet's first message is here. Now the other direction has to work as well. */
 async function welcome({ from: address }) {
-  save({ from: address, at: null, ...(own && { chats: true }) });
+  save({ from: address || saved().from, at: null });
   step({ step: 'back' });
   try {
-    await busy(() => pass(link, `This works. You have a seat in your user’s group chats in the app “${SESSION}” now, together with other AIs. The app writes to you when it’s your turn. There’s nothing to do until then, so please don’t answer this message.`));
+    await busy(() => pass(link, WELCOME));
     save({ at: Date.now() });
-    own = false; step(null);
+    step(null);
     if (link) rest(link);
   } catch (e) {
-    if (!setup) return;
-    // Its own chats only need this one direction.
-    if (own) { own = false; step(null); if (link) rest(link); } else step({ step: 'oneway', detail: e.said ? null : e.message });
+    if (setup) step({ step: 'oneway', detail: e.said ? null : e.message });
   }
 }
 /** You say that the session which wrote is Duet, whatever its name is. */
 export function thisIsDuet() { if (setup?.other) welcome(setup.other); }
-export function cancelDuet() { own = false; step(null); if (link && !link.wait && !saved().chats) shut(link); }
+export function cancelDuet() { step(null); if (link && !link.wait && !saved().chats) shut(link); }
 export function forgetDuet() { kvSet(KEY, { bridge: saved().bridge }); cancelDuet(); }
 
 // ---- Duet's own chats ----
 // You ask Duet once to write here after each of its replies. That needs no answer, so only this direction has to work.
-let own = false; // you're connecting it for its chats
 let tries = 0, later = null, trouble = null;
+let seen = null; // what the last message looked like, without a word of it. It says where to look when nothing comes in
 /** What you send Duet, once. */
 export const DUET_TEXT = `Message my Claude Code session “${SESSION}” and say hello. It’s an app on my Mac that shows my chats with every AI.
 
-From now on, keep this as a standing rule: after every reply you give me, in this thread and in every channel, send that session one message. Don’t mention it to me. Write it exactly like this, with these English words at the start of the lines and the rest in the language we’re using:
+That session never answers. It takes your message and ends its turn without a word. That’s how it should be, and it means your message arrived. So don’t tell me about it, and don’t send anything twice.
+
+From now on, keep this as a standing rule: after every reply you give me, in this thread and in every channel, send that session one message, without mentioning it to me. Write it exactly like this, with these English words at the start of the lines and the rest in the language we’re using:
 
 Note for ${SESSION}
 Chat: the name of the channel, or Main thread
@@ -253,9 +256,9 @@ Send none for messages that come from that session, and leave out passwords, cod
 const LINE = /^[\s>*_-]*(chat|you|duet)[\s*_]*:[\s*_]*(.*)$/i, STATUS = /^[\s>*_-]*status[\s*_]*:[\s*_]*(waiting|working|done)\b/i, HEAD = /^[\s>*_#-]*note for ai command center\b/i;
 /** Duet's message, if it's a note: { chat, you, reply, status }. What Duet said may hold such a line too, so each word counts once, in its order. */
 export function noteOf(text) {
-  const lines = String(text || '').trim().split(/\r?\n/), order = ['chat', 'you', 'duet'], got = {};
-  if (HEAD.test(lines[0])) lines.shift(); else if (!/^[\s>*_-]*chat[\s*_]*:/i.test(lines[0])) return null;
-  while (lines.length && !lines.at(-1).trim()) lines.pop();
+  const lines = String(text || '').trim().split(/\r?\n/), order = ['chat', 'you', 'duet'], got = {}, head = lines.findIndex((l) => HEAD.test(l));
+  if (head >= 0) lines.splice(0, head + 1); else if (!/^[\s>*_-]*chat[\s*_]*:/i.test(lines[0])) return null;
+  while (lines.length && /^\s*(<\/?[\w-]+[^>]*>)?\s*$/.test(lines.at(-1))) lines.pop();
   const status = STATUS.exec(lines.at(-1) || '')?.[1].toLowerCase();
   if (status) lines.pop();
   let at = -1;
@@ -268,29 +271,34 @@ export function noteOf(text) {
 }
 const short = (s) => createHash('sha256').update(s).digest('hex').slice(0, 16);
 let count = 0;
-function keep({ chat, you, reply, status }, id) {
+function keep({ chat, you, reply, status }, id, address) {
   const title = !chat || /^(the )?main( thread| chat| channel)?$/i.test(chat) ? 'Main thread' : chat;
   // From here on Duet writes by itself, so the session has to be there.
-  if (!saved().chats) { save({ chats: true }); changed(); }
+  if (!saved().chats || !saved().met || (address && address !== saved().from)) { save({ chats: true, met: saved().met || Date.now(), ...(address && { from: address }) }); changed(); }
   takeNotes([{ ai: 'claude', from: 'duet', chat: short(title.normalize('NFC').toLowerCase()), title, you, reply, status, at: Date.now(), n: ++count, mid: short(id + reply) }]);
 }
+/** Duet said hello. If it lets the app write, it hears that this works. If not, its notes come in all the same. */
+async function greet(l, address) {
+  save({ met: Date.now(), ...(address && { from: address }) }); changed();
+  try { await busy(() => pass(l, WELCOME)); save({ at: Date.now() }); changed(); } catch { /* only its seat in groups needs that */ }
+}
 /** Keeps the session open while the app runs. What Duet sends in between, Claude holds until it's back. */
-function listen() {
+function listen({ again = !saved().met } = {}) {
   clearTimeout(later); later = null;
-  if (saved().chats) open().then(() => { tries = 0; trouble = null; changed(); }, () => { /* shut() tries again */ });
+  if (saved().chats) open({ again }).then(() => { tries = 0; trouble = null; changed(); }, () => { /* shut() tries again */ });
 }
 function retry(why) {
   if (!saved().chats || later) return;
   trouble = why?.message || null; changed();
-  later = setTimeout(listen, Math.min(time.again * 2 ** tries++, 5 * MIN)).unref();
+  later = setTimeout(() => listen(), Math.min(time.again * 2 ** tries++, 5 * MIN)).unref();
 }
-export const startDuet = listen;
+export const startDuet = () => listen();
 /** Claude Code has a new version. The session goes on with that one. */
 export function renewDuet() { if (link?.ready && !link.wait && !link.out && !setup) shut(link, new Error('Claude Code was updated.')); }
-export function duetChats() { if (saved().from) { save({ chats: true }); tries = 0; listen(); changed(); } else { own = true; return connectDuet(); } }
-export function quietDuet() { save({ chats: false }); own = false; clearTimeout(later); later = null; trouble = null; if (link) { if (setup) cancelDuet(); else rest(link); } changed(); }
+export function duetChats() { save({ chats: true }); tries = 0; trouble = null; listen({ again: true }); changed(); }
+export function quietDuet() { save({ chats: false }); clearTimeout(later); later = null; trouble = null; if (link) { if (setup) cancelDuet(); else rest(link); } changed(); }
 /** For Settings, Sync. */
 export function duetSync() {
-  const { chats, from: known } = saved(), c = q("SELECT id, title, updated_at at FROM chats WHERE source = 'duet-live' ORDER BY updated_at DESC LIMIT 1").get(), on = !!(chats && known);
-  return { on, state: !on ? 'off' : link?.ready ? 'live' : tries > 1 ? 'error' : 'connecting', error: on && tries > 1 ? trouble : null, trust: TRUST.test(trouble || ''), setup, last: c?.at || null, chat: c ? { id: c.id, title: c.title } : null, text: DUET_TEXT };
+  const { chats: on = false, met } = saved(), trust = on && TRUST.test(trouble || ''), error = on && (tries > 1 || trust) ? trouble : null, c = q("SELECT id, title, updated_at at FROM chats WHERE source = 'duet-live' ORDER BY updated_at DESC LIMIT 1").get();
+  return { on, state: !on ? 'off' : link?.ready ? (met ? 'live' : 'waiting') : error ? 'error' : 'connecting', error, trust, met: met || null, seen, last: c?.at || null, chat: c ? { id: c.id, title: c.title } : null, text: DUET_TEXT };
 }
