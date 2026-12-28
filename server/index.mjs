@@ -15,6 +15,7 @@ import { limitNow, limitsFor, mayRun } from './limit-store.mjs';
 import * as limits from './limits.mjs';
 import { lookAgain, startLive, syncState } from './live.mjs';
 import * as mail from './mailbox.mjs';
+import { setUpSite, site, startSite, turnOffSite, wakeSite } from './site.mjs';
 import * as places from './places.mjs';
 import * as projects from './projects.mjs';
 import { startRepos } from './repos.mjs';
@@ -167,6 +168,9 @@ const routes = {
   'POST /api/updates/download': () => { appUpdate.checkApp({ fetchIt: true }); return {}; },
   'POST /api/updates/restart': ({ body }) => { need(appUpdate.pendingInstall(), 'No new version is ready.'); restartToUpdate(body.on !== false); return {}; },
   'POST /api/mailbox/off': () => { mail.turnOff(); emit('settings'); return {}; },
+  'GET /api/site': () => site(),
+  'POST /api/site/setup': async ({ body }) => { need(typeof body.text === 'string' && body.text.trim() && body.text.length < 100_000, 'Paste the last two lines of ChatGPT’s answer, “Address” and “Key”.'); try { return await setUpSite(body.text); } catch (e) { throw new Bad(e.message); } finally { emit('settings'); } },
+  'POST /api/site/off': () => { turnOffSite(); emit('settings'); return {}; },
   'POST /api/statusline': ({ body }) => { limits.setStatusLine(!!body.on); emit('settings'); return {}; },
 };
 
@@ -236,8 +240,8 @@ export const updateWhileAway = (who) => appUpdate.whileAway(who, () => busy() ||
 export const { pendingInstall } = appUpdate;
 
 export function startBackground() {
-  limits.mendStatusLine(); startLive(); startRepos(oldRepos, oldLinks).catch((e) => console.error(e)); again.startAgain(); mail.startMailbox(); startToolUpdates(toolChanged); appUpdate.startAppUpdates();
+  limits.mendStatusLine(); startLive(); startRepos(oldRepos, oldLinks).catch((e) => console.error(e)); again.startAgain(); mail.startMailbox(); startSite(); startToolUpdates(toolChanged); appUpdate.startAppUpdates();
   // Leaving properly also stops the tools that are still working.
   for (const s of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.on(s, () => process.exit(0));
 }
-export const wake = mail.wake;
+export const wake = () => { mail.wake(); wakeSite(); };

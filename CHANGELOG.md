@@ -2,6 +2,10 @@
 
 The app shows the part for its next version under "What's new". Every version needs one.
 
+## 1.7.0
+
+- New chats from chatgpt.com, the ChatGPT app and your phone come in by themselves on every ChatGPT plan, Plus too. Settings, Sync, ChatGPT gives you a text that you send to ChatGPT. It makes a private website in your account that passes a short version of each reply on to this app
+
 ## 1.6.5
 
 - Settings, Sync: a very long file name no longer pushes the page out of the window. The same is fixed for long names of chats, folders, repositories, accounts and models on every page, in dialogs and in the model menu

@@ -38,6 +38,7 @@ const DEFAULTS = {
   githubToken: '',
   cloudflareToken: '',
   mailbox: null, // where the websites' notes arrive: { url, keys, account, at }
+  chatgptSite: null, // the same for ChatGPT, as a private Site on the user's account: { key, url, token, at }
   // widget: the floating one on the desktop. widgetTitles, widgetMac: whether it shows chat titles, and memory and network.
   ui: { appearance: 'auto', widget: true, widgetTitles: true, widgetMac: true, menuBar: true },
   may: 'all', // what the AIs may do in a folder, unless a chat has a choice of its own
@@ -81,6 +82,6 @@ export function saveSettings(patch) {
 
 /** What the browser may see: tokens and keys are reported as set or not set, never returned. */
 export function publicSettings() {
-  const { githubToken, cloudflareToken, mailbox, ...rest } = settings();
+  const { githubToken, cloudflareToken, mailbox, chatgptSite, ...rest } = settings();
   return { ...rest, hasGithubToken: !!githubToken, hasCloudflareToken: !!cloudflareToken, hasMailbox: !!mailbox, importDir: IMPORT_DIR, dataDir: DATA_DIR };
 }

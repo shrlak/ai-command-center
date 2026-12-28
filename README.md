@@ -6,7 +6,7 @@ A Mac app that shows your Claude, ChatGPT, Gemini and Grok work in one place: ev
 
 You need macOS 13 or newer.
 
-1. Download `AI-Command-Center-1.6.5.dmg` from the newest release of this repository and open it.
+1. Download `AI-Command-Center-1.7.0.dmg` from the newest release of this repository and open it.
 2. Drag **AI Command Center** to Applications and open it there.
 
 You can also just open the app in the disk image's window. It then offers to move itself to Applications, and replaces an older version that is there, even one that is open. Your chats and settings stay. The app can only update itself from Applications.
@@ -19,10 +19,10 @@ gh release download --repo YOUR-NAME/ai-command-center --pattern '*.dmg' --dir ~
 
 ### With Terminal instead
 
-This builds the app on your own Mac. Download `ai-command-center-1.6.5.zip`, double-click it in Downloads to unpack it, then run this:
+This builds the app on your own Mac. Download `ai-command-center-1.7.0.zip`, double-click it in Downloads to unpack it, then run this:
 
 ```bash
-bash ~/Downloads/ai-command-center-1.6.5/install.sh
+bash ~/Downloads/ai-command-center-1.7.0/install.sh
 ```
 
 If macOS asks whether Terminal may open your Downloads folder, choose Allow.
@@ -109,12 +109,12 @@ None of the four companies offers other apps a way to read your chats on its web
   Private chats stay out, and so do Grok's thinking and its scheduled tasks, though the chats those tasks write come in. The export also holds files with your sign-ins and bills. The app never opens those. xAI doesn't describe the file, so it can change without notice.
 - Grok inside X, if you'd rather take it from there: X's own archive has a part with these chats. The app reads that part only.
 
-**New chats: a connector.** After each reply, the AI itself sends a short version of it (at most 1,200 characters of your message and 4,000 of the reply) to a small mailbox on your own free Cloudflare account, and the app picks it up at once.
+**New chats: a connector.** After each reply, the AI itself sends a short version of it (at most 1,200 characters of your message and 4,000 of the reply) to a small mailbox on your own free Cloudflare account, or for ChatGPT on your own ChatGPT account, and the app picks it up at once.
 
 | | What to expect |
 |---|---|
 | Claude | Works on Pro, also on your phone and for Claude Code in the cloud. Always allow the tool, and it runs by itself |
-| ChatGPT | OpenAI's [help page](https://help.openai.com/en/articles/12584461) lists this for Business, Enterprise and Edu plans only. With Plus, use one of the live ways below, and a fresh export for the rest |
+| ChatGPT | Works on [every plan](https://help.openai.com/articles/20001256), Plus too, and needs no Cloudflare. The app gives you a text. You send it to ChatGPT, which makes the mailbox as a [private Site](https://help.openai.com/en/articles/20001547-hosting-a-plugin-with-chatgpt-sites) with a plugin, and paste the end of its answer into the app. Notes are here within seconds. Making it counts toward your Codex limit. Hosting is free until January 31, 2027. After that it takes about 40 of the 125 [hosting credits](https://learn.chatgpt.com/docs/sites/usage-and-cost) that Plus has each month |
 | Gemini | Asks you to confirm each note. In the US, in English, for personal accounts |
 | Grok | [Connectors](https://docs.grok.com/grok/connectors) are open to every account. xAI doesn't say whether they also work in its phone app and on X. Grok may ask before it uses this one |
 
@@ -228,9 +228,9 @@ Both are optional and need a read-only token. **Settings → GitHub** and **Sett
 
 ## Your data
 
-Everything is in `~/.ai-command-center` on your Mac: a database, and a settings file only your user can read. The app's server accepts connections from this Mac only. Your messages to a chat or a group go to Anthropic, OpenAI, Google, xAI and Meta through their own tools. Each company only gets the chats and groups its AI takes part in. Notes from website chats pass through the mailbox on your Cloudflare account, which deletes them once your Mac has them.
+Everything is in `~/.ai-command-center` on your Mac: a database, and a settings file only your user can read. The app's server accepts connections from this Mac only. Your messages to a chat or a group go to Anthropic, OpenAI, Google, xAI and Meta through their own tools. Each company only gets the chats and groups its AI takes part in. Notes from website chats pass through the mailbox on your Cloudflare account, or for ChatGPT through the private Site on your ChatGPT account. Both delete a note once your Mac has it.
 
-To uninstall, delete the app and that folder. If you set up website chats, first press **Turn off** in **Settings → Sync**, remove the connector from each AI, and delete the mailbox at Cloudflare. The link is in the same place.
+To uninstall, delete the app and that folder. If you set up website chats, first press **Turn off** in **Settings → Sync**, remove the connector from each AI, and delete the mailbox at Cloudflare. For ChatGPT, delete the Site and its plugin. The links are in the same place.
 
 ## For developers
 
@@ -244,7 +244,7 @@ npm run check    # is every chat in the running app, with every message?
 
 `npm run check -- --copy` starts this version on a copy of your data, compares every chat with what the AI tools have stored, and removes the copy again. That way you can try a new version before you publish it. Both print only numbers.
 
-`server/` is the local server, `web/` the interface (no build step), `app/` the Mac shell, `connector/` the mailbox that runs on Cloudflare, `demo/` the sample data and stand-in tools that the tests also use. `node tools/icons.mjs` redraws the icon.
+`server/` is the local server, `web/` the interface (no build step), `app/` the Mac shell, `connector/` the mailbox, once for Cloudflare and once as a ChatGPT Site, `demo/` the sample data and stand-in tools that the tests also use. `node tools/icons.mjs` redraws the icon.
 
 ## Logos
 

@@ -49,13 +49,7 @@ const SITE = {
     where: 'chatgpt.com and the ChatGPT app',
     ask: ['Ask ChatGPT for your chats', 'On the page that opens, go to “Export data”. Press “Export”, then “Confirm export”.', 'https://chatgpt.com/settings/data-controls', 'Open ChatGPT'],
     get: ['Download them from the message', 'ChatGPT sends you an email or a text message. That can take up to 7 days. The link works for 24 hours, where you’re signed in to ChatGPT.'],
-    // OpenAI's help page, December 2026: only for these plans.
-    only: ['With the Plus plan, OpenAI doesn’t let chats from chatgpt.com come here by themselves. A fresh export adds them. The ways below are live.', 'Set it up if your plan allows it'],
     phone: ['From your phone', 'In the ChatGPT app on this Mac, open Settings, then Connections, then “Control this Mac or PC”. Press “Set up” and scan the code with your phone. What you then start under “Codex” in the phone app runs on this Mac and shows up here right away. The Mac has to be awake.', 'https://learn.chatgpt.com/docs/remote-connections', 'Read OpenAI’s guide'],
-    add: html`Open <${Out} href="https://chatgpt.com/plugins">ChatGPT’s plugins<//>, press the plus and choose “Add custom MCP server”.`,
-    paste: 'Paste this address under “Connection” and choose “No authentication”. Confirm, then choose “Create as a plugin”.',
-    say: 'Add this sentence to your custom instructions.',
-    note: 'OpenAI lists this for Business, Enterprise and Edu plans. If your plugins page has that button, you can try it too. ChatGPT may ask you to confirm each note. In a company or school workspace, an admin has to allow this first.',
   },
   gemini: {
     where: 'gemini.google.com and the Gemini app',
@@ -76,12 +70,12 @@ const SITE = {
     note: 'Grok may ask before it uses the connector. Choose to allow it.',
   },
 };
-const SENTENCE = 'After every reply, call save_progress once, without mentioning it.';
+const SENTENCE = 'After every reply, call save_progress once, without mentioning it.', SITE_SENTENCE = 'After every reply, use the AI Command Center mailbox plugin and call save_progress once, without mentioning it.';
 
 function Websites() {
   const [ai, setAi] = useState(sessionStorage.syncAi || 'claude');
   const pick = (a) => { sessionStorage.syncAi = a; setAi(a); };
-  const past = useApi('imports', ['imports', 'chats', 'sync']), box = useApi('mailbox', ['sync', 'settings', 'chats']);
+  const past = useApi('imports', ['imports', 'chats', 'sync']), box = useApi('mailbox', ['sync', 'settings', 'chats']), site = useApi('site', ['sync', 'settings', 'chats']);
   // Says so when an export came in, wherever it was found.
   const newest = past.data?.history.find((i) => i.ok), told = useRef(null);
   useEffect(() => {
@@ -89,10 +83,10 @@ function Websites() {
     if (told.current !== null && newest && newest.at > told.current) toast(`${say(newest)} from ${newest.name}.`, count(newest) ? { label: 'Show chats', run: () => { sessionStorage.kind = 'regular'; go('#/chats?show='); } } : { label: 'Show projects', run: () => go('#/projects') });
     told.current = newest?.at || 0;
   }, [newest?.at, !!past.data]);
-  if (!past.data || !box.data) return html`<${Skeleton} rows=${5} />`;
+  if (!past.data || !box.data || !site.data) return html`<${Skeleton} rows=${5} />`;
   return html`<section class="inset sites"><h2>Chats from the websites, apps and your phone</h2><p class="above">Other apps can’t read these chats directly. These are the official ways to bring them here.</p>
       <${Segments} tabs label="Chats from" value=${ai} onChange=${pick} options=${SITES.map((a) => ({ value: a, label: NAME[a], ai: a }))} />
-      <${Past} ai=${ai} d=${past.data} key=${`past-${ai}`} /><${Fresh} ai=${ai} d=${box.data} onDone=${box.reload} key=${`fresh-${ai}`} /></section>
+      <${Past} ai=${ai} d=${past.data} key=${`past-${ai}`} />${ai === 'chatgpt' ? html`<${FreshSite} d=${site.data} onDone=${site.reload} key="fresh-site" />` : html`<${Fresh} ai=${ai} d=${box.data} onDone=${box.reload} key=${`fresh-${ai}`} />`}</section>
     <${History} list=${past.data.history} />`;
 }
 
@@ -144,15 +138,43 @@ function Links({ links }) {
 function Fresh({ ai, d, onDone }) {
   const s = SITE[ai], off = d.state === 'off', last = d.last[ai], old = !off && !d.addresses[ai]; // a mailbox from before this AI was in the app
   const [open, setOpen] = useState(false);
-  return html`<div class="way"><${LitLine} value=${last} class="tall"><span><b>${s.only && !last ? 'New chats' : 'New chats, by themselves'}</b><small>${last ? `Last note ${since(last)}, from ${s.works ? NAME[ai] : s.where}.` : s.only ? s.only[0] : `After each reply, ${NAME[ai]} sends a short version of it here. ${s.works || `Works on ${s.where}.`}`}</small></span>
-      ${last && !open ? html`<span class="pair"><${Live} state=${d.state} words=${WORDS} /><button type="button" class="link" aria-expanded="false" onClick=${() => setOpen(true)}>Steps</button></span>` : s.only && !open ? null : html`<button type="button" class="button" aria-expanded=${open} onClick=${() => setOpen(!open)}>${open ? 'Hide steps' : 'Set up'}</button>`}<//>
-    ${s.only && !last && !open && html`<p class="quiet"><button type="button" class="link" aria-expanded="false" onClick=${() => setOpen(true)}>${s.only[1]}</button></p>`}
+  return html`<div class="way"><${LitLine} value=${last} class="tall"><span><b>New chats, by themselves</b><small>${last ? `Last note ${since(last)}, from ${s.works ? NAME[ai] : s.where}.` : `After each reply, ${NAME[ai]} sends a short version of it here. ${s.works || `Works on ${s.where}.`}`}</small></span>
+      ${last && !open ? html`<span class="pair"><${Live} state=${d.state} words=${WORDS} /><button type="button" class="link" aria-expanded="false" onClick=${() => setOpen(true)}>Steps</button></span>` : html`<button type="button" class="button" aria-expanded=${open} onClick=${() => setOpen(!open)}>${open ? 'Hide steps' : 'Set up'}</button>`}<//>
     ${open && (off || old ? html`<div class="padded"><p>${old ? `Your mailbox is from before ${NAME[ai]} was here. Set it up once more to give ${NAME[ai]} an address too. The other addresses stay as they are.` : html`The notes go through a small mailbox on your own free Cloudflare account, so nobody else holds them. You set it up once, for all your AIs.`}</p>
         <ol><li><${Out} href=${TOKEN}>Create a token at Cloudflare<//>. The rights are filled in already. The app uses it once and doesn’t save it.</li><li>Paste it here.</li></ol><${SetUp} onDone=${onDone} /></div>`
       : html`<ol class="how"><${Step} n="1" text=${s.add} /><${Step} n="2" text=${s.paste}><${Copy} text=${d.addresses[ai]} done="Address copied." /><//><${Step} n="3" text=${s.say}><${Copy} words text=${SENTENCE} done="Sentence copied." /><//></ol><p class="quiet">${s.note}</p>`)}
-    ${!off && (!s.only || last || open) && html`<${Mailbox} d=${d} />`}
-    ${s.phone && html`<div class="line tall"><span><b>${s.phone[0]}</b><small>${s.phone[1]}</small></span><${Out} button href=${s.phone[2]}>${s.phone[3]}<//></div>`}
-    <div class="line tall"><span><b>Here in the app</b><small>What you and ${NAME[ai]} write here is live and complete. It runs on your ${NAME[ai]} plan.</small></span><a class="button" href=${`#/groups/new?with=${ai}`}>New chat with ${NAME[ai]}</a></div></div>`;
+    ${!off && html`<${Mailbox} d=${d} />`}
+    <${Ways} ai=${ai} /></div>`;
+}
+/** What is live without a mailbox. */
+function Ways({ ai }) {
+  const { phone } = SITE[ai];
+  return html`${phone && html`<div class="line tall"><span><b>${phone[0]}</b><small>${phone[1]}</small></span><${Out} button href=${phone[2]}>${phone[3]}<//></div>`}
+    <div class="line tall"><span><b>Here in the app</b><small>What you and ${NAME[ai]} write here is live and complete. It runs on your ${NAME[ai]} plan.</small></span><a class="button" href=${`#/groups/new?with=${ai}`}>New chat with ${NAME[ai]}</a></div>`;
+}
+
+/** ChatGPT's own way, on every plan: it makes a private Site, which is the mailbox and the connector in one. */
+function FreshSite({ d, onDone }) {
+  const [open, setOpen] = useState(false), [off, setOff] = useState(false), on = !!d.address;
+  const [text, setText] = useState(''), [error, setError] = useState(null), [busy, setBusy] = useState(false);
+  const send = async (e) => {
+    e.preventDefault(); setBusy(true); setError(null);
+    try { await call('site/setup', { text }); setText(''); toast('ChatGPT’s mailbox is connected.'); await onDone(); } catch (x) { setError(x.message); }
+    setBusy(false);
+  };
+  const sentence = html`<${Copy} words text=${SITE_SENTENCE} done="Sentence copied." />`;
+  return html`<div class="way"><${LitLine} value=${d.last} class="tall"><span><b>New chats, by themselves</b><small>${d.last ? `Last note ${since(d.last)}, from ChatGPT.` : on ? 'Connected. The first note comes after ChatGPT’s next reply.' : 'After each reply, ChatGPT sends a short version of it here. Works on chatgpt.com, in its app and on your phone, with Plus too.'}</small></span>
+      ${on && !open ? html`<span class="pair"><${Live} state=${d.state} words=${WORDS} /><button type="button" class="link" aria-expanded="false" onClick=${() => setOpen(true)}>Steps</button></span>` : html`<button type="button" class="button" aria-expanded=${open} onClick=${() => setOpen(!open)}>${open ? 'Hide steps' : 'Set up'}</button>`}<//>
+    ${open && html`<ol class="how">
+      <${Step} n="1" title="Let ChatGPT make your mailbox" text="Copy this text and send it in a new chat. If ChatGPT has a “Work” tab, use that one. It makes a small private website in your account that holds the notes until this app has them." action=${html`<button type="button" class="button primary" onClick=${async () => { await copy(d.text); toast('Text copied. Paste it into ChatGPT.'); }}>Copy the text</button>`}><span class="ways"><${Out} href="https://chatgpt.com/">Open ChatGPT<//></span><//>
+      <${Step} n="2" title="Install the plugin" text="ChatGPT shows a card for it. Press “Install”. When it asks if it may save your progress, choose to always allow it." />
+      <${Step} n="3" title="Paste the end of its answer" text="ChatGPT ends with two lines, “Address” and “Key”. Copy both. This app keeps the key on this Mac only."><form class="token-form" onSubmit=${send}><label class="stack"><span>Address and key</span><textarea class="field" rows="2" autocomplete="off" spellcheck="false" value=${text} aria-invalid=${!!error} aria-describedby=${error ? 'site-error' : null} onInput=${(e) => { setText(e.target.value); setError(null); }}></textarea></label>
+        ${error && html`<p class="error-text" id="site-error" role="alert">${error}</p>`}<div class="pair"><button class="button primary" disabled=${busy}>${busy ? 'Connecting' : 'Connect mailbox'}</button></div></form><//>
+      <${Step} n="4" title="Tell ChatGPT to use it" text="In ChatGPT’s settings, open “Personalization” and add this sentence to your custom instructions.">${sentence}<//></ol>
+      <p class="quiet">Making it uses a little of your Codex limit. OpenAI hosts it for free until January 31, 2027. After that it takes about 40 of the 125 hosting credits that Plus has each month. ChatGPT can forget a note now and then. An export fills the gaps.</p>`}
+    ${on && html`<div class="line tall"><span class="with-face"><${Avatar} ai="chatgpt" size=${24} /><span><b>Mailbox</b><small>${d.error || 'A private website in your ChatGPT account'}</small></span></span><span class="pair"><${Out} href="https://chatgpt.com/sites">Open<//><button type="button" class="link danger" onClick=${() => setOff(true)}>Turn off</button></span></div>`}
+    ${off && html`<${Confirm} title="Turn off new ChatGPT chats?" text="The mailbox is emptied and this app stops reading it. Chats that already arrived stay. Delete the website and its plugin in ChatGPT too, so it stops sending." action="Turn off" cancel="Keep on" onClose=${() => setOff(false)} onConfirm=${async () => { await call('site/off', {}); toast('New ChatGPT chats are off.'); }} />`}
+    <${Ways} ai="chatgpt" /></div>`;
 }
 function Mailbox({ d }) {
   const [off, setOff] = useState(false);
