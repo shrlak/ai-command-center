@@ -201,22 +201,37 @@ function keep({ rows, to }, told) {
       const same = k.lo && meets(k, r), lo = same ? Math.max(k.lo, r.lo) : r.lo, hi = same ? Math.min(k.hi, r.hi) : r.hi;
       // Up to r.hi something can have happened that isn't here yet. The clocks may differ a little.
       const stale = !k.loaded_at || r.hi + 15 * SEC > k.loaded_at;
-      q('UPDATE cloud SET title = ?, lo = ?, hi = ?, place = ?, missed = 0, gone = ?, stale = ? WHERE id = ?').run(r.title, lo, hi, r.n, k.gone === 2 ? 2 : 0, stale ? 1 : 0, k.id);
+      // The list also names archived chats. One that's known to be archived is back once something new happens in it, or if it had left the list before.
+      const back = k.gone === 1 && (k.missed > 0 || !same), gone = back ? 0 : k.gone;
+      q('UPDATE cloud SET title = ?, lo = ?, hi = ?, place = ?, missed = 0, gone = ?, stale = ? WHERE id = ?').run(r.title, lo, hi, r.n, gone, stale ? 1 : 0, k.id);
       const before = q('SELECT title FROM chats WHERE id = ?').get(chatId(k.id));
       show(k, r.title, Math.min(to, (lo + hi) / 2));
-      if (k.gone === 1) q('UPDATE chats SET done_at = NULL WHERE id = ?').run(chatId(k.id));
-      if (k.gone === 1 || (k.gone !== 2 && before?.title !== r.title)) news++;
+      if (back) q('UPDATE chats SET done_at = NULL WHERE id = ?').run(chatId(k.id));
+      if (back || (k.gone !== 2 && before?.title !== r.title)) news++;
     }
     // A chat that ought to stand in the list and doesn't was archived or deleted at claude.ai. Once can be a hiccup.
     const last = rows.at(-1), few = known.filter((k) => !k.gone).length <= 20 && rows.length < 20;
     if (rows.every((r) => r.remote || of.has(r))) for (const k of known) {
-      if (k.gone || here.has(k.id) || !(few || (last && k.lo > last.hi))) continue;
+      if (k.gone === 2 || here.has(k.id) || !(few || (last && k.lo > last.hi))) continue;
+      if (k.gone) { if (!k.missed) q('UPDATE cloud SET missed = 1 WHERE id = ?').run(k.id); continue; }
       const missed = k.missed + 1;
       q('UPDATE cloud SET missed = ?, gone = ? WHERE id = ?').run(missed, missed > 1 ? 1 : 0, k.id);
       if (missed > 1) { q('UPDATE chats SET done_at = ? WHERE id = ?').run(to, chatId(k.id)); news++; }
     }
   });
   return news;
+}
+
+/** Claude Code has just said that this chat is archived, so it counts as done here. */
+function archived(id) {
+  q('UPDATE cloud SET gone = 1, missed = 0 WHERE id = ? AND gone = 0').run(id);
+  q('UPDATE chats SET done_at = ? WHERE id = ?').run(Date.now(), chatId(id));
+}
+// Up to version 1.8.1, a chat whose last reply was cut off got the time at which the app fetched it, over and over. Its real time is that of its last message.
+if (!kvGet('cloud-times')) {
+  q(`UPDATE chats SET updated_at = COALESCE((SELECT MAX(m.ts) FROM messages m WHERE m.chat_id = chats.id AND m.ts <= c.hi + 60000), c.hi)
+     FROM cloud c WHERE c.id = chats.native_id AND chats.source = ? AND c.loaded_at IS NOT NULL AND chats.updated_at > c.hi + 60000`).run(CLOUD);
+  kvSet('cloud-times', true);
 }
 
 let askAgain = 0;
@@ -283,9 +298,10 @@ async function load(k, fresh = true) {
   let cut = false;
   const chat = { id, source: CLOUD, nativeId: k.id }, before = looksLike(id);
   try {
-    // Only what comes from the cloud is part of the chat. The rest Claude Code writes down while it brings the chat over.
+    // Only what comes from the cloud is part of the chat. The rest Claude Code writes down while it brings the chat over. Some of that looks like it came from
+    // the cloud too, for example after a reply that was cut off, and only its time gives it away. Counting it would make an old chat look busy for good.
     const s = await readWhole(file, chat, (d) => {
-      if (d.remoteSourced !== true) return null;
+      if (d.remoteSourced !== true || Date.parse(d.timestamp) >= from) return null;
       if (d.isCompactSummary || d.subtype === 'compact_boundary') cut = true;
       return { ...d, cwd: undefined, gitBranch: undefined };
     });
@@ -368,6 +384,7 @@ export async function sendToCloud(id, text, signal) {
   const r = await ask(id, ['-p', '--cloud', id, '--output-format', 'json'], { cwd: room(), input: text, timeout: MIN, signal });
   const a = parseLine(lastLine(r.stdout, Infinity)), says = a?.error || lastLine(r.stderr);
   if (a?.ok) return;
+  if (/is archived/i.test(says)) archived(id);
   if (/is archived/i.test(says)) throw Object.assign(new Error('This chat is archived at claude.ai, so nothing can be added to it.'), { gone: true });
   const why = reasonOf(says || '');
   throw Object.assign(problem(why, why === 'trusted' ? says : ''), { gone: why === 'gone' });

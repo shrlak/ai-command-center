@@ -1,5 +1,5 @@
 // Stands in for Claude Code's chats in the cloud: the list, bringing a chat over, and writing into one. Same screens and files as the real tool.
-// ACC_FAKE_CLOUD is a file with { chats: [{ id, title, repo, branch, archived, trusted, remote, updated, cut, lines: [{ by, text, at, midway, cut }], next }] }. next: what Claude answers next.
+// ACC_FAKE_CLOUD is a file with { chats: [{ id, title, repo, branch, archived, trusted, listed (archived, and still in the list), remote, updated, cut, lines: [{ by, text, at, midway, cut }], next }] }. next: what Claude answers next.
 import { randomUUID } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -31,7 +31,7 @@ async function list(args) {
   let trust = w.trust ? 2 : 0, at = 0, sent = false;
   process.stdin.setRawMode?.(true);
   if (w.screen) { draw(...w.screen); setInterval(() => {}, 1000); return; }
-  const rows = read().chats.filter((c) => !c.archived).sort((a, b) => moved(b) - moved(a)).slice(0, 20), names = rows.map((c) => ago(Date.now() - moved(c))), far = rows.some((c) => c.remote);
+  const rows = read().chats.filter((c) => !c.archived || c.listed).sort((a, b) => moved(b) - moved(a)).slice(0, 20), names = rows.map((c) => ago(Date.now() - moved(c))), far = rows.some((c) => c.remote);
   const show = () => {
     if (trust) return draw('─'.repeat(process.stdout.columns || 80), ' Trust this folder?', '', ` ${process.cwd()}`, '', ' Files here can run code without asking.', '', ` ${trust === 2 ? '❯' : ' '} No, exit`, ` ${trust === 2 ? ' ' : '❯'} Yes, I trust this folder`, '', ' enter to confirm · esc to cancel');
     if (w.fails) return draw('', '  ✘ Couldn’t load cloud sessions'.replace('’', '\''), '    Unable to connect. Check your internet connection.', '  r to retry · esc to cancel');
@@ -72,6 +72,8 @@ function bring(id, args) {
     if (l.midway) return of({ type: 'attachment', attachment: { type: 'queued_command', prompt: l.text, commandMode: 'prompt', origin: { kind: 'human' } }, ...base });
     return of(l.by === 'you' ? { type: 'user', message: { role: 'user', content: l.text }, ...base } : { type: 'assistant', message: { id: `m${i}`, role: 'assistant', model: 'claude-sample', stop_reason: l.more ? 'tool_use' : 'end_turn', content: [{ type: 'text', text: l.text }] }, ...base });
   });
+  // After a reply that was cut off, the real tool adds a line with the time of right now that looks like it came from the cloud.
+  if (c.lines.at(-1).more) lines.push(of({ type: 'user', isMeta: true, uuid: randomUUID(), remoteSourced: true, timestamp: new Date().toISOString(), message: { role: 'user', content: 'Continue from where you left off.' } }));
   // What the real tool adds by itself when it brings a chat over. It isn't part of the chat.
   lines.push(of({ type: 'user', isMeta: true, uuid: randomUUID(), timestamp: new Date().toISOString(), message: { role: 'user', content: 'This session is being continued from another machine.' } }), of({ type: 'user', uuid: randomUUID(), timestamp: new Date().toISOString(), message: { role: 'user', content: '<command-name>/usage</command-name>' } }));
   fs.mkdirSync(path.dirname(file), { recursive: true });

@@ -126,14 +126,18 @@ test('says why a message didn’t arrive', async () => {
 });
 
 test('an archived chat counts as done, and comes back', async () => {
+  assert.equal(getChat(id(2)).chat.status, 'done', 'Claude Code has just said so');
+  change(3, (c) => { c.archived = true; });
   await cloud.syncClaudeCloud();
-  assert.notEqual(getChat(id(2)).chat.status, 'done', 'once can be a hiccup');
+  assert.notEqual(getChat(id(3)).chat.status, 'done', 'once can be a hiccup');
   await cloud.syncClaudeCloud();
-  assert.equal(getChat(id(2)).chat.status, 'done');
-  assert.deepEqual([(await chatOf(2)).same, (await chatOf(2)).cloud.gone], [false, true]);
-  change(2, (c) => { c.archived = false; });
+  for (const n of [2, 3]) {
+    assert.equal(getChat(id(n)).chat.status, 'done');
+    assert.deepEqual([(await chatOf(n)).same, (await chatOf(n)).cloud.gone], [false, true]);
+    change(n, (c) => { c.archived = false; });
+  }
   await cloud.syncClaudeCloud();
-  assert.equal(getChat(id(2)).chat.status, 'waiting');
+  for (const n of [2, 3]) assert.equal(getChat(id(n)).chat.status, 'waiting');
 });
 
 test('a chat under Remote Control in the list doesn’t keep the others from coming in', async () => {
@@ -149,6 +153,20 @@ test('a chat under Remote Control in the list doesn’t keep the others from com
   change(51, (c) => { c.archived = true; }); await cloud.syncClaudeCloud(); await cloud.syncClaudeCloud();
   assert.equal(getChat(id(51)).chat.status, 'done');
   set(before); q('DELETE FROM cloud WHERE id = ?').run(sid(51));
+});
+
+test('a chat whose last reply was cut off doesn’t look busy for good, and archived stays archived', async () => {
+  const before = there(), at = Date.now() - 3 * HOUR;
+  set([...before, { ...chat(60, 'Cut off', null, 3 * HOUR, ['you', 'Do it.'], ['claude', 'On it.', { more: true }]) }]);
+  await cloud.syncClaudeCloud(); await fetchAll();
+  const c = () => getChat(id(60)).chat; assert.equal(texts(60).length, 2); assert.ok(Math.abs(c().updatedAt - at) < 5 * MIN, 'the time of its last message, not of fetching it'); assert.equal(c().status, 'waiting');
+  // Claude Code still lists it once it's archived. Writing in it tells.
+  change(60, (x) => { x.archived = x.listed = true; });
+  await assert.rejects(cloud.sendToCloud(sid(60), 'Hello?'), /is archived at claude.ai/); assert.equal(c().status, 'done');
+  await cloud.syncClaudeCloud(); await cloud.syncClaudeCloud(); assert.equal(c().status, 'done', 'being in the list says nothing');
+  change(60, (x) => { x.archived = false; x.lines.push({ by: 'you', text: 'Go on.', at: Date.now() - 2000 }, { by: 'claude', text: 'Done.', at: Date.now() - 1000 }); });
+  await cloud.syncClaudeCloud(); await fetchAll(); assert.equal(c().status, 'waiting', 'something new happened, so it’s back');
+  set(before); q('DELETE FROM cloud WHERE id = ?').run(sid(60)); q('DELETE FROM chats WHERE id = ?').run(id(60));
 });
 
 test('takes a list of older chats, and fetches those one by one', async () => {

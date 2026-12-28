@@ -101,7 +101,7 @@ test('when one of them reaches a limit, the group says when it goes on, and then
 
 test('Duet’s own chats: set up in Sync, found with their own filter', NEEDS, async () => {
   put(process.env.ACC_FAKE_WORLD, { duet: { notes: ['Note for AI Command Center\nChat: Main thread\nYou: What’s on today?\nDuet: Two meetings, and a draft that needs your OK.\nStatus: done'] } }); await a.post('duet', { do: 'forget' });
-  const p = await open('#/settings/sync'); await p.click('Duet', '.sites'); await p.see('After each reply, Duet sends a short version of it here.', 'main'); await p.click('Set up', '.way'); await p.see('Tell Duet once', '.how');
+  const p = await open('#/settings/sync'); await p.click('Duet', '.sites'); await p.see('After each reply, Duet sends a short version of it here.', 'main'); await p.click('Set up', '.way'); await p.see('Tell Duet', '.how');
   await p.see('Connected', '.how'); await p.see('Last note', '.way'); await p.click('Main thread', '.way'); await p.see('Two meetings, and a draft that needs your OK.', '.thread'); await p.see('Claude Duet', '.thread-title');
   await p.see('Duet sent only a short version of its replies', '.foot'); await p.run(() => { location.hash = '#/chats'; }); await p.click('Duet', '.ai-filter'); await p.see('Main thread', 'aside');
   const rows = () => p.run(() => [...document.querySelectorAll('aside .row')].map((e) => e.dataset.ai)); await p.until(async () => { const r = await rows(); return r.length === 1 && r[0] === 'duet'; });

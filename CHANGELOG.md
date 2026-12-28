@@ -2,6 +2,14 @@
 
 The app shows the part for its next version under "What's new". Every version needs one.
 
+## 1.8.2
+
+- Settings, Sync, Duet says Connected as soon as anything from Duet arrives, also when it came while you were setting up its seat in groups
+- The text and the steps for Duet match how it works: the card with "Always allow messages", and each channel on its own
+- One message from Duet can hold several notes, so one card can cover more than one chat
+- Claude Code cloud chats no longer say Working for good. Chats whose last reply was cut off counted as active each time the app looked, also after you had archived them. Wrong times that are already there are put right once
+- An archived cloud chat stays Done, even while Claude Code still lists it
+
 ## 1.8.1
 
 - Claude Duet's messages are taken again. They come without a name until you've allowed the app to write back, and the app waited for you to say who it was. The same goes for Duet's seat in groups

@@ -9,7 +9,7 @@ process.env.ACC_FAKE_SPEED = '0.03'; process.env.ACC_PACE = '0.1';
 const a = await app();
 const { startBackground } = await import('../server/index.mjs');
 const { kvGet } = await import('../server/db.mjs');
-const { forgetDuet, noteOf } = await import('../server/duet.mjs'), { inUse, providerBin } = await import('../server/cli.mjs');
+const { forgetDuet, noteOf, notesOf } = await import('../server/duet.mjs'), { inUse, providerBin } = await import('../server/cli.mjs');
 after(forgetDuet);
 const { LOGGER } = await import('../demo/fakes/script.mjs');
 startBackground();
@@ -110,6 +110,7 @@ test('a note is read as Duet means it, and nothing else is taken for one', () =>
   assert.deepEqual(noteOf(NOTE('Main thread', 'Is Friday free?', 'Yes, all day.', 'waiting')), { chat: 'Main thread', you: 'Is Friday free?', reply: 'Yes, all day.', status: 'waiting' });
   assert.deepEqual(noteOf('**Note for AI Command Center**\n\n**Chat:** 실험실\n**You:** 일정 알려줘\n**Duet:** 두 가지가 있어요.\n\n- 9시 회의\n- You: 발표\n**Status:** done\n'), { chat: '실험실', you: '일정 알려줘', reply: '두 가지가 있어요.\n\n- 9시 회의\n- You: 발표', status: 'done' });
   assert.equal(noteOf('Chat: Trip\nDuet: Booked.').chat, 'Trip'); assert.equal(noteOf(NOTE('A', '', 'Status: fine\nMore.')).reply, 'Status: fine\nMore.');
+  assert.deepEqual(notesOf(`Three at once:\n\n${NOTE('A', '1', 'One.', 'done')}\n\n${NOTE('B', '', 'Two\nlines.')}\n${NOTE('A', '3', 'Three.', 'working')}`).map((n) => [n.chat, n.reply, n.status]), [['A', 'One.', 'done'], ['B', 'Two\nlines.', undefined], ['A', 'Three.', 'working']]); assert.deepEqual(notesOf('Hello.'), []);
   for (const x of ['Hello from Duet.', 'Re 1234\n\nChat: no', 'Note for AI Command Center', '', null]) assert.equal(noteOf(x), null);
 });
 test('its chats come in by themselves, one for each channel, and look new', async () => {
@@ -152,6 +153,7 @@ test('without a name and an address it’s Duet all the same, and a note is kept
   }
   // A seat in groups: it needs the way back, which has a step of its own.
   await restart(); world({ nameless: true, listed: false }); await press('connect'); await until(async () => (await status()).step === 'oneway');
+  await press('chats'); await until(async () => (await own()).state === 'live'); // the hello counts for its chats too
   await restart(); world({ nameless: true }); await connected(); assert.equal(ofDuet(await group())[0].status, 'done');
   // Without its number, a nameless message is no answer. Another session with a name of its own isn't Duet.
   await restart(); world({ name: 'Another session', notes: [NOTE('Stranger', 'Hi', 'Not from Duet.', 'done')] }); await press('chats'); await until(async () => (await own()).seen?.note === false && (await own()).seen.name && !(await own()).seen.duet);

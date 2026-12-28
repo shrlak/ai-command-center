@@ -144,9 +144,9 @@ function took(l, o, body) {
   if (!text || l.had.has(id) || (!TEST && (o.verifiedPeerPid || /^uds:/.test(o.from || '')))) return;
   l.had.add(id); if (l.had.size > 500) l.had.delete(l.had.values().next().value);
   // Until you allow the way back, what Duet writes comes with neither a name nor an address. Other sessions give their name.
-  const nameless = !o.name && !o.from, duet = nameless || /^(claude )?duet$/i.test(o.name || '') || (!!o.from && o.from === saved().from), note = duet && noteOf(text);
-  seen = { at: Date.now(), name: !!o.name, address: !!o.from, duet, note: !!note };
-  if (note && saved().chats !== false) keep(note, id, o.from); // false: you turned it off, and Duet may not know yet
+  const nameless = !o.name && !o.from, duet = nameless || /^(claude )?duet$/i.test(o.name || '') || (!!o.from && o.from === saved().from), notes = duet ? notesOf(text) : [], note = notes.length > 0;
+  seen = { at: Date.now(), name: !!o.name, address: !!o.from, duet, note };
+  if (saved().chats !== false) for (const n of notes) keep(n, id, o.from); // false: you turned it off, and Duet may not know yet
   if (setup) { if (setup.step === 'back') return; if (duet) welcome({ from: o.from }); else step({ step: 'other', other: { from: o.from || null, name: o.name || 'A session without a name' } }); }
   else if (note || !duet) return;
   else if (l.wait) l.wait(text, nameless);
@@ -218,7 +218,7 @@ export async function connectDuet() {
 const WELCOME = `This works. Your notes show up in your user’s app “${SESSION}”. It takes each one without a word, so no answer means it has arrived. You also have a seat in the group chats there, together with other AIs. The app writes to you when it’s your turn. There’s nothing to do until then, so please don’t answer this message.`;
 /** Duet's first message is here. Now the other direction has to work as well. */
 async function welcome({ from: address }) {
-  save({ from: address || saved().from, at: null });
+  save({ from: address || saved().from, at: null, met: saved().met || Date.now() });
   step({ step: 'back' });
   try {
     await busy(() => pass(link, WELCOME));
@@ -243,7 +243,9 @@ export const DUET_TEXT = `Message my Claude Code session “${SESSION}” and sa
 
 That session never answers. It takes your message and ends its turn without a word. That’s how it should be, and it means your message arrived. So don’t tell me about it, and don’t send anything twice.
 
-From now on, keep this as a standing rule: after every reply you give me, in this thread and in every channel, send that session one message, without mentioning it to me. Write it exactly like this, with these English words at the start of the lines and the rest in the language we’re using:
+From now on, after every reply you give me in this chat, send that session one message. If you need my OK, show me the card. I’ll turn on “Always allow messages” there, so you don’t have to ask each time.
+
+If you have something to catch up on, put several notes into one message, one below the other. Write each note exactly like this, with these English words at the start of the lines and the rest in the language we’re using:
 
 Note for ${SESSION}
 Chat: the name of the channel, or Main thread
@@ -254,6 +256,12 @@ Status: waiting if it’s my turn, working if you’re still on it, done if noth
 Send none for messages that come from that session, and leave out passwords, codes and card numbers.`;
 
 const LINE = /^[\s>*_-]*(chat|you|duet)[\s*_]*:[\s*_]*(.*)$/i, STATUS = /^[\s>*_-]*status[\s*_]*:[\s*_]*(waiting|working|done)\b/i, HEAD = /^[\s>*_#-]*note for ai command center\b/i;
+/** One message may hold several notes, one below the other. */
+export function notesOf(text) {
+  const lines = String(text || '').split(/\r?\n/), parts = [[]];
+  for (const l of lines) { if (HEAD.test(l)) parts.push([]); parts.at(-1).push(l); }
+  return (parts.length > 1 ? parts.slice(1) : parts).map((p) => noteOf(p.join('\n'))).filter(Boolean);
+}
 /** Duet's message, if it's a note: { chat, you, reply, status }. What Duet said may hold such a line too, so each word counts once, in its order. */
 export function noteOf(text) {
   const lines = String(text || '').trim().split(/\r?\n/), order = ['chat', 'you', 'duet'], got = {}, head = lines.findIndex((l) => HEAD.test(l));
