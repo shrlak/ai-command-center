@@ -6,6 +6,7 @@ import { after, test } from 'node:test';
 import { stepOf } from '../demo/fakes/script.mjs';
 import { SEATS, WORK, app, put, until } from './helper.mjs';
 
+process.env.ACC_FAKE_TALK = '0'; // first thoughts, then nothing to add
 const a = await app();
 process.env.ACC_FAKE_WORLD = path.join(a.dir, 'world.json');
 after(() => { delete process.env.ACC_FAKE_WORLD; });
@@ -27,7 +28,7 @@ const as = (id, text) => seats.map((s) => (s.provider === id ? { ...s, ...pick(t
 const TOLD = { claude: 'sonnet high', chatgpt: 'gpt-9.6-mini medium', gemini: 'gemini-9-carbon-low' };
 /** The model and the level a tool was started with, or nothing for the usual ones. */
 const given = ({ id, args }) => { const of = (o) => { const at = args.indexOf(o); return at < 0 ? null : args[at + 1]; }; return [of(id === 'chatgpt' ? '-m' : '--model'), of('--effort') || args.map((x) => x.match(/^model_reasoning_effort="(\w+)"$/)?.[1]).find(Boolean)].filter(Boolean).join(' '); };
-const group = async (more = {}) => a.idle((await a.post('rooms', { seats, rounds: 0, lead: 'claude', text: WORK, ...more })).id);
+const group = async (more = {}) => a.idle((await a.post('rooms', { seats, lead: 'claude', text: WORK, ...more })).id);
 
 const row = (value, displayName, description, more) => ({ value, displayName, description, ...more });
 const levels = (...ids) => ids.map((id) => ({ id, name: { low: 'Low', medium: 'Medium', high: 'High', xhigh: 'Extra high', max: 'Max' }[id] }));
@@ -95,7 +96,7 @@ test('if a tool can’t say, its last list stays. Claude always has Opus, Sonnet
 test('the picked model is asked in every step, by all three, with its level', async () => {
   const projectId = (await a.get('state')).projects.find((p) => p.name === 'Sensor logger').id, from = a.calls().length;
   for (const lead of Object.keys(PICK)) {
-    const { id } = await group({ rounds: 1, lead, projectId });
+    const { id } = await group({ lead, projectId });
     await a.post('room/apply', { id, provider: lead });
     await a.idle(id);
   }
@@ -105,7 +106,7 @@ test('the picked model is asked in every step, by all three, with its level', as
 });
 
 test('a change counts from the next reply, and the usual one names no model', async () => {
-  const from = a.calls().length, { id } = await a.post('rooms', { seats, rounds: 1, lead: 'claude', text: WORK });
+  const from = a.calls().length, { id } = await a.post('rooms', { seats, lead: 'claude', text: WORK });
   await until(() => a.calls().slice(from).some((c) => c.id === 'claude' && stepOf(c.prompt) === 'discussion'));
   await a.post('room/update', { id, seats: as('claude', 'haiku') });
   await a.idle(id);
@@ -133,14 +134,14 @@ test('the next group starts with the models you picked last, wherever that was',
 
 test('what you typed in as text in an older version becomes the model it stands for', async () => {
   const typed = [{ ...SEATS[0], model: 'Opus 9.5' }, { ...SEATS[1], model: 'GPT-9.6' }, { ...SEATS[2], model: 'gemini-9-helium-low' }];
-  kvSet('last-seats', { seats: typed, rounds: 1, lead: 'claude' });
+  kvSet('last-seats', { seats: typed, lead: 'claude' });
   assert.deepEqual(await setup(), { claude: 'claude-opus-9-5', chatgpt: '', gemini: 'gemini-9-helium low' }, 'the usual one needs no name');
   const { id } = await group(), from = a.calls().length;
   q('UPDATE rooms SET seats = ? WHERE id = ?').run(JSON.stringify(typed), id);
   await a.post('room/say', { id, text: '@claude @chatgpt @gemini Anything else?' });
   await a.idle(id);
   assert.deepEqual(a.calls().slice(from).map((c) => `${c.id}: ${given(c)}`).sort(), ['chatgpt: gpt-9.6 medium', 'claude: claude-opus-9-5 high', 'gemini: gemini-9-helium-low']);
-  kvSet('last-seats', { seats: [{ ...SEATS[0], model: '“Opus”; rm' }], rounds: 1, lead: 'claude' });
+  kvSet('last-seats', { seats: [{ ...SEATS[0], model: '“Opus”; rm' }], lead: 'claude' });
   assert.deepEqual(await setup(), { claude: '' }, 'something no tool has is no reason to fail');
 });
 
@@ -151,7 +152,7 @@ test('a model that isn’t on the list stays picked', async () => {
   assert.equal((await a.get(`room?id=${id}`)).seats[0].model, 'claude-opus-8-8');
   assert.equal((await setup()).claude, 'claude-opus-8-8');
   assert.equal(given(a.calls().slice(from).find((c) => c.id === 'claude')), 'claude-opus-8-8');
-  await assert.rejects(a.post('rooms', { seats: as('claude', '--resume'), rounds: 0, lead: 'claude', text: WORK }), /characters/);
+  await assert.rejects(a.post('rooms', { seats: as('claude', '--resume'), lead: 'claude', text: WORK }), /characters/);
 });
 
 test('a tool that doesn’t accept the model: one plain sentence, and another model works', async () => {
@@ -177,6 +178,6 @@ test('if Claude Code switches to another model by itself, the reply says so', as
   const note = 'Switched to Opus 9.5 because Opus 9.6 is not available';
   world({ claude: { switched: note } });
   const r = await group();
-  assert.deepEqual(r.messages.filter((m) => m.author !== 'you').map((m) => [m.author, m.detail?.note || null]), [['claude', note], ['chatgpt', null], ['gemini', null], ['claude', note]]);
+  assert.deepEqual(r.messages.filter((m) => m.author !== 'you' && m.text).map((m) => [m.author, m.detail?.note || null]), [['claude', note], ['chatgpt', null], ['gemini', null], ['claude', note]]);
   world();
 });

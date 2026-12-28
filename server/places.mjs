@@ -58,7 +58,7 @@ export async function changesIn(dir) {
 }
 
 /** Asks a service on the internet. No answer at all becomes a plain sentence. */
-const ask = (name, url, headers) => fetch(url, { headers, signal: AbortSignal.timeout(20_000) }).catch(() => { throw new Error(`${name} can’t be reached right now.`); });
+const ask = (name, url, headers, body) => fetch(url, { headers, ...(body && { method: 'POST', body }), signal: AbortSignal.timeout(20_000) }).catch(() => { throw new Error(`${name} can’t be reached right now.`); });
 
 // ---- GitHub ----
 const GITHUB = process.env.ACC_GITHUB_API || 'https://api.github.com';
@@ -66,7 +66,7 @@ let ghState = null, ghToken = null, ghPause = 0;
 const answers = new Map(); // path → what GitHub said last, with its tag
 
 /** The saved token, or else the one the GitHub command-line tool gives to other programs of the same person. It stays in memory. */
-async function githubToken() {
+export async function githubToken() {
   const saved = settings().githubToken;
   if (saved) return saved;
   if (ghToken && Date.now() - ghToken.at < 10 * 60_000) return ghToken.value;
@@ -147,10 +147,22 @@ export async function repoInfo(name) {
 const CF = process.env.ACC_CLOUDFLARE_API || 'https://api.cloudflare.com/client/v4';
 let cfCache = null;
 
-async function cf(p) {
+const cfAsk = (p, body) => {
   const token = settings().cloudflareToken;
   if (!token) throw new Error('Cloudflare isn’t connected.');
-  const r = await ask('Cloudflare', CF + p, { authorization: `Bearer ${token}` });
+  return ask('Cloudflare', CF + p, { authorization: `Bearer ${token}`, ...(body && { 'content-type': 'application/json' }) }, body && JSON.stringify(body));
+};
+/** The code of a Worker: one file or several in one answer. */
+export async function cfFiles(p) {
+  const r = await cfAsk(p), kind = r.headers.get('content-type') || '';
+  if (!r.ok) throw new Error(r.status === 403 ? 'The Cloudflare token doesn’t have permission for this.' : `Cloudflare answered with an error (${r.status}).`);
+  if (!kind.startsWith('multipart/form-data')) return [{ name: 'worker.js', data: Buffer.from(await r.arrayBuffer()) }];
+  const files = [];
+  for (const [name, v] of await r.formData()) files.push({ name: (typeof v === 'string' ? name : v.name || name).replace(/^[/\\]+/, ''), data: typeof v === 'string' ? v : Buffer.from(await v.arrayBuffer()) });
+  return files;
+}
+export async function cf(p, body) {
+  const r = await cfAsk(p, body);
   const d = await r.json().catch(() => null);
   if (!r.ok || !d?.success) throw new Error(r.status === 401 || r.status === 400 ? 'Cloudflare didn’t accept the token.' : r.status === 403 ? 'The Cloudflare token doesn’t have permission for this.' : d?.errors?.[0]?.message || `Cloudflare answered with an error (${r.status}).`);
   return d.result;

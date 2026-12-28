@@ -1,6 +1,7 @@
 // Stands in for Codex in the demo and the tests. Same output format as the real tool.
 import { createInterface } from 'node:readline';
 import { answer, broken, edit, outOf, print, readAll, record, refused, signedOut, update, versionOf, wait, world, works } from './script.mjs';
+import { CODEX } from './extras.mjs';
 import { CHATGPT } from './models.mjs';
 import * as resume from './resume.mjs';
 const args = process.argv.slice(2);
@@ -23,6 +24,7 @@ else if (args[0] === 'app-server') {
     else if (out && m.method === 'account/rateLimits/read') print({ id: m.id, error: { code: -32600, message: 'codex account authentication required to read rate limits' } });
     else if (m.method === 'project/list') { const all = world().chatgpt?.projects, from = Number(m.params?.cursor) || 0; if (all) print({ id: m.id, result: { data: all.slice(from, from + 2), nextCursor: from + 2 < all.length ? String(from + 2) : null } }); else print({ id: m.id, error: { code: -32600, message: 'unknown variant' } }); }
     else if (m.method === 'thread/list') print({ id: m.id, result: { data: (world().chatgpt?.threads?.[m.params.projectId] || []).map((id) => ({ id, projectId: m.params.projectId })), nextCursor: null } });
+    else if (CODEX[m.method]) print({ id: m.id, result: world().chatgpt?.[m.method] || CODEX[m.method] });
     else print({ id: m.id, result: reply[m.method] });
   }
 } else if (args[0] === 'unarchive') resume.unarchive(args[1]);

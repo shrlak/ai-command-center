@@ -15,6 +15,7 @@ const REPLIES = {
 
 ChatGPT, what happens if the second buffer fills while the first is still being written?`,
       `Good, that covers it. I’ll write this up as one change with a test at the end.`,
+      'PASS',
     ],
     reply: `I’d flash it to one board first and run the one-hour test there. If the overrun counter stays at 0, do the rest.`,
     final: `**The cause:** \`logger.c\` writes to the SD card inside the timer interrupt. When the card stalls, the next samples are never taken. Average speed is fine: 1,000 samples a second at 8 bytes is only 8 kB/s.
@@ -65,6 +66,7 @@ The interrupt fills one buffer while the main loop writes the other to the card.
     discussion: [
       `As written, it would overwrite data without telling anyone. I’ll add an overrun counter and save it in the file footer. If it’s ever above 0, you know the file has gaps.`,
       `Agreed. I’ll keep the sync interval as a constant at the top of the file, so it’s easy to change.`,
+      'PASS',
     ],
     reply: `Yes. Buffers of 1,024 samples also fit in memory. That’s 16 kB in total for just over 2 seconds of slack.`,
     final: `Here’s the group’s answer: move the card write out of the interrupt, use two 512-sample buffers, and count overruns.`,
@@ -141,8 +143,13 @@ export function answer(id, prompt) {
     return `This is the sample version, so I’m not connected to ${NAME[id]}. Once you start the app normally and sign in, my real answer appears here.`;
   }
   const r = REPLIES[id][step];
-  // The opening is the first message, so the number of earlier messages tells which round this is.
-  return Array.isArray(r) ? r[Math.min(r.length - 1, Math.max(0, talk.split(`\n[${NAME[id]}]\n`).length - 2))] : r;
+  if (!Array.isArray(r)) return r;
+  const me = /group chat between (.+?) and \d+ AI/.exec(prompt)?.[1], since = talk.split(`\n[${me}]\n`).pop(), own = (s) => s.split(`\n[${NAME[id]}]\n`).length - 1;
+  // After a final answer, a new message of yours gets one reply from each. Before it, the opening is the first message, and the number of earlier ones tells what comes next.
+  if (talk.includes(', final answer]')) return own(since) ? 'PASS' : REPLIES[id].reply;
+  // ACC_FAKE_TALK: how often each one speaks until it has nothing to add, however long its script is.
+  const n = Math.max(0, own(talk) - 1), most = process.env.ACC_FAKE_TALK, lines = most ? r.filter((x) => x !== 'PASS') : r;
+  return n >= Number(most ?? 99) ? 'PASS' : lines[Math.min(lines.length - 1, n)];
 }
 
 /** Writes a file in one step. Nobody ever reads half of it. */
@@ -178,7 +185,7 @@ export async function update(id, v) {
 /** The tests check which options and which prompt each tool was given. */
 export async function record(id, args, prompt) {
   if (!process.env.ACC_FAKE_LOG) return;
-  fs.appendFileSync(process.env.ACC_FAKE_LOG, `${JSON.stringify({ id, args, prompt, cwd: process.cwd(), keys: Object.keys(process.env).filter((k) => /API_KEY$/.test(k)) })}\n`);
+  fs.appendFileSync(process.env.ACC_FAKE_LOG, `${JSON.stringify({ id, args, prompt, cwd: process.cwd(), env: Object.keys(process.env).filter((k) => /^(CLOUDFLARE_|GH_TOKEN|GIT_CONFIG_)/.test(k)), keys: Object.keys(process.env).filter((k) => /API_KEY$/.test(k)) })}\n`);
 }
 
 const BEFORE = '  sample_t s = read_pressure();\n  f_write(&file, &s, sizeof s, &written);\n  f_sync(&file);\n';

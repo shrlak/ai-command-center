@@ -58,7 +58,7 @@ test('repositories, folders and the AIs’ own projects are there, each with its
 
 test('very long names stay inside their cards on every page', NEEDS, async () => {
   const chat = (await a.get('chats?limit=60')).chats.find((c) => c.source === 'claude-code').id;
-  const pages = ['home', 'groups/new', 'chats', `chats/${encodeURIComponent(chat)}`, 'usage', 'usage/chatgpt', 'usage/mac', 'projects', 'settings/ais', 'settings/sync', 'settings/github', 'settings/cloudflare', 'settings/updates'];
+  const pages = ['home', 'groups/new', 'chats', `chats/${encodeURIComponent(chat)}`, 'usage', 'usage/chatgpt', 'usage/mac', 'projects', 'settings/ais', 'settings/skills', 'settings/sync', 'settings/github', 'settings/cloudflare', 'settings/updates'];
   await Promise.all([[1280, 820], [480, 760]].map(async ([width, height]) => {
     const p = await open('#/settings/general', { width, height });
     await p.run(() => { // every name the server sends gets 121 characters without a space, as a real export from ChatGPT had

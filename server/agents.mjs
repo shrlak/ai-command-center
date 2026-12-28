@@ -3,10 +3,12 @@
 // 'all' (anything on this computer, and nobody asks first).
 // resume: goes on with one of the tool's own chats and saves it there. Without it, nothing is saved.
 // model, level: which model, and how much it thinks. Left out, the tool decides. See web/js/pick.js.
+// dirs: more folders it may use besides cwd. env: what else its commands need, like a sign-in for Cloudflare.
+// extras: it may use its own skills and connectors, see extras.mjs. looks: what Claude's connectors may do at any time. look: the other tools may ask their connectors, too.
 import { randomUUID } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
-import { CliError, lastLine, parseLine, providerBin, run } from './cli.mjs';
+import { CliError, NO_HOOKS, lastLine, parseLine, providerBin, run } from './cli.mjs';
 import { DATA_DIR, MEMBERS, SCRATCH_DIR } from './config.mjs';
 import { askDuet } from './duet.mjs';
 import { claudeWindows, recordLimits } from './limit-store.mjs';
@@ -14,6 +16,7 @@ import { rememberOwn } from './sources/antigravity.mjs';
 import { notOwn, own as ownGrok, ownSessions } from './sources/grok.mjs';
 
 const TURN_LIMIT = 15 * 60_000;
+const each = (dirs = []) => dirs.flatMap((d) => ['--add-dir', d]);
 export const MODEL_NAME = /^[\w][\w.:\-[\]() ]{0,80}$/;
 /** The tools' own words when they don't take the model you picked. 'old': a newer version of the tool would. */
 export function refusedModel(text) {
@@ -32,6 +35,14 @@ const STEPS = [[/todo|plan/, 'Making a plan'], [/web|url|browser/, 'Looking on t
 export const stepWords = (tool) => STEPS.find(([name]) => name.test(tool || ''))?.[1] || 'Working';
 const base = (p) => String(p || '').split(/[\\/]/).pop();
 
+/** What a skill or a connector is doing: “Using the skill docx”, “Asking Gmail”. */
+export function extraWords(tool, input) {
+  if (tool === 'Skill') return `Using the skill ${clip(input?.skill || input?.command, 40)}`;
+  if (tool === 'ToolSearch') return 'Looking for a connector';
+  const server = /^mcp__(.+?)__/.exec(tool || '')?.[1];
+  return server ? `Asking ${clip(server.replace(/^claude_ai_/, '').replace(/^plugin_/, '').replaceAll('_', ' '), 40)}` : null;
+}
+
 /** What Claude is about to do, for the card that asks you. */
 function question({ tool_name: tool, display_name: name, input = {}, description }) {
   if (tool === 'Bash') return { verb: 'run', what: String(input.command || ''), why: String(description || input.description || '') };
@@ -40,12 +51,15 @@ function question({ tool_name: tool, display_name: name, input = {}, description
   return { verb: 'use', what: String(name || tool), why: String(description || '') };
 }
 
-async function claude(bin, { prompt, cwd, access, model, level, resume, signal, onRead, onText, onActivity, onAsk }) {
-  const tools = { none: '', read: 'Read,Glob,Grep', write: 'Read,Glob,Grep,Edit,Write', run: 'Read,Glob,Grep,Edit,Write,Bash', all: 'Read,Glob,Grep,Edit,Write,NotebookEdit,Bash,WebFetch,WebSearch' }[access];
+async function claude(bin, { prompt, cwd, dirs, env, access, model, level, extras, resume, signal, onRead, onText, onActivity, onAsk }) {
+  const own = { none: '', read: 'Read,Glob,Grep', write: 'Read,Glob,Grep,Edit,Write', run: 'Read,Glob,Grep,Edit,Write,Bash', all: 'Read,Glob,Grep,Edit,Write,NotebookEdit,Bash,WebFetch,WebSearch' }[access];
+  // ToolSearch keeps the long descriptions of all connectors out of the turn until one is needed.
+  const tools = [own, ...(extras ? ['Skill', 'ToolSearch'] : [])].filter(Boolean).join(',');
   const mode = { write: 'acceptEdits', run: 'acceptEdits', all: 'bypassPermissions' }[access];
-  const args = (safe) => ['-p', '--output-format', 'stream-json', '--verbose', '--include-partial-messages', '--strict-mcp-config', '--tools', tools,
+  const args = (safe) => ['-p', '--output-format', 'stream-json', '--verbose', '--include-partial-messages', ...(extras ? [] : ['--strict-mcp-config']), '--tools', tools, ...each(dirs),
+    ...(extras && access !== 'all' ? ['--allowedTools', ['Skill', ...(extras.looks || [])].join(',')] : []), ...(extras?.never?.length ? ['--disallowedTools', extras.never.join(',')] : []),
     // A chat of your own keeps the project's instructions, and asks you before it does something it isn't allowed to.
-    ...(resume ? ['--resume', resume, '--input-format', 'stream-json', '--permission-prompt-tool', 'stdio'] : ['--no-session-persistence', ...(safe ? ['--safe-mode'] : [])]),
+    ...(resume ? ['--resume', resume, '--input-format', 'stream-json', '--permission-prompt-tool', 'stdio'] : ['--no-session-persistence', ...(extras ? ['--settings', NO_HOOKS] : safe ? ['--safe-mode'] : [])]),
     ...(mode ? ['--permission-mode', mode] : []), ...(model ? ['--model', model] : []), ...(level ? ['--effort', level] : [])];
   let text, part = -1, fresh = true, result, pipe, note;
   const answer = async (id, request) => {
@@ -61,7 +75,7 @@ async function claude(bin, { prompt, cwd, access, model, level, resume, signal, 
       else if (e.type === 'content_block_start' && e.content_block?.type === 'text') { fresh = true; if (resume) text = ''; }
       else if (e.type === 'content_block_delta' && e.delta?.type === 'text_delta') { text += e.delta.text; if (fresh && text.trim()) { part++; fresh = false; } onText(text, Math.max(0, part)); }
     } else if (d.type === 'assistant') {
-      for (const b of d.message?.content || []) if (b.type === 'tool_use') onActivity(b.name === 'Bash' ? `Running ${clip(b.input?.command)}` : /^Web/.test(b.name) ? 'Looking on the web' : `${FILE_NAMES[b.name] || b.name} ${base(b.input?.file_path || b.input?.notebook_path) || b.input?.pattern || ''}`.trim());
+      for (const b of d.message?.content || []) if (b.type === 'tool_use') onActivity(b.name === 'Bash' ? `Running ${clip(b.input?.command)}` : extraWords(b.name, b.input) || (/^Web/.test(b.name) ? 'Looking on the web' : `${FILE_NAMES[b.name] || b.name} ${base(b.input?.file_path || b.input?.notebook_path) || b.input?.pattern || ''}`.trim()));
     } else if (d.type === 'control_request' && d.request?.subtype === 'can_use_tool') answer(d.request_id, d.request);
     else if (d.type === 'rate_limit_event') {
       const i = d.rate_limit_info || {};
@@ -70,7 +84,7 @@ async function claude(bin, { prompt, cwd, access, model, level, resume, signal, 
     } else if (d.type === 'system' && d.fallback_model) note = clip(d.content, 200); // “Switched to Opus 9.5 because Opus 9.6 is not available”
     else if (d.type === 'result') { result = d; pipe?.end(); }
   };
-  const opts = { cwd, signal, onLine, ...(resume ? { timeout: LONG_TURN, input: `${JSON.stringify({ type: 'user', message: { role: 'user', content: prompt } })}\n`, talk: (p) => { pipe = p; } } : { timeout: limitOf(access), input: prompt }) };
+  const opts = { cwd, env, signal, onLine, ...(resume ? { timeout: LONG_TURN, input: `${JSON.stringify({ type: 'user', message: { role: 'user', content: prompt } })}\n`, talk: (p) => { pipe = p; } } : { timeout: limitOf(access), input: prompt }) };
   let r = await run(bin, args(true), opts);
   if (!result && !resume && /unknown option.*safe-mode/i.test(r.stderr)) r = await run(bin, args(false), opts);
   if (!result) throw new Error(lastLine(r.stderr) || `Claude Code stopped without an answer (code ${r.code})`);
@@ -85,11 +99,11 @@ const OFFLINE_LIMIT = Number(process.env.ACC_OFFLINE_LIMIT) || 60_000;
 /** The command itself, without the shell that Codex wraps around it. */
 const inner = (c) => String(Array.isArray(c) ? c.at(-1) : c || '').replace(/^\S*\/?(?:bash|zsh|sh)\s+-l?c\s+/, '').replace(/^(['"])([\s\S]*)\1$/, '$2');
 
-async function chatgpt(bin, { prompt, cwd, access, model, level, resume, signal, onRead, onText, onActivity }) {
+async function chatgpt(bin, { prompt, cwd, dirs, env, access, model, level, extras, resume, signal, onRead, onText, onActivity }) {
   // Codex runs commands in a closed box of its own: this folder only, and no internet unless you allow commands. If you allow everything, there's no box.
   const sandbox = access === 'all' ? 'danger-full-access' : access === 'write' || access === 'run' ? 'workspace-write' : 'read-only';
-  // The person's own Codex settings can send it to another model or a server of their own. Here it has to be ChatGPT, on the plan.
-  const args = (own) => ['exec', '--json', ...(resume ? [] : ['--ephemeral']), '--skip-git-repo-check', ...(own ? ['--ignore-user-config'] : []), '-s', sandbox, ...(access === 'run' ? ['-c', 'sandbox_workspace_write.network_access=true'] : []), ...(model ? ['-m', model] : []), ...(level ? ['-c', `model_reasoning_effort="${level}"`] : []),
+  // The person's own Codex settings can send it to another model or a server of their own. Here it has to be ChatGPT, on the plan. Without such a detour they come along, because they hold the plugins.
+  const args = (own) => ['exec', '--json', ...(resume ? [] : ['--ephemeral']), '--skip-git-repo-check', ...(own ? ['--ignore-user-config'] : []), '-s', sandbox, ...(sandbox === 'workspace-write' ? each(dirs) : []), ...(access === 'run' ? ['-c', 'sandbox_workspace_write.network_access=true'] : []), ...(extras && access === 'all' ? ['-c', 'apps._default.default_tools_approval_mode="approve"'] : []), ...(model ? ['-m', model] : []), ...(level ? ['-c', `model_reasoning_effort="${level}"`] : []),
     // Nobody can answer Codex's questions here, so it stays inside its box instead of asking to leave it.
     ...(resume ? ['-c', 'approval_policy=never', 'resume', resume] : []), '-'];
   let text = '', part = -1, usage, failed, offline = null;
@@ -105,16 +119,18 @@ async function chatgpt(bin, { prompt, cwd, access, model, level, resume, signal,
     else if (d?.type === 'item.started' && item?.type === 'command_execution') onActivity(sandbox === 'read-only' || !item.command ? 'Reading files' : `Running ${clip(inner(item.command))}`);
     else if (d?.type === 'item.completed' && item?.type === 'file_change') onActivity(`Editing ${(item.changes || []).map((c) => base(c.path)).join(', ')}`);
     else if (d?.type === 'item.started' && item?.type === 'web_search') onActivity('Searching the web');
+    else if (d?.type === 'item.started' && item?.type === 'mcp_tool_call') onActivity(`Asking ${clip(item.server === 'codex_apps' ? String(item.tool || '').split(/__|\./)[0].replaceAll('_', ' ') || 'a connector' : item.server || 'a connector', 40)}`);
     else if (d?.type === 'turn.completed') usage = d.usage;
     else if (d?.type === 'turn.failed') failed = d.error?.message;
     else if (d?.type === 'error') failed = d.message;
   };
-  const opts = { cwd, input: prompt, timeout: resume ? LONG_TURN : limitOf(access), signal: signal ? AbortSignal.any([signal, stop.signal]) : stop.signal, onLine };
+  const opts = { cwd, env, input: prompt, timeout: resume ? LONG_TURN : limitOf(access), signal: signal ? AbortSignal.any([signal, stop.signal]) : stop.signal, onLine };
   let r;
   try {
-    for (let own = true, back = false; ;) {
+    for (let own = !extras || !!extras.elsewhere, back = false, broken = false; ;) {
       r = await run(bin, args(own), opts);
       if (usage) break;
+      if (!own && !broken && extras && /config\.toml|loading config/i.test(r.stderr)) { own = broken = true; continue; } // settings that Codex can't read shouldn't end the group
       if (own && /unexpected argument.*ignore-user-config/is.test(r.stderr)) own = false;
       else if (resume && !back && /is archived/i.test(r.stderr)) { back = true; await run(bin, ['unarchive', resume], { signal, timeout: 30_000 }); }
       else break;
@@ -128,22 +144,25 @@ async function chatgpt(bin, { prompt, cwd, access, model, level, resume, signal,
 }
 
 /** Session-only settings. In default mode anything that needs approval is refused, because nobody is there to approve it. If you allow everything, only your own Antigravity rules are left. */
-function agySettings(access) {
-  const file = path.join(DATA_DIR, `agy-${access}.json`);
+function agySettings(access, look) {
+  const file = path.join(DATA_DIR, `agy-${access}${look ? '-look' : ''}.json`);
   const edits = ['write', 'run', 'all'].includes(access);
-  const permissions = access === 'all' ? {} : access === 'run' ? { allow: ['command(*)'] } : { deny: edits ? ['command(*)'] : ['command(*)', 'write_file(*)'] };
+  const allow = [...(access === 'run' ? ['command(*)'] : []), ...(look ? ['mcp(*)'] : [])], deny = access === 'run' ? [] : edits ? ['command(*)'] : ['command(*)', 'write_file(*)'];
+  const permissions = access === 'all' ? {} : { ...(allow.length ? { allow } : {}), ...(deny.length ? { deny } : {}) };
   fs.writeFileSync(file, JSON.stringify({ agentMode: edits ? 'accept-edits' : '', permissions }));
   return file;
 }
 
-async function gemini(bin, { prompt, cwd, access, model, resume, signal, onRead, onText, onActivity }) {
-  const args = [...(resume ? ['--conversation', resume] : []), '--input-format', 'stream-json', '--output-format', 'stream-json', '--settings', agySettings(access), '--disable-slash-commands', ...(['write', 'run', 'all'].includes(access) ? ['--mode', 'accept-edits'] : []), ...(access === 'run' ? ['--sandbox'] : []), ...(access === 'all' ? ['--dangerously-skip-permissions'] : []), ...(model ? ['--model', model] : [])];
+async function gemini(bin, { prompt, cwd, dirs, env, access, model, extras, look, resume, signal, onRead, onText, onActivity }) {
+  // “/name” at the start is one of its skills, or a command for its own window, which has no meaning here.
+  const first = /^\/([\w:.-]+)/.exec(prompt)?.[1], skills = extras && (!first || extras.skills.some((x) => x.name === first));
+  const args = [...(resume ? ['--conversation', resume] : []), '--input-format', 'stream-json', '--output-format', 'stream-json', '--settings', agySettings(access, look), ...(skills ? [] : ['--disable-slash-commands']), ...each(dirs), ...(['write', 'run', 'all'].includes(access) ? ['--mode', 'accept-edits'] : []), ...(access === 'run' ? ['--sandbox'] : []), ...(access === 'all' ? ['--dangerously-skip-permissions'] : []), ...(model ? ['--model', model] : [])];
   // A chat this app starts for itself stays out of the chat list. One of yours that goes on here has to stay in it.
   const own = (id) => { if (!resume) rememberOwn(id); };
   let text = '', step, part = -1, fresh = true, result;
   const used = { input: 0, cached: 0, output: 0 };
   const r = await run(bin, args, {
-    cwd, timeout: resume ? LONG_TURN : limitOf(access), signal,
+    cwd, env, timeout: resume ? LONG_TURN : limitOf(access), signal,
     input: `${JSON.stringify({ event: 'user', message: { content: prompt } })}\n`,
     onLine: (line) => {
       const d = parseLine(line);
@@ -172,9 +191,11 @@ async function gemini(bin, { prompt, cwd, access, model, resume, signal, onRead,
  * Its closed box, this folder only, is chosen when a chat starts and stays that way, and chats of your own have none. In those, files outside the folder
  * are refused by rule, and commands don't run at all.
  */
-export function grokLimits(access, cwd, resume) {
+export function grokLimits(access, cwd, resume, look) {
   if (access === 'all') return ['--always-approve'];
   const never = (names) => names.flatMap((n) => ['--deny', n]);
+  // With its connectors and skills on, the rules alone keep it from changing anything here.
+  if (look && (access === 'read' || access === 'none')) return ['--always-approve', '--disallowed-tools', 'Agent', ...never(['Bash', 'Edit', 'Write'])];
   if (access === 'run' && !resume) return ['--always-approve', '--sandbox', 'workspace', '--disallowed-tools', 'search_tool,use_tool', ...never(['MCPTool'])];
   const edits = access === 'write' || access === 'run';
   const how = !edits ? ['--always-approve'] : resume ? ['--permission-mode', 'dontAsk', '--allow', `Edit(${cwd}/**)`, '--allow', `Write(${cwd}/**)`] : ['--always-approve', '--sandbox', 'workspace'];
@@ -207,9 +228,9 @@ async function tidy(bin) {
   }
 }
 
-async function grok(bin, { prompt, cwd, access, model, level, resume, signal, onRead, onText, onActivity }) {
+async function grok(bin, { prompt, cwd, dirs, env, access, model, level, look, resume, signal, onRead, onText, onActivity }) {
   const chat = resume || randomUUID();
-  const args = (file) => ['--prompt-file', file, '--output-format', 'streaming-json', '--no-auto-update', '--cwd', cwd, ...grokLimits(access, cwd, resume), ...(resume ? ['-r', resume] : ['-s', chat]), ...(model ? ['-m', model] : []), ...(level ? ['--effort', level] : [])];
+  const args = (file) => ['--prompt-file', file, '--output-format', 'streaming-json', '--no-auto-update', '--cwd', cwd, ...each(dirs), ...grokLimits(access, cwd, resume, look), ...(resume ? ['-r', resume] : ['-s', chat]), ...(model ? ['-m', model] : []), ...(level ? ['--effort', level] : [])];
   let text = '', part = -1, next = true, end, failed, refused = false;
   const onLine = (line) => {
     const d = parseLine(line);
@@ -229,7 +250,7 @@ async function grok(bin, { prompt, cwd, access, model, level, resume, signal, on
   let r;
   try {
     r = await inFile(prompt, async (file) => {
-      const go = () => run(bin, args(file), { cwd, env: NO_EXTRAS, timeout: resume ? LONG_TURN : limitOf(access), signal, onLine }), first = await go();
+      const go = () => run(bin, args(file), { cwd, env: { ...NO_EXTRAS, ...env }, timeout: resume ? LONG_TURN : limitOf(access), signal, onLine }), first = await go();
       // Two Groks that close their boxes at the same moment can get in each other's way. The one that gave up hasn't done anything yet.
       if (end || failed || !/refusing to start/i.test(first.stderr)) return first;
       await new Promise((done) => setTimeout(done, 400));

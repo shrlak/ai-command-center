@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { test } from 'node:test';
 import { SEATS, WORK, app, put, until } from './helper.mjs';
+import { KEY } from '../demo/fake-apis.mjs';
 
 const a = await app();
 const { startBackground } = await import('../server/index.mjs');
@@ -24,7 +25,7 @@ test('only this app’s own page may talk to the server', async () => {
   assert.match(page.headers['content-security-policy'], /default-src 'none'; script-src 'self'/);
 });
 test('tokens go in and never come back', async () => {
-  await a.post('settings', { githubToken: 'sample' });
+  await a.post('settings', { githubToken: KEY });
   const all = JSON.stringify([await a.get('state'), await a.post('settings', {})]);
   assert.ok(!/"(githubToken|cloudflareToken)"/.test(all));
   assert.match(all, /"hasGithubToken":true/);
@@ -75,7 +76,7 @@ test('limits of all plans, and the widget’s summary', async () => {
   assert.deepEqual(Object.values(l.limits).map((x) => [x.name, x.short?.left, x.long.left, x.now.left]), [['Claude', 64, 81, 64], ['ChatGPT', 88, 42, 88], ['Gemini', 91, 74, 91], ['Grok', undefined, 69, 69]]);
   assert.equal(l.sessions[0].kind, 'chat');
   process.env.ACC_FAKE_SPEED = '1';
-  const { id } = await a.post('rooms', { seats: SEATS, rounds: 0, lead: 'claude', text: WORK });
+  const { id } = await a.post('rooms', { seats: SEATS, lead: 'claude', text: WORK });
   const g = await until(async () => { const s = (await a.get('live')).sessions[0]; return s.kind === 'group' && s.providers.length === 3 && s; });
   assert.equal(g.detail, 'First thoughts');
   await a.post('room/stop', { id }); process.env.ACC_FAKE_SPEED = '0.01';
@@ -89,7 +90,7 @@ test('projects: Git, GitHub and Cloudflare', async () => {
   assert.deepEqual([s.github.pulls.length, s.github.issues.length], [1, 1], 'a pull request isn’t counted as an issue');
   await a.post('settings', { githubToken: 'wrong' });
   assert.match((await a.get(`project?id=${s.id}`)).github.error, /token|credentials/i);
-  await a.post('settings', { githubToken: 'sample' });
+  await a.post('settings', { githubToken: KEY });
   await assert.rejects(a.post('projects', { path: path.join(a.dir, 'nope') }), /./);
 });
 test('settings: widget switches, bad values refused', async () => {
@@ -138,7 +139,7 @@ test('after the app was moved, the status line names its new place', async () =>
 test('a signed-out tool says so in the group instead of failing silently', async () => {
   process.env.ACC_FAKE_SIGNED_OUT = 'gemini';
   await a.post('limits/check', { provider: 'gemini' });
-  const r = await a.idle((await a.post('rooms', { seats: SEATS, rounds: 0, lead: 'claude', text: WORK })).id);
+  const r = await a.idle((await a.post('rooms', { seats: SEATS, lead: 'claude', text: WORK })).id);
   delete process.env.ACC_FAKE_SIGNED_OUT;
   assert.match(r.messages.find((m) => m.author === 'gemini').error, /isn’t signed in/);
 });

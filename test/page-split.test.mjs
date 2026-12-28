@@ -83,7 +83,7 @@ test('closing a side keeps the other one as it is, with what you were writing', 
 });
 
 test('a group fits next to a chat, with its details, and works there', NEEDS, async () => {
-  const { id } = await a.post('rooms', { seats: ['claude', 'gemini'].map((provider) => ({ provider, role: 'critic' })), rounds: 1, lead: 'claude', text: WORK }); await a.idle(id); const { title } = await a.get(`room?id=${id}`);
+  const { id } = await a.post('rooms', { seats: ['claude', 'gemini'].map((provider) => ({ provider, role: 'critic' })), lead: 'claude', text: WORK }); await a.idle(id); const { title } = await a.get(`room?id=${id}`);
   const p = await open(at(await chat(RETRY))); await p.see(RETRY, '.thread-head'); await p.click('Split screen'); await p.until(async () => (await p.run(() => document.querySelectorAll('.pick .row').length)) > 5); await p.click(title.slice(0, 20), '.pick'); await shows(p, RETRY, title);
   await p.click('Group details', RIGHT); await p.see('Members', RIGHT); await p.until(() => p.run((r) => { const x = document.querySelector(`${r} .inspector`).getBoundingClientRect(), y = document.querySelector(r).getBoundingClientRect(); return x.left >= y.left - 1 && x.right <= y.right + 1; }, RIGHT), 'The details stay on their side'); await p.click('Close details');
   await p.type('Message the group', '@Gemini one more thing?'); await p.key('Enter'); await p.until(async () => (await talk(p, RIGHT)).some((m) => m.you && m.text.includes('one more thing'))); await a.idle(id); await p.until(async () => !(await talk(p, RIGHT)).at(-1).you);

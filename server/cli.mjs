@@ -110,6 +110,9 @@ export function stopTree(child) {
   setTimeout(() => { if (child.exitCode === null && !child.signalCode) kill('SIGKILL'); }, 3000).unref();
 }
 
+/** For Claude Code. Your own hooks belong to your own chats. In a group they could stop or repeat a turn. */
+export const NO_HOOKS = '{"disableAllHooks":true}';
+
 export class CliError extends Error {
   constructor(message, { code, stderr, stdout } = {}) { super(message); this.code = code; this.stderr = stderr; this.stdout = stdout; }
 }

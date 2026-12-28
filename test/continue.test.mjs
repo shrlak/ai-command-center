@@ -67,7 +67,7 @@ test('Claude Code: the same chat goes on in its own folder, and each text shows 
   const call = calls(n).find((x) => x.args.includes('--resume'));
   assert.equal(call.prompt, text); assert.ok(!call.args.some((x) => x.includes('touch')), 'your text is never an argument');
   assert.equal(call.args[call.args.indexOf('--resume') + 1], c.id.slice(12));
-  assert.equal(call.args[call.args.indexOf('--tools') + 1], 'Read,Glob,Grep,Edit,Write'); assert.equal(call.args[call.args.indexOf('--permission-mode') + 1], 'acceptEdits');
+  assert.equal(call.args[call.args.indexOf('--tools') + 1], 'Read,Glob,Grep,Edit,Write,Skill,ToolSearch'); assert.equal(call.args[call.args.indexOf('--allowedTools') + 1], 'Skill', 'before it uses a connector, it asks'); assert.equal(call.args[call.args.indexOf('--permission-mode') + 1], 'acceptEdits');
   assert.ok(!call.args.some((x) => /dangerous|bypass|no-session/.test(x))); assert.deepEqual(call.keys, []);
   assert.equal(fs.realpathSync(call.cwd), fs.realpathSync(c.cwd)); assert.match(fs.readFileSync(path.join(c.cwd, 'importer.py'), 'utf8'), /DictReader/);
 });
@@ -114,7 +114,7 @@ test('“Only read” takes the tools for changes away', async () => {
   const n = calls().length;
   for (const t of ['Tests for the CSV importer', 'Add retry to the sensor upload', 'Photo page for the club']) assert.match((await sayAndWatch((await find(t)).id, `Look only at ${t}`, { may: 'read' })).fresh.at(-1), /only read/);
   const [cl, cx, ag] = calls(n).map((x) => x.args);
-  assert.equal(cl[cl.indexOf('--tools') + 1], 'Read,Glob,Grep'); assert.ok(!cl.includes('acceptEdits'));
+  assert.equal(cl[cl.indexOf('--tools') + 1], 'Read,Glob,Grep,Skill,ToolSearch'); assert.ok(!cl.includes('acceptEdits')); assert.ok(cx.includes('--ignore-user-config') && !cx.some((x) => /approve/.test(x)), 'Codex can’t ask, so its apps stay out');
   assert.equal(cx[cx.indexOf('-s') + 1], 'read-only'); assert.ok(!ag.includes('accept-edits'));
   await assert.rejects(a.post('chat/say', { id: (await find('Photo page for the club')).id, text: 'x', may: 'everything' }), /Pick what/);
 });
@@ -129,7 +129,7 @@ test('“Everything, without asking” is how the app starts: all three work wit
     assert.deepEqual(said.map((x) => x[0]), ['no', 'no', 'no']); assert.match(said[0][1], /all 14 tests pass/); assert.match(said[1][1], /tests pass/);
     const args = (id) => calls(n).findLast((x) => x.id === id && /Do it all/.test(x.prompt)).args, after = (list, k) => list[list.indexOf(k) + 1];
     const one = args('claude'), two = args('chatgpt'), three = args('gemini');
-    assert.equal(after(one, '--permission-mode'), 'bypassPermissions'); assert.equal(after(one, '--tools'), 'Read,Glob,Grep,Edit,Write,NotebookEdit,Bash,WebFetch,WebSearch'); assert.ok(one.includes('--strict-mcp-config'), 'connected services like your mail stay out');
+    assert.equal(after(one, '--permission-mode'), 'bypassPermissions'); assert.equal(after(one, '--tools'), 'Read,Glob,Grep,Edit,Write,NotebookEdit,Bash,WebFetch,WebSearch,Skill,ToolSearch'); assert.ok(!one.includes('--strict-mcp-config'), 'its connectors are on'); assert.equal(after(one, '--disallowedTools'), 'mcp__claude_ai_AI_Command_Center', 'but not the app’s own mailbox');
     assert.equal(after(two, '-s'), 'danger-full-access'); assert.ok(two.includes('approval_policy=never')); assert.ok(!two.some((x) => /network_access/.test(x)));
     assert.ok(three.includes('--dangerously-skip-permissions')); assert.ok(!three.includes('--sandbox')); assert.deepEqual(JSON.parse(fs.readFileSync(after(three, '--settings'), 'utf8')), { agentMode: 'accept-edits', permissions: {} });
     // The same as in Settings isn't a choice of its own.

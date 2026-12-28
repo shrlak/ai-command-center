@@ -2,31 +2,55 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { test } from 'node:test';
-import { SEATS, SLOW, WORK, app, until } from './helper.mjs';
+import { SEATS, SLOW, WORK, app, held, until } from './helper.mjs';
 
 const a = await app();
 const project = (await a.get('state')).projects.find((p) => p.name === 'Sensor logger').id;
 // Most tests here look at a group that may change nothing by itself. What it does if you allow everything comes further down.
 await a.post('settings', { may: 'edit' });
-const order = (r) => r.messages.map((m) => `${m.author}:${m.stage || ''}`);
+const order = (r, from = 0) => r.messages.slice(from).map((m) => `${m.author}:${m.stage || ''}`), room = (id) => a.get(`room?id=${id}`);
+/** How often each stand-in speaks after its first thoughts, until it has nothing to add. */
+const talks = async (n, fn) => { process.env.ACC_FAKE_TALK = String(n); try { return await fn(); } finally { delete process.env.ACC_FAKE_TALK; } };
 
-test('first thoughts, one round of discussion, one final answer', async () => {
-  const { id } = await a.post('rooms', { seats: SEATS, rounds: 1, lead: 'chatgpt', text: WORK });
-  const r = await a.idle(id);
-  assert.deepEqual(order(r), ['you:', 'claude:opening', 'chatgpt:opening', 'gemini:opening', 'claude:discussion', 'chatgpt:discussion', 'gemini:discussion', 'chatgpt:final']);
-  assert.ok(r.messages.every((m) => m.status === 'done' && m.text));
-  assert.equal(r.stage, null);
+test('they talk until nobody has anything to add, then one of them writes the final answer', async () => {
+  const { id } = await a.post('rooms', { seats: SEATS, lead: 'chatgpt', text: WORK }), r = await a.idle(id);
+  assert.deepEqual(order(r), ['you:', 'claude:opening', 'chatgpt:opening', 'gemini:opening', 'claude:discussion', 'chatgpt:discussion', 'gemini:discussion', 'claude:discussion', 'chatgpt:discussion', 'gemini:pass', 'claude:pass', 'chatgpt:final']);
+  assert.ok(r.messages.every((m) => m.status === 'done' && !!m.text === (m.stage !== 'pass')));
+  assert.deepEqual([r.stage, r.talking, r.finishing], [null, false, false]);
+  const other = await a.idle((await a.post('rooms', { seats: SEATS, lead: 'claude', text: 'Pick a colour.' })).id);
+  assert.deepEqual(order(other), ['you:', 'claude:opening', 'chatgpt:opening', 'gemini:opening', 'claude:pass', 'chatgpt:pass', 'gemini:pass', 'claude:final'], 'each of them is asked once, and that’s it');
 });
-test('someone with nothing to add passes, and a round where all pass ends the discussion', async () => {
-  const two = await a.idle((await a.post('rooms', { seats: SEATS, rounds: 2, lead: 'claude', text: WORK })).id);
-  const pass = two.messages.filter((m) => m.stage === 'pass');
-  assert.deepEqual(pass.map((m) => [m.author, m.text]), [['gemini', '']]);
-  const other = await a.idle((await a.post('rooms', { seats: SEATS, rounds: 3, lead: 'claude', text: 'Pick a colour.' })).id);
-  assert.equal(other.messages.filter((m) => m.stage === 'pass').length, 3, 'stops after the first silent round');
-  assert.equal(other.messages.at(-1).stage, 'final');
+test('there’s no number of rounds: it goes on for as long as they have something to say', () => talks(99, async () => {
+  const { id } = await a.post('rooms', { seats: [SEATS[0], SEATS[1]], lead: 'claude', text: 'Which pressure logger is best? Keep talking.' });
+  await until(async () => (await room(id)).messages.length > 1);
+  const long = await until(async () => { const r = await room(id); return r.messages.length > 26 && r; }, 40_000);
+  assert.ok(long.talking && /^Discussion, \d+ replies$/.test(long.stage), long.stage);
+  const by = (p) => long.messages.filter((m) => m.author === p).length; assert.ok(Math.abs(by('claude') - by('chatgpt')) <= 1, 'both get their turn');
+  // Now you want the answer. Whoever is writing finishes first.
+  await a.post('room/finish', { id }); assert.ok((await room(id)).finishing);
+  const r = await a.idle(id); assert.equal(order(r).at(-1), 'claude:final'); assert.ok(r.messages.every((m) => m.status === 'done')); assert.ok(r.messages.length <= long.messages.length + 3);
+}));
+test('stopped in the middle, they can still write the final answer', () => talks(99, async () => {
+  const { id } = await a.post('rooms', { seats: SEATS, lead: 'gemini', text: WORK });
+  await until(async () => (await room(id)).messages.length > 7); await a.post('room/stop', { id }); const n = (await a.idle(id)).messages.length;
+  await a.post('room/finish', { id }); const r = await a.idle(id); assert.deepEqual(order(r, n), ['gemini:final']);
+  await assert.rejects(a.post('room/finish', { id: 'none' }), /no longer exists/);
+  const one = await a.idle((await a.post('rooms', { seats: [SEATS[0]], lead: 'claude', text: WORK })).id); await assert.rejects(a.post('room/finish', { id: one.id }), /no discussion to finish/);
+}));
+test('what you write while they talk is read by all, also during the final answer', async () => {
+  const { id } = await a.post('rooms', { seats: SEATS, lead: 'claude', text: WORK }); let n = a.calls().length;
+  await held(async () => { await until(async () => /^Discussion/.test((await room(id)).stage)); await a.post('room/say', { id, text: 'The card is a cheap one.' }); });
+  await a.idle(id); const later = a.calls().slice(n).filter((c) => /The card is a cheap one/.test(c.prompt)); assert.deepEqual([...new Set(later.map((c) => c.id))].sort(), ['chatgpt', 'claude', 'gemini']);
+  let two; process.env.ACC_FAKE_SPEED = '0.3'; // slow enough to write something in between
+  try {
+    two = await a.post('rooms', { seats: SEATS, lead: 'claude', text: WORK }); await a.post('room/finish', { id: two.id });
+    await until(async () => (await room(two.id)).messages.some((m) => m.stage === 'final' && m.status === 'writing')); await a.post('room/say', { id: two.id, text: 'And with two cards?' });
+  } finally { process.env.ACC_FAKE_SPEED = '0.01'; }
+  const r = await until(async () => { const x = await room(two.id); return x.status === 'idle' && x.messages.at(-1).author !== 'you' && x; }), i = r.messages.findIndex((m) => m.text === 'And with two cards?');
+  assert.equal(r.messages[i - 1].stage, 'final'); assert.deepEqual([...new Set(r.messages.slice(i + 1).filter((m) => m.text).map((m) => m.author))].sort(), ['chatgpt', 'claude', 'gemini'], 'nothing you write is left without an answer'); assert.equal(r.messages.at(-1).stage, 'final');
 });
 test('@name asks only that AI', async () => {
-  const { id } = await a.post('rooms', { seats: SEATS, rounds: 0, lead: 'claude', text: WORK });
+  const { id } = await a.post('rooms', { seats: SEATS, lead: 'claude', text: WORK });
   const before = (await a.idle(id)).messages.length;
   await a.post('room/say', { id, text: '@Gemini is there a risk we missed?' });
   const added = (await a.idle(id)).messages.slice(before);
@@ -36,9 +60,9 @@ test('each AI gets its role, the conversation, the folder, and no API key', asyn
   process.env.ANTHROPIC_API_KEY = 'x'; process.env.OPENAI_API_KEY = 'x'; process.env.GEMINI_API_KEY = 'x';
   const n = a.calls().length;
   const seats = [{ ...SEATS[0], instructions: 'Always check the units.' }, SEATS[1], { provider: 'gemini', role: 'custom', roleName: 'Statistician' }];
-  await a.idle((await a.post('rooms', { seats, rounds: 1, lead: 'claude', projectId: project, text: `${WORK} --dangerously-skip-permissions $(touch /tmp/no)` })).id);
+  await a.idle((await a.post('rooms', { seats, lead: 'claude', projectId: project, text: `${WORK} --dangerously-skip-permissions $(touch /tmp/no)` })).id);
   const calls = a.calls().slice(n).filter((c) => c.prompt);
-  assert.equal(calls.length, 7);
+  assert.equal(calls.length, 11);
   for (const c of calls) {
     assert.deepEqual(c.keys, [], `${c.id} must not see API keys`);
     assert.match(c.cwd, /sensor-logger$/);
@@ -56,7 +80,7 @@ test('each AI gets its role, the conversation, the folder, and no API key', asyn
 test('files change only after you ask, and the changed files are listed', async () => {
   const file = path.join(a.dir, 'projects', 'sensor-logger', 'src', 'logger.c');
   const before = fs.readFileSync(file, 'utf8');
-  const { id } = await a.post('rooms', { seats: SEATS, rounds: 0, lead: 'claude', projectId: project, text: WORK });
+  const { id } = await a.post('rooms', { seats: SEATS, lead: 'claude', projectId: project, text: WORK });
   await a.idle(id);
   assert.equal(fs.readFileSync(file, 'utf8'), before);
   const told = a.calls().filter((c) => /decides afterwards whether the result is carried out/.test(c.prompt || ''));
@@ -66,18 +90,18 @@ test('files change only after you ask, and the changed files are listed', async 
   assert.equal(m.stage, 'apply');
   assert.deepEqual(m.detail.after.map((f) => f.file), ['src/logger.c']);
   assert.notEqual(fs.readFileSync(file, 'utf8'), before);
-  const { id: loose } = await a.post('rooms', { seats: SEATS, rounds: 0, lead: 'claude', text: WORK });
+  const { id: loose } = await a.post('rooms', { seats: SEATS, lead: 'claude', text: WORK });
   await a.idle(loose);
-  await assert.rejects(a.post('room/apply', { id: loose, provider: 'claude' }), /no project folder/);
+  await assert.rejects(a.post('room/apply', { id: loose, provider: 'claude' }), /no folder to change/);
 });
 test('you allow everything: whoever writes the final answer does the work at once, and only then', async () => {
   const file = path.join(a.dir, 'projects', 'sensor-logger', 'src', 'logger.c'), fresh = fs.readFileSync(file, 'utf8');
   const { LOGGER } = await import('../demo/fakes/script.mjs');
   await a.post('settings', { may: 'all' });
   try {
-    for (const [lead, free, box] of [['claude', '--permission-mode bypassPermissions', 'Read,Glob,Grep'], ['chatgpt', '-s danger-full-access', '-s read-only'], ['gemini', '--dangerously-skip-permissions', '']]) {
+    for (const [lead, free, box] of [['claude', '--permission-mode bypassPermissions', '--tools Read,Glob,Grep,Skill,ToolSearch '], ['chatgpt', '-s danger-full-access', '-s read-only'], ['gemini', '--dangerously-skip-permissions', '']]) {
       fs.writeFileSync(file, LOGGER);
-      const n = a.calls().length, { id } = await a.post('rooms', { seats: SEATS, rounds: 1, lead, projectId: project, text: WORK });
+      const n = a.calls().length, { id } = await a.post('rooms', { seats: SEATS, lead, projectId: project, text: WORK });
       const r = await a.idle(id), last = r.messages.at(-1), calls = a.calls().slice(n).filter((c) => c.prompt), line = (c) => c.args.join(' ');
       assert.deepEqual([last.author, last.stage, last.status, last.detail.free, last.detail.after.map((f) => f.file)], [lead, 'final', 'done', true, ['src/logger.c']]);
       assert.notEqual(fs.readFileSync(file, 'utf8'), LOGGER);
@@ -96,15 +120,17 @@ test('you allow everything: whoever writes the final answer does the work at onc
     }
     // One AI alone, and a group without a folder.
     let n = a.calls().length;
-    const one = await a.idle((await a.post('rooms', { seats: [SEATS[1]], rounds: 0, lead: 'chatgpt', projectId: project, text: WORK })).id);
+    const one = await a.idle((await a.post('rooms', { seats: [SEATS[1]], lead: 'chatgpt', projectId: project, text: WORK })).id);
     assert.deepEqual(order(one), ['you:', 'chatgpt:reply']); assert.ok(a.calls().slice(n).find((c) => c.prompt).args.includes('danger-full-access'));
-    n = a.calls().length; await a.idle((await a.post('rooms', { seats: SEATS, rounds: 0, lead: 'claude', text: WORK })).id);
-    assert.ok(a.calls().slice(n).every((c) => !/bypass|danger/.test(c.args.join(' '))), 'without a folder there’s nothing to work on');
-  } finally { fs.writeFileSync(file, fresh); await a.post('settings', { may: 'edit' }); }
+    n = a.calls().length; await a.idle((await a.post('rooms', { seats: SEATS, lead: 'claude', text: WORK })).id);
+    const loose = a.calls().slice(n).filter((c) => c.prompt).map((c) => [/bypass|danger/.test(c.args.join(' ')), c.cwd === c.scratch || /scratch/.test(c.cwd)]); assert.ok(loose.slice(0, -1).every(([x]) => !x)); assert.deepEqual(loose.at(-1), [true, true], 'without a folder it can still use its connectors, from an empty one');
+    await a.post('settings', { extras: false }); n = a.calls().length; await a.idle((await a.post('rooms', { seats: SEATS, lead: 'claude', text: WORK })).id);
+    assert.ok(a.calls().slice(n).every((c) => !/bypass|danger/.test(c.args.join(' '))), 'without a folder and without connectors there’s nothing to work on');
+  } finally { fs.writeFileSync(file, fresh); await a.post('settings', { may: 'edit', extras: true }); }
 });
 test('one AI out of plan: the others carry on, and it can be asked again', async () => {
   process.env.ACC_FAKE_FAIL = 'claude';
-  const { id } = await a.post('rooms', { seats: SEATS, rounds: 1, lead: 'chatgpt', text: WORK });
+  const { id } = await a.post('rooms', { seats: SEATS, lead: 'chatgpt', text: WORK });
   const r = await a.idle(id);
   delete process.env.ACC_FAKE_FAIL;
   const failed = r.messages.filter((m) => m.status === 'failed');
@@ -117,7 +143,7 @@ test('one AI out of plan: the others carry on, and it can be asked again', async
 });
 test('stop ends the turn at once and keeps what was written', async () => {
   process.env.ACC_FAKE_SPEED = '2';
-  const { id } = await a.post('rooms', { seats: SEATS, rounds: 1, lead: 'claude', text: WORK });
+  const { id } = await a.post('rooms', { seats: SEATS, lead: 'claude', text: WORK });
   await until(async () => (await a.get(`room?id=${id}`)).messages.filter((m) => m.status === 'writing').length === 3);
   await assert.rejects(a.post('room/apply', { id, provider: 'claude' }), /./);
   const t = Date.now();
@@ -133,7 +159,7 @@ test('a group needs an AI and some work', async () => {
   await assert.rejects(a.post('rooms', { seats: [SEATS[0], SEATS[0]], text: WORK }), /once/);
 });
 test('deleting a group removes its messages', async () => {
-  const { id } = await a.post('rooms', { seats: SEATS, rounds: 0, lead: 'claude', text: WORK });
+  const { id } = await a.post('rooms', { seats: SEATS, lead: 'claude', text: WORK });
   await a.idle(id); await a.post('room/delete', { id });
   await assert.rejects(a.get(`room?id=${id}`), /no longer exists/);
   assert.ok(!(await a.get('rooms')).some((r) => r.id === id));

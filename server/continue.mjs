@@ -8,9 +8,10 @@ import { place } from '../web/js/turns.js';
 import { cancel, later, limitStop, passing, stoppedAtLimit, waitingFor, whenDue } from './again.mjs';
 import { askAgent, refusedModel } from './agents.mjs';
 import { CliError } from './cli.mjs';
-import { MAY, PROVIDERS, settings } from './config.mjs';
+import { MAY, PROVIDERS, SCRATCH_DIR, settings } from './config.mjs';
 import { kvGet, kvSet, q, tx } from './db.mjs';
 import { emit } from './events.mjs';
+import { readyExtras } from './extras.mjs';
 import { readyOrWhy } from './limits.mjs';
 import { choice, known, nextOf, noModel } from './models.mjs';
 import { isDir } from './places.mjs';
@@ -237,8 +238,10 @@ async function work(c, t) {
     const { picked, noted } = modelOf(chatOf(c.id));
     now = nextOf(c.provider, picked, noted);
     if (!own && c.cwd && !isDir(c.cwd)) throw Object.assign(new Error(`The folder of this chat can’t be found: ${c.cwd}`), { gone: true });
+    // With everything allowed, your skills and connectors are there without a question. Otherwise only Claude can ask you first, so only Claude has them.
+    const access = MAY[mayOf(c.id)], extras = settings().extras && (access === 'all' || (c.provider === 'claude' && !own)) ? await readyExtras(c.provider) : null, freely = access === 'all' && !!extras;
     const r = await askAgent(c.provider, {
-      prompt: own ? conversation(c.id) : t.text, cwd: own ? null : c.cwd, access: MAY[mayOf(c.id)], resume: own ? null : c.native_id, ...now.say, signal: t.ctl.signal,
+      prompt: own ? conversation(c.id, freely) : asSkill(c.provider, t.text, extras), cwd: own ? (freely ? SCRATCH_DIR : null) : c.cwd, access, extras: extras && (freely ? extras : { ...extras, looks: [] }), look: freely, resume: own ? null : c.native_id, ...now.say, signal: t.ctl.signal,
       onRead: () => { if (!t.read) { t.read = true; push(); } },
       onText: (s, part = 0) => { if (!s.trim()) return; t.read = true; t.parts[part] = s; t.activity = null; push(); },
       onActivity: (a) => { t.activity = a; push(); },
@@ -313,8 +316,10 @@ const WHOLE = 60_000, ONE = 16_000;
 const tooLong = (id) => q('SELECT COALESCE(SUM(MIN(LENGTH(text), ?)), 0) n FROM messages WHERE chat_id = ?').get(ONE, id).n > WHOLE;
 const short = (s) => (s.length <= ONE ? s : `${s.slice(0, ONE - 5000)}\n[… part left out …]\n${s.slice(-5000)}`);
 
+/** “/name” at the start of your message calls a skill. Codex calls it “$name”. */
+const asSkill = (provider, text, extras) => (provider === 'chatgpt' && extras ? text.replace(/^\/([\w:.-]+)/, (all, n) => (extras.skills.some((x) => x.name === n) ? `$${n}` : all)) : text);
 /** Everything the AI gets to read. It remembers nothing by itself, so the chat goes along each time. The newest part wins. */
-export function conversation(id) {
+export function conversation(id, freely = false) {
   const c = chatOf(id), from = kvGet(`from:${id}`), ai = PROVIDERS[c.provider].name, me = settings().name || 'the human';
   let log = '', cut = false;
   for (const m of q('SELECT role, text FROM messages WHERE chat_id = ? ORDER BY seq DESC').iterate(id)) {
@@ -327,7 +332,7 @@ export function conversation(id) {
 How to write:
 - Write only your next message, with no name in front of it. Never write for ${me}.
 - Markdown is fine. Say so when you are unsure.
-- You can’t open files, websites or other chats from here. If something is missing, ask for it.${cut ? '\n- The chat is long, so you see only its newest part.' : ''}${from?.source.endsWith('-live') ? '\n- Earlier messages were saved in a short version, so some may end early.' : ''}
+- ${freely ? `You may run commands, use the web, and use your own skills and connectors. ${me} doesn’t see files you make here, so put everything they need into your answer. Send, post, share, book, buy or delete something only if ${me} asked for that.` : 'You can’t open files, websites or other chats from here. If something is missing, ask for it.'}${cut ? '\n- The chat is long, so you see only its newest part.' : ''}${from?.source.endsWith('-live') ? '\n- Earlier messages were saved in a short version, so some may end early.' : ''}
 
 <conversation>
 ${log.trim()}

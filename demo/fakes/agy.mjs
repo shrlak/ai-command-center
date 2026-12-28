@@ -1,10 +1,12 @@
 // Stands in for the Antigravity CLI in the demo and the tests. Output follows Google's documentation.
 import { answer, broken, edit, outOf, print, readAll, record, refused, signedOut, stream, update, versionOf, world, works } from './script.mjs';
+import { AGY } from './extras.mjs';
 import { GEMINI } from './models.mjs';
 import * as resume from './resume.mjs';
 const args = process.argv.slice(2);
 if (args[0] === '--version') print(versionOf('gemini', '1.6.3'));
 else if (args[0] === 'update') await update('gemini', '1.6.3');
+else if (args[0] === 'plugin' && args[1] === 'list') print(JSON.stringify(world().gemini?.plugins || AGY, null, 2));
 else if (args[0] === 'usage') {
   if (signedOut('gemini')) { process.stderr.write('Error: Please sign in to view account usage. Launch the CLI without arguments to sign in.\n'); process.exit(1); }
   const at = (h) => new Date(Date.now() + h * 3600_000).toISOString().replace(/\.\d+Z/, 'Z');

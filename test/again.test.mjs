@@ -7,13 +7,14 @@ import { after, beforeEach, test } from 'node:test';
 import { SEATS, WORK, app, put, until } from './helper.mjs';
 
 process.env.TZ = 'America/New_York';
+process.env.ACC_FAKE_TALK = '1'; // one reply each after the first thoughts, then nothing to add
 const a = await app();
 process.env.ACC_FAKE_WORLD = path.join(a.dir, 'world.json');
 const again = await import('../server/again.mjs'), { kvSet } = await import('../server/db.mjs'), { checkProvider } = await import('../server/limits.mjs');
 const HOUR = 3600_000;
 const world = (w = {}) => put(process.env.ACC_FAKE_WORLD, w);
 const room = (id) => a.get(`room?id=${id}`), order = (r, from = 0) => r.messages.slice(from).map((m) => `${m.author}:${m.stage || ''}:${m.status}`);
-const group = async (o = {}) => { const { id } = await a.post('rooms', { seats: SEATS, rounds: 1, lead: 'claude', text: WORK, ...o }); return a.idle(id); };
+const group = async (o = {}) => { const { id } = await a.post('rooms', { seats: SEATS, lead: 'claude', text: WORK, ...o }); return a.idle(id); };
 /** The clock of the waiting list moves ahead; the stand-ins look at the world file. */
 const later = async (h) => { await Promise.all(['claude', 'chatgpt', 'gemini'].map((p) => checkProvider(p, { full: false }))); await again.look(Date.now() + h * HOUR); }; // a check that is still on its way may have seen the plan as it was
 beforeEach(async () => { world(); await a.post('settings', { autoContinue: true, may: 'edit' }); for (const w of again.waiting()) again.cancel(w.kind, w.id); });
@@ -45,19 +46,19 @@ test('the lead runs out: the others carry on, and after the reset the group fini
   const back = Date.now() + 2 * HOUR;
   world({ claude: { out: back } });
   const r = await group();
-  assert.deepEqual(order(r), ['you::done', 'claude:opening:failed', 'chatgpt:opening:done', 'gemini:opening:done', 'chatgpt:discussion:done', 'gemini:discussion:done']);
+  assert.deepEqual(order(r), ['you::done', 'claude:opening:failed', 'chatgpt:opening:done', 'gemini:opening:done', 'chatgpt:discussion:done', 'gemini:discussion:done', 'chatgpt:pass:done'], 'without the lead there’s no final answer yet');
   assert.deepEqual({ ...r.again, at: Math.abs(r.again.at - back) < 1000 }, { providers: ['claude'], at: true, busy: false, held: false, auto: true, step: 'discuss', turn: null, from: r.messages[0].id });
   assert.equal((await a.get('rooms')).find((x) => x.id === r.id).again.providers[0], 'claude', 'the list knows it too');
   await later(1);
-  assert.equal((await room(r.id)).messages.length, 6, 'nothing happens before the reset');
+  assert.equal((await room(r.id)).messages.length, 7, 'nothing happens before the reset');
   world({ claude: { out: back + 2 * HOUR } });
   await later(2.1);
-  assert.equal((await room(r.id)).messages.length, 6, 'the plan is asked first, and it still has nothing left');
+  assert.equal((await room(r.id)).messages.length, 7, 'the plan is asked first, and it still has nothing left');
   assert.equal(again.waiting()[0].tries, 0); { const off = again.waiting()[0].out.claude.at - back - 2 * HOUR; assert.ok(Math.abs(off) <= 60_000, `the new time counts, which Claude Code tells to the minute (${off})`); }
   world();
   await later(5);
   const done = await room(r.id);
-  assert.deepEqual(order(done), ['you::done', 'chatgpt:opening:done', 'gemini:opening:done', 'chatgpt:discussion:done', 'gemini:discussion:done', 'claude:discussion:done', 'claude:final:done']);
+  assert.deepEqual(order(done), ['you::done', 'chatgpt:opening:done', 'gemini:opening:done', 'chatgpt:discussion:done', 'gemini:discussion:done', 'chatgpt:pass:done', 'claude:discussion:done', 'chatgpt:pass:done', 'gemini:pass:done', 'claude:final:done']);
   assert.equal(done.again, null); assert.equal(done.status, 'idle');
 });
 
@@ -70,17 +71,17 @@ test('all three run out: it starts with whoever is back first and waits for the 
   world({ claude: { out: now + 3 * HOUR } });
   await later(1.2);
   const half = await room(r.id);
-  assert.deepEqual(order(half).slice(2), ['chatgpt:opening:done', 'gemini:opening:done', 'chatgpt:discussion:done', 'gemini:discussion:done']);
+  assert.deepEqual(order(half).slice(2), ['chatgpt:opening:done', 'gemini:opening:done', 'chatgpt:discussion:done', 'gemini:discussion:done', 'chatgpt:pass:done']);
   assert.deepEqual(half.again.providers, ['claude']);
   assert.ok(Math.abs(half.again.at - now - 3 * HOUR) < 1000);
   world();
   await later(3.2);
-  assert.deepEqual(order(await room(r.id)).slice(-2), ['claude:discussion:done', 'claude:final:done']);
+  assert.deepEqual(order(await room(r.id)).slice(-4), ['claude:discussion:done', 'chatgpt:pass:done', 'gemini:pass:done', 'claude:final:done']);
 });
 
 test('only a missing reply is asked again when the final answer is there', async () => {
   world({ gemini: { out: Date.now() + HOUR } });
-  const r = await group({ rounds: 2 }), n = a.calls().length;
+  const r = await group(), n = a.calls().length;
   assert.equal(r.messages.at(-1).stage, 'final');
   world();
   await later(1.2);
@@ -89,7 +90,7 @@ test('only a missing reply is asked again when the final answer is there', async
 });
 
 test('a question to one AI waits for that AI', async () => {
-  const r = await group({ rounds: 0 });
+  const r = await group();
   world({ chatgpt: { out: Date.now() + HOUR } });
   await a.post('room/say', { id: r.id, text: '@ChatGPT is 1,024 samples possible?' });
   assert.equal((await a.idle(r.id)).again.step, 'replies');
@@ -104,7 +105,7 @@ test('after the app was closed and opened again', async () => {
   world();
   const child = `import '${new URL('./helper.mjs', import.meta.url)}'; const rooms = await import('${new URL('../server/rooms.mjs', import.meta.url)}'), again = await import('${new URL('../server/again.mjs', import.meta.url)}'); await again.look(Date.now() + ${2 * HOUR}); console.log(JSON.stringify(rooms.getRoom('${r.id}'))); process.exit(0);`;
   const done = JSON.parse(execFileSync(process.execPath, ['--no-warnings', '--input-type=module', '-e', child], { encoding: 'utf8', env: process.env }).trim().split('\n').at(-1));
-  assert.deepEqual(order(done).slice(-2), ['claude:discussion:done', 'claude:final:done']);
+  assert.deepEqual(order(done).slice(-4), ['claude:discussion:done', 'chatgpt:pass:done', 'gemini:pass:done', 'claude:final:done']);
   assert.equal(done.again, null);
   // Closed while it was going on: still due.
   kvSet('again', { 'room:x': { kind: 'room', id: 'x', out: { claude: { at: 1 } }, tries: 1, running: true, data: { from: 0 } } });
@@ -144,7 +145,7 @@ test('three tries in a row without getting anywhere, then it waits for you', asy
   const says = "You've hit your 5-hour limit";
   process.env.ACC_FAKE_FAIL = 'claude'; world({ claude: { says } }); // the numbers say there's something left, the answer says no
   try {
-    const r = await group({ seats: [SEATS[0]], rounds: 0 });
+    const r = await group({ seats: [SEATS[0]] });
     assert.equal(r.again.at, null, 'nobody said when');
     for (const [hours, held] of [[1, false], [2, false], [3, true], [9, true]]) { await later(hours); assert.equal((await room(r.id)).again.held, held, `after ${hours} h`); }
     assert.deepEqual(order(await room(r.id)), ['you::done', 'claude:reply:failed']);
@@ -188,12 +189,12 @@ test('you allow everything: the work a limit cut off goes on at the reset, and n
   await a.post('settings', { may: 'all' });
   const project = (await a.get('state')).projects.find((p) => p.name === 'Sensor logger').id, dir = path.join(a.dir, 'projects', 'sensor-logger'), file = path.join(dir, 'src', 'logger.c');
   fs.writeFileSync(file, (await import('../demo/fakes/script.mjs')).LOGGER);
-  // Gemini's plan runs out after its first thought, while Claude is still writing. So it stops right at the start of the work.
-  process.env.ACC_FAKE_SPEED = '0.6';
+  // Gemini's plan runs out after its last word in the discussion, while the others are still at it. So it stops right at the start of the work.
+  process.env.ACC_FAKE_SPEED = '0.3';
   let id;
   try {
-    ({ id } = await a.post('rooms', { seats: SEATS, rounds: 0, lead: 'gemini', projectId: project, text: WORK }));
-    await until(async () => (await room(id)).messages.some((m) => m.author === 'gemini' && m.status === 'done')); world({ gemini: { out: Date.now() + HOUR } });
+    ({ id } = await a.post('rooms', { seats: SEATS, lead: 'gemini', projectId: project, text: WORK }));
+    await until(async () => (await room(id)).messages.some((m) => m.author === 'gemini' && m.stage === 'discussion' && m.status === 'done')); world({ gemini: { out: Date.now() + HOUR } });
     const cut = (await a.idle(id)).messages.at(-1); assert.deepEqual([cut.author, cut.stage, cut.status, cut.detail.limit], ['gemini', 'final', 'failed', true]);
     fs.writeFileSync(path.join(dir, 'half-done.txt'), 'x\n'); // what it had made until then
   } finally { process.env.ACC_FAKE_SPEED = '0.01'; }
@@ -205,7 +206,7 @@ test('you allow everything: the work a limit cut off goes on at the reset, and n
 });
 
 test('a group with one AI answers every message', async () => {
-  const r = await group({ seats: [SEATS[0]], rounds: 1 });
+  const r = await group({ seats: [SEATS[0]] });
   await a.post('room/say', { id: r.id, text: 'And if the card is slow?' });
   assert.deepEqual(order(await a.idle(r.id)).slice(-2), ['you::done', 'claude:reply:done']);
 });

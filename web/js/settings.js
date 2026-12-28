@@ -2,12 +2,13 @@ import { useLayoutEffect, useRef, useState } from '/lib/preact.js';
 import { AIS, GUESTS, MAY, NAME, aiOf, call, desktop, go, list, plural, useApi, when } from './data.js';
 import { plansOf } from './island.js';
 import { Out, SetUp } from './setup.js';
+import { Extras } from './skills.js';
 import { Sync } from './sync.js';
 import { Updates } from './updates.js';
 import { Avatar, Icon, Logo, Segments, Skeleton, Switch, attempt, center, html, toast } from './ui.js';
 
 /** The tabs. Each icon is drawn anew, because the one of the AIs shows those in use. */
-const PANES = [['general', 'General', () => html`<${Icon} name="settings" size=${24} />`], ['widget', 'Widget', () => html`<${Icon} name="window" size=${24} />`], ['ais', 'AIs', () => html`<span class="faces">${AIS.map((a) => html`<${Avatar} key=${a} ai=${a} size=${AIS.length > 3 ? 16 : 18} />`)}</span>`], ['sync', 'Sync', () => html`<${Icon} name="sync" size=${24} />`], ['github', 'GitHub', () => html`<${Logo} name="github" size=${22} />`], ['cloudflare', 'Cloudflare', () => html`<${Logo} name="cloudflare" size=${24} />`], ['updates', 'Updates', () => html`<${Icon} name="update" size=${24} />`]];
+const PANES = [['general', 'General', () => html`<${Icon} name="settings" size=${24} />`], ['widget', 'Widget', () => html`<${Icon} name="window" size=${24} />`], ['ais', 'AIs', () => html`<span class="faces">${AIS.map((a) => html`<${Avatar} key=${a} ai=${a} size=${AIS.length > 3 ? 16 : 18} />`)}</span>`], ['skills', 'Skills', () => html`<${Icon} name="skill" size=${24} />`], ['sync', 'Sync', () => html`<${Icon} name="sync" size=${24} />`], ['github', 'GitHub', () => html`<${Logo} name="github" size=${22} />`], ['cloudflare', 'Cloudflare', () => html`<${Logo} name="cloudflare" size=${24} />`], ['updates', 'Updates', () => html`<${Icon} name="update" size=${24} />`]];
 const Line = ({ name, hint, children, tall }) => html`<div class=${`line${tall || hint ? ' tall' : ''}`}><span><b>${name}</b>${hint && html`<small>${hint}</small>`}</span>${children}</div>`;
 const save = (patch, done) => attempt(() => call('settings', patch), done);
 
@@ -15,12 +16,12 @@ export function Settings({ state, id, live, query }) {
   const known = (p) => PANES.some(([x]) => x === p) && p;
   const pane = known(id) || known(localStorage.pane) || 'general';
   if (id) localStorage.pane = pane;
-  const View = { general: General, widget: WidgetPane, ais: Ais, sync: Sync, github: Github, cloudflare: Cloudflare, updates: Updates }[pane];
+  const View = { general: General, widget: WidgetPane, ais: Ais, skills: Extras, sync: Sync, github: Github, cloudflare: Cloudflare, updates: Updates }[pane];
   const ref = useRef();
   useLayoutEffect(() => center(ref.current, ref.current.querySelector('[aria-selected="true"]')), [pane]);
   const key = (e) => { const i = PANES.findIndex(([p]) => p === pane), d = { ArrowRight: 1, ArrowLeft: -1 }[e.key], n = d ? (i + d + PANES.length) % PANES.length : e.key === 'Home' ? 0 : e.key === 'End' ? PANES.length - 1 : null; if (n === null) return; e.preventDefault(); go(`#/settings/${PANES[n][0]}`); ref.current.children[n].focus(); };
   return html`<div class="settings"><div class="panes" role="tablist" aria-label="Settings" ref=${ref} onKeyDown=${key}>${PANES.map(([p, name, icon]) => html`<button type="button" key=${p} role="tab" id=${`tab-${p}`} aria-selected=${p === pane} aria-controls="pane" tabindex=${p === pane ? 0 : -1} onClick=${() => go(`#/settings/${p}`)}><span class="pane-icon">${icon()}</span>${name}${p === 'updates' && live?.update && html`<i class="mark"><span class="sr">, new version</span></i>`}</button>`)}</div>
-    <div class="pane" id="pane" role="tabpanel" aria-labelledby=${`tab-${pane}`} key=${pane}><h1>${PANES.find(([p]) => p === pane)[1]}</h1>${state ? html`<${View} state=${state} query=${query} live=${live} />` : html`<${Skeleton} rows=${4} />`}</div></div>`;
+    <div class="pane" id="pane" role="tabpanel" aria-labelledby=${`tab-${pane}`} key=${pane}><h1>${pane === 'skills' ? 'Skills and connectors' : PANES.find(([p]) => p === pane)[1]}</h1>${state ? html`<${View} state=${state} query=${query} live=${live} />` : html`<${Skeleton} rows=${4} />`}</div></div>`;
 }
 
 function General({ state }) {

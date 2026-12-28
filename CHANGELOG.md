@@ -2,6 +2,13 @@
 
 The app shows the part for its next version under "What's new". Every version needs one.
 
+## 1.9.0
+
+- Group chats have no rounds any more. The AIs read each other's replies and answer freely until nobody has anything to add, and whoever is asked by name speaks next. Get the final answer ends the talk when you want
+- A group can open as many folders, GitHub repositories and things at Cloudflare as you like. Pick them in one list, before you start or later in Details
+- The AIs can use their own skills and connectors, in groups and in chats you continue here. Type / to pick a skill. Settings, Skills lists what each one has
+- What you write while the final answer is being written gets an answer too
+
 ## 1.8.2
 
 - Settings, Sync, Duet says Connected as soon as anything from Duet arrives, also when it came while you were setting up its seat in groups

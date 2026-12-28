@@ -1,11 +1,13 @@
 // Stands in for Grok Build in the demo and the tests. Same output format as the real tool.
 import { createInterface } from 'node:readline';
 import { print, signedOut, update, versionOf, world } from './script.mjs';
+import { GROK as EXTRAS } from './extras.mjs';
 import { GROK } from './models.mjs';
 import * as resume from './resume.mjs';
 const args = process.argv.slice(2);
 if (args[0] === '--version') print(`grok ${versionOf('grok', '1.0.116')} (0123456789ab)`);
 else if (args[0] === 'update') await update('grok', '1.0.116');
+else if (args[0] === 'inspect') print(JSON.stringify(world().grok?.inspect || EXTRAS, null, 2));
 else if (args[0] === 'sessions' && args[1] === 'delete') resume.grokForget(args[2]);
 else if (args[0] === 'agent') {
   // It looks anew at every question, because its service stays open for a while.

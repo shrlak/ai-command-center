@@ -3,6 +3,7 @@ import { createInterface } from 'node:readline';
 import { answer, backAt, broken, edit, outOf, print, readAll, record, refused, signedOut, stepOf, stream, update, versionOf, wait, world, works } from './script.mjs';
 import * as cloud from './cloud.mjs';
 import * as duet from './duet.mjs';
+import { COMMANDS, SERVERS } from './extras.mjs';
 import { BY_ITSELF, CLAUDE, claudeName } from './models.mjs';
 import * as resume from './resume.mjs';
 const args = process.argv.slice(2);
@@ -26,7 +27,8 @@ else if (args.join(' ').includes('--input-format stream-json')) {
     const m = JSON.parse(line);
     if (m.type !== 'control_request') continue;
     const say = (response) => print({ type: 'control_response', response: { request_id: m.request_id, ...response } }), { subtype, model } = m.request;
-    if (subtype === 'initialize') say({ subtype: 'success', response: { commands: [], models: world().claude?.models || CLAUDE, account: { email: 'you@example.com', subscriptionType: 'pro' } } });
+    if (subtype === 'initialize') say({ subtype: 'success', response: { commands: world().claude?.commands || COMMANDS, models: world().claude?.models || CLAUDE, account: { email: 'you@example.com', subscriptionType: 'pro' } } });
+    else if (subtype === 'mcp_status') say({ subtype: 'success', response: { mcpServers: world().claude?.servers || SERVERS } });
     else if (world().claude?.levels === 'unknown') say({ subtype: 'error', error: `Unsupported control request subtype: ${subtype}` }); // an older version
     else if (subtype === 'set_model') { now = claudeName(model); say({ subtype: 'success' }); }
     else if (subtype === 'get_settings') say({ subtype: 'success', response: { effective: { env: { SECRET: 'not for anybody' } }, applied: { model: now, effort: BY_ITSELF[now] ?? null } } });
@@ -38,7 +40,7 @@ else if (args.join(' ').includes('--input-format stream-json')) {
   print({ type: 'system', subtype: 'init', session_id: 'sample' });
   if (refused('claude', args)) { print({ type: 'result', subtype: 'success', is_error: true, result: refused('claude', args) }); process.exit(1); }
   if (world().claude?.switched) print({ type: 'system', subtype: 'model_fallback', trigger: 'model_not_found', original_model: 'claude-opus-9-6', fallback_model: 'claude-opus-9-5', content: world().claude.switched });
-  if (args.includes('Read,Glob,Grep') && stepOf(prompt) === 'opening') { await wait(500); print({ type: 'assistant', message: { content: [{ type: 'tool_use', name: 'Read', input: { file_path: 'src/logger.c' } }] } }); await wait(900); }
+  if (args.some((x) => /^Read,Glob,Grep(,Skill|$)/.test(x)) && stepOf(prompt) === 'opening') { await wait(500); print({ type: 'assistant', message: { content: [{ type: 'tool_use', name: 'Read', input: { file_path: 'src/logger.c' } }] } }); await wait(900); }
   if (broken('claude')) {
     const resetsAt = Math.round(backAt('claude') / 1000), result = outOf('claude');
     if (!world().claude?.says) print({ type: 'rate_limit_event', rate_limit_info: { status: 'rejected', resetsAt, rateLimitType: 'five_hour', unifiedWindows: { five_hour: { utilization: 1, resetsAt, status: 'rejected' } } } });

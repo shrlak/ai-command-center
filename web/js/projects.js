@@ -113,7 +113,7 @@ function Edit({ project, removed = [], onClose, onSaved }) {
     <label class="stack"><span>Name (optional)</span><input class="field" value=${v.name} placeholder=${folder(v.path) || v.repo.split('/')[1] || v.cloudflare?.name || 'Taken from the folder'} onInput=${(e) => setV({ ...v, name: e.target.value })} /></label>${error && html`<p class="error-text" role="alert">${error}</p>`}
     ${removed.length > 0 && html`<section class="inset flat gap"><h2>Removed before</h2><div>${removed.map((r) => html`<div class="line" key=${r.id}><span class="cut">${r.name}</span><button type="button" class="link" onClick=${() => attempt(async () => { await call('project/restore', { id: r.id }); onSaved(r.id); }, 'Project is back.')}>Bring back<span class="sr"> ${r.name}</span></button></div>`)}</div></section>`}<//>`;
 }
-function PickFolder({ start, onPick, onClose }) {
+export function PickFolder({ start, onPick, onClose }) {
   const [at, setAt] = useState(start || '');
   const b = useApi(`browse?path=${encodeURIComponent(at)}`);
   const d = b.data;

@@ -165,9 +165,10 @@ test('a chat that stopped at the limit in Grok’s own window is recognized', as
 test('in a group it has a seat like the others, and leaves nothing behind', async () => {
   const n = a.calls().length, project = (await a.get('state')).projects.find((p) => p.name === 'Sensor logger').id, before = (await chats()).length;
   const seats = [{ provider: 'claude', role: 'planner' }, { provider: 'grok', role: 'researcher', model: 'Grok 9.5', level: 'medium' }];
-  const { id } = await a.post('rooms', { seats, rounds: 1, lead: 'grok', projectId: project, text: WORK }), r = await a.idle(id);
-  assert.deepEqual(r.messages.map((m) => `${m.author}:${m.stage || ''}`), ['you:', 'claude:opening', 'grok:opening', 'claude:discussion', 'grok:discussion', 'grok:final']);
-  assert.ok(r.messages.every((m) => m.status === 'done' && m.text)); assert.match(r.messages.at(-1).text, /^I changed `src\/logger\.c`/); assert.deepEqual(r.messages.at(-1).detail.after.map((f) => f.file), ['src/logger.c']);
+  process.env.ACC_FAKE_TALK = '1';
+  const { id } = await a.post('rooms', { seats, lead: 'grok', projectId: project, text: WORK }), r = await a.idle(id); delete process.env.ACC_FAKE_TALK;
+  assert.deepEqual(r.messages.map((m) => `${m.author}:${m.stage || ''}`), ['you:', 'claude:opening', 'grok:opening', 'claude:discussion', 'grok:discussion', 'claude:pass', 'grok:final']);
+  assert.ok(r.messages.every((m) => m.status === 'done' && (m.text || m.stage === 'pass'))); assert.match(r.messages.at(-1).text, /^I changed `src\/logger\.c`/); assert.deepEqual(r.messages.at(-1).detail.after.map((f) => f.file), ['src/logger.c']);
   const mine = calls(n); assert.equal(mine.length, 3); assert.ok(mine[0].args.includes('read-only') || after(mine[0].args, '--deny').includes('Edit'), 'it only reads while the others talk'); assert.deepEqual(after(mine[0].args, '-m'), ['grok-9.5']); assert.deepEqual(after(mine[0].args, '--effort'), ['medium']);
   assert.ok(!mine.at(-1).args.includes('--deny')); assert.ok(mine.every((c) => !c.args.some((x) => /pressure logger/.test(x))));
   assert.deepEqual(ownSessions(), []); for (const c of mine) assert.equal(folder(after(c.args, '-s')[0]), undefined);
@@ -178,7 +179,7 @@ test('in a group it has a seat like the others, and leaves nothing behind', asyn
 test('what a crash left behind goes with the next question', async () => {
   const lost = await make((s) => [grokUser(s, 'Half a question', 0, 'grok-9.6')], { id: randomUUID() });
   q('DELETE FROM chats WHERE id = ?').run(lost.id); kvSet('grok-own', [lost.sid, 'gone-already']);
-  await a.idle((await a.post('rooms', { seats: [{ provider: 'grok', role: 'critic' }], rounds: 0, lead: 'grok', text: WORK })).id);
+  await a.idle((await a.post('rooms', { seats: [{ provider: 'grok', role: 'critic' }], lead: 'grok', text: WORK })).id);
   assert.equal(folder(lost.sid), undefined); assert.deepEqual(kvGet('grok-own'), []);
 });
 test('without Grok on this computer the app looks as before', async () => {

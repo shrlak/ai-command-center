@@ -1,9 +1,11 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from '/lib/preact.js';
-import { AIS, GUESTS, NAME, able, ago, aiOf, call, clock, faceOf, folder, go, list, on, plural, stamp, useApi, whose } from './data.js';
+import { AIS, GUESTS, NAME, able, ago, aiOf, call, clock, faceOf, go, list, on, plural, stamp, useApi, whose } from './data.js';
 import { Avatar, Confirm, Dots, Empty, Failed, GroupAvatar, Icon, Markdown, Segments, Sheet, Skeleton, attempt, calm, copy, html, spring, toast, useGlide, useLit, neat } from './ui.js';
 import { Composer, fly } from './composer.js';
 import { Again, againLine } from './again.js';
 import { Models } from './models.js';
+import { PickPlaces, PlaceIcon, PlaceTokens, placeKey, placeWords, placesOf } from './places.js';
+import { useSkills } from './skills.js';
 import { SetUp } from './setup.js';
 import { Chat } from './chat.js';
 import { SideButton, Sides, useSides } from './sides.js';
@@ -54,6 +56,11 @@ function useRoom(id) {
   return { room, error, load, setRoom };
 }
 
+/** “ in sensor-logger”, or “ in 3 places”. */
+const where = (places) => { const p = places.filter((x) => x.kind !== 'cloudflare'); return p.length === 1 ? ` in ${p[0].name}` : p.length ? ` in ${p.length} places` : ''; };
+/** You stopped a discussion before anyone wrote the final answer. */
+const unfinished = (room) => { const i = room.messages.findLastIndex((m) => m.author === 'you'), after = room.messages.slice(i + 1); return room.seats.length > 1 && after.some((m) => TALK.includes(m.stage)) && !after.some((m) => m.stage === 'final') && room.messages.some((m) => m.author !== 'you' && m.text && m.status === 'done'); };
+const TALK = ['opening', 'discussion', 'pass'];
 const STAGE = { opening: 'First thoughts', discussion: 'Discussion', final: 'Final answer', apply: 'Changes' };
 
 /** Turns the messages into what is drawn: time stamps, runs by one speaker, and taps for “nothing to add”. */
@@ -114,14 +121,15 @@ function Bubble({ item, room, roles, fresh, onRetry, onApply, running }) {
       ${stopped && html`<small class="msg-note">Stopped. ${!running && html`<button type="button" class="link" onClick=${() => onRetry(m)}>Ask again</button>`}</small>`}
       ${changed.length > 0 && html`<div class="files"><b>${plural(changed.length, 'file')} changed</b>${changed.slice(0, 8).map((f) => html`<code key=${f.file}>${f.file}</code>`)}${changed.length > 8 && html`<small>and ${changed.length - 8} more</small>`}</div>`}
       ${m.kind === 'final' && m.status === 'done' && html`<div class="msg-actions"><button type="button" class="button" onClick=${async () => { await copy(m.text); toast('Answer copied.'); }}><${Icon} name="copy" size=${17} />Copy</button>
-        ${room.project?.path && !running && !did && html`<button type="button" class="button" onClick=${() => onApply(m)}><${Icon} name="projects" size=${17} />Make these changes in ${folder(room.project.path)}</button>`}</div>`}
+        ${room.places.some((p) => p.kind !== 'cloudflare') && !running && !did && html`<button type="button" class="button" onClick=${() => onApply(m)}><${Icon} name="projects" size=${17} />Make these changes${where(room.places)}</button>`}</div>`}
     </div></div>`;
 }
 
 export function Thread({ id, state, side }) {
   const { room, error, load, setRoom } = useRoom(id);
   const [info, setInfo] = useState(false);
-  const [applying, setApplying] = useState(false);
+  const [applying, setApplying] = useState(false), [places, setPlaces] = useState(false);
+  const skills = useSkills(room?.seats.map((s) => s.provider) || [], !!state?.settings.extras && state.settings.may === 'all');
   const scroller = useRef(), stick = useRef(true), seen = useRef(null);
   const [away, setAway] = useState(false);
   const items = useMemo(() => (room ? layout(room.messages) : []), [room?.messages]);
@@ -147,11 +155,14 @@ export function Thread({ id, state, side }) {
     <div class="scroller" ref=${scroller} tabindex="0" role="log" aria-label="Messages" aria-busy=${!room} onScroll=${(e) => { const el = e.currentTarget; stick.current = el.scrollHeight - el.scrollTop - el.clientHeight < 80; setAway(!stick.current); }}>
       <div class="messages">${!room ? html`<${Skeleton} kind="bubbles" rows=${5} />` : items.map((i) => (i.type === 'stamp' ? html`<p class="stamp" key=${i.key}>${i.label ? html`<b>${i.label}</b> ${clock(i.at)}` : stamp(i.at)}</p>`
         : html`<${Bubble} key=${i.key} item=${i} room=${room} roles=${state?.roles} running=${running} fresh=${!seen.current.has(i.key)} onRetry=${(m) => attempt(() => call('room/retry', { id, messageId: m.id }))} onApply=${() => setApplying(true)} />${i === lastMine && html`<p class="receipt" key="receipt">${read ? 'Read' : 'Delivered'}</p>`}`))}
+        ${room?.problems.length > 0 && html`<div class="again trouble" role="status"><${Icon} name="warn" size=${20} /><p>${room.problems.map((p) => html`<span key=${p.key}><b>${p.name}</b> ${p.old ? 'couldn’t be brought up to date, so they see it as it was.' : 'couldn’t be opened, so they go on without it.'} ${p.error}</span>`)}</p><div class="again-do"><button type="button" class="button" onClick=${() => setPlaces(true)}>Choose again</button></div></div>`}
         ${room && !running && html`<${Again} kind="room" id=${id} note=${room.again} />`}</div></div>
     ${away && html`<button type="button" class="to-end" aria-label="Go to the newest message" onClick=${() => scroller.current.scrollTo({ top: scroller.current.scrollHeight, behavior: calm() ? 'auto' : 'smooth' })}><${Icon} name="down" /></button>`}
-    ${room && html`<${Composer} key=${id} placeholder=${running ? 'Add something while they talk' : 'Message the group'} label="Message the group" ais=${room.seats.map((s) => s.provider)} running=${running} onStop=${() => attempt(() => call('room/stop', { id }))} onSend=${say} draft=${`group-${id}`} autofocus=${side.fresh}
-      tools=${html`<${Models} who=${whose(room.seats)} state=${state} onPick=${seat} running=${running} />`} />`}
-    ${info && room && html`<${Details} room=${room} state=${state} side=${side} onClose=${() => setInfo(false)} />`}
+    ${room && html`<div class="foot group">${(room.talking || room.finishing || (!running && !room.again && unfinished(room))) && html`<div class="talk-bar"><p role="status">${room.finishing ? `${NAME[room.lead]} writes the final answer next.` : room.talking ? 'They talk for as long as there’s something to add.' : 'Stopped before the final answer.'}</p>${!room.finishing && html`<button type="button" class="button" onClick=${() => attempt(() => call('room/finish', { id }))}>Get the final answer</button>`}</div>`}
+      <${Composer} key=${id} skills=${skills} placeholder=${running ? 'Add something while they talk' : 'Message the group'} label="Message the group" ais=${room.seats.map((s) => s.provider)} running=${running} onStop=${() => attempt(() => call('room/stop', { id }))} onSend=${say} draft=${`group-${id}`} autofocus=${side.fresh}
+      tools=${html`<${Models} who=${whose(room.seats)} state=${state} onPick=${seat} running=${running} />`} /></div>`}
+    ${info && room && html`<${Details} room=${room} state=${state} side=${side} onPlaces=${() => setPlaces(true)} onClose=${() => setInfo(false)} />`}
+    ${places && html`<${PickPlaces} places=${room.places} projects=${state?.projects} onSave=${(p) => call('room/update', { id, places: p })} onClose=${() => setPlaces(false)} />`}
     ${applying && html`<${Apply} room=${room} free=${state?.settings.may === 'all'} onClose=${() => setApplying(false)} />`}</div>`;
 }
 
@@ -161,13 +172,13 @@ const One = ({ label, seats, value, onChange, faces }) => (seats.length > 4
   : html`<${Segments} label=${label} value=${value} onChange=${onChange} options=${seats.map(({ provider: a }) => ({ value: a, label: NAME[a], ...(faces && { ai: a }) }))} />`);
 
 function Apply({ room, free, onClose }) {
-  const [who, setWho] = useState(room.lead);
+  const [who, setWho] = useState(room.lead), work = room.places.filter((p) => p.kind !== 'cloudflare');
   return html`<${Sheet} title="Who makes the changes?" onClose=${onClose} footer=${html`<button type="button" class="button" onClick=${onClose}>Cancel</button><button type="button" class="button primary" onClick=${async () => { if (await attempt(() => call('room/apply', { id: room.id, provider: who }))) onClose(); }}>Change files</button>`}>
-    <p>${NAME[who]} edits files in <code class="path">${room.project.path}</code>, following the final answer. ${free ? 'It can also run commands, and it doesn’t ask first.' : who === 'chatgpt' ? 'It can also run commands there, without internet.' : 'It can’t run commands.'} You see the list of changed files afterwards.</p>
+    <p>${NAME[who]} edits files in ${work.length === 1 ? html`<code class="path">${work[0].path || work[0].name}</code>` : list(work.map((p) => p.name))}, following the final answer. ${free ? 'It can also run commands, and it doesn’t ask first.' : who === 'chatgpt' ? 'It can also run commands there, without internet.' : 'It can’t run commands.'} You see the list of changed files afterwards.</p>
     <div class="gap"><${One} label="AI that edits the files" seats=${able(room.seats)} value=${who} onChange=${setWho} faces /></div><//>`;
 }
 
-function Details({ room, state, side, onClose }) {
+function Details({ room, state, side, onPlaces, onClose }) {
   const [gone, setGone] = useState(false);
   const save = (patch) => attempt(() => call('room/update', { id: room.id, ...patch }));
   const join = (a) => save({ seats: [...room.seats, blank(a)] });
@@ -177,7 +188,8 @@ function Details({ room, state, side, onClose }) {
     <h3>Members</h3>${room.seats.map((s) => html`<${Seat} key=${s.provider} seat=${s} state=${state} onChange=${(n) => save({ seats: room.seats.map((x) => (x.provider === s.provider ? n : x)) })} onRemove=${room.seats.length > 1 ? () => save({ seats: room.seats.filter((x) => x.provider !== s.provider) }) : null} />`)}
     <div class="add-seats"><${Join} look="button" seats=${room.seats} state=${state} onJoin=${join} /></div>
     ${able(room.seats).length > 1 && html`<h3>Final answer by</h3><${One} label="Final answer by" seats=${able(room.seats)} value=${room.lead} onChange=${(lead) => save({ lead })} />`}
-    ${room.project && html`<h3>Folder</h3><a class="now" href=${`#/projects/${room.project.id}`}><span class="tile"><${Icon} name="projects" /></span><span><b>${room.project.name}</b><small>${room.project.path || 'No folder'}</small></span></a>`}
+    <h3>What they can open</h3>${room.places.length > 0 ? html`<ul class="place-list">${room.places.map((p) => { const bad = room.problems.find((x) => x.key === placeKey(p)); return html`<li key=${placeKey(p)}><${PlaceIcon} p=${p} /><span><b class="cut">${p.name}</b><small class="cut" data-bad=${!!bad}>${bad ? bad.error : p.path || placeWords(p)}</small></span><button type="button" class="icon-button" aria-label=${`Remove ${p.name}`} onClick=${() => save({ places: room.places.filter((x) => x !== p) })}><${Icon} name="close" size=${15} /></button></li>`; })}</ul>` : html`<p class="quiet">Nothing yet. They go by the conversation alone.</p>`}
+    <button type="button" class="button self-start" onClick=${onPlaces}>${room.places.length ? 'Change selection' : 'Choose folders and more'}</button>
     ${room.context.length > 0 && html`<h3>Earlier chats they can read</h3>${room.context.map((c) => html`<a class="now" key=${c.id} ...${side.link('chats', c.id)}><${Avatar} ai=${faceOf(c)} size=${28} /><span><b>${c.title}</b></span></a>`)}`}
     <button type="button" class="link danger apart" onClick=${() => setGone(true)}>Delete group</button>
     ${gone && html`<${Confirm} title="Delete this group?" text=${`“${room.title}” and its ${plural(room.messages.length, 'message')} are removed from this computer. This can’t be undone.`} action="Delete group" cancel="Keep group" onClose=${() => setGone(false)} onConfirm=${async () => { await call('room/delete', { id: room.id }); if (side.two) side.close(); else go('#/groups'); toast('Group deleted.'); }} />`}</aside>`;
@@ -215,27 +227,28 @@ function NewGroup({ state, query }) {
   const alone = Object.hasOwn(NAME, query.with || '') ? query.with : null; // a chat with one AI
   const s = setup || (alone && state?.setup ? { ...state.setup, seats: [state.setup.seats.find((x) => x.provider === alone) || blank(alone)] } : state?.setup);
   useEffect(() => { if (query.chat) call(`chat?id=${encodeURIComponent(query.chat)}`).then((d) => setContext([d.chat])).catch(() => {}); }, [query.chat]);
-  const [projectId, setProject] = useState(query.project || '');
+  const [chosenPlaces, setPlaces] = useState(null), [opening, setOpening] = useState(false);
+  const project = query.project && state?.projects.find((p) => p.id === query.project), places = chosenPlaces || placesOf(project);
+  const skills = useSkills(s?.seats.map((x) => x.provider) || [], !!state?.settings.extras && state.settings.may === 'all');
   if (!s) return html`<${Skeleton} rows=${4} />`;
   const set = (patch) => setSetup({ ...s, ...patch });
   const seat = s.seats.find((x) => x.provider === edit), change = (x) => set({ seats: s.seats.map((y) => (y.provider === x.provider ? x : y)) });
   const lead = (able(s.seats).find((x) => x.provider === s.lead) || able(s.seats)[0])?.provider;
-  const n = s.seats.length, replies = n < 2 ? n : n + n * s.rounds + 1;
-  const start = async (text) => { const { id } = await call('rooms', { seats: s.seats, rounds: s.rounds, lead, projectId: projectId || null, contextChats: context.map((c) => c.id), text, one: !!alone && n === 1 }); go(`#/groups/${id}`); };
-  const project = state.projects.find((p) => p.id === projectId);
+  const n = s.seats.length;
+  const start = async (text) => { const { id } = await call('rooms', { seats: s.seats, lead, places, projectId: chosenPlaces ? null : project?.id || null, contextChats: context.map((c) => c.id), text, one: !!alone && n === 1 }); go(`#/groups/${id}`); };
   return html`<div class="thread new"><header class="thread-head"><a class="icon-button back" href="#/groups" aria-label="Cancel"><${Icon} name="left" /></a><h1>${alone && n === 1 ? `New chat with ${NAME[s.seats[0].provider]}` : 'New group'}</h1></header>
     <div class="scroller"><div class="to-line"><span id="to">To:</span><div class="tokens"><div class="members" role="list" aria-labelledby="to">${s.seats.map((x) => html`<span role="listitem" class="token" key=${x.provider} data-ai=${x.provider} data-on=${edit === x.provider}><button type="button" aria-expanded=${edit === x.provider} onClick=${() => setEdit(edit === x.provider ? null : x.provider)}><${Avatar} ai=${x.provider} size=${22} />${NAME[x.provider]}<em>${roleName(x, state.roles)}</em></button>${n > 1 && html`<button type="button" class="token-x" aria-label=${`Remove ${NAME[x.provider]}`} onClick=${() => { set({ seats: s.seats.filter((y) => y !== x) }); setEdit(null); }}><${Icon} name="close" size=${13} stroke-width="2.4" /></button>`}</span>`)}</div>
         <${Join} look="token add" seats=${s.seats} state=${state} onJoin=${(a) => set({ seats: [...s.seats, blank(a)] })} /></div></div>
       ${seat && html`<div class="seat-pop"><${Seat} key=${seat.provider} plain seat=${seat} state=${state} onChange=${change} /></div>`}
       <div class="options">
         ${whose(s.seats).length > 0 && html`<div class="option"><span>${n > 1 ? 'Models' : 'Model'}<small>You can switch any time in the chat</small></span><div class="picks">${whose(s.seats).map((x) => html`<${Models} key=${x.ai} field face who=${[x]} state=${state} onPick=${(ai, choice) => set({ seats: chosen(s.seats, ai, choice) })} />`)}</div></div>`}
-        <label class="option"><span>Folder<small>${state.settings.may === 'all' ? 'They work in it and change files without asking' : 'They can read it. Nothing changes without your say.'}</small></span><select class="field" value=${projectId} onChange=${(e) => setProject(e.target.value)}><option value="">None</option>${state.projects.filter((p) => p.path && (p.there !== false || p.id === projectId)).map((p) => html`<option value=${p.id} key=${p.id}>${p.name}${p.owner ? `, ${p.owner}` : ''}</option>`)}</select></label>
-        ${n > 1 && html`<div class="option"><span>Discussion<small>How often each one replies to the others</small></span><${Segments} label="Discussion" value=${s.rounds} onChange=${(rounds) => set({ rounds })} options=${[0, 1, 2, 3].map((v) => ({ value: v, label: v ? plural(v, 'round') : 'None' }))} /></div>
-        ${able(s.seats).length > 1 && html`<div class="option"><span>Final answer by</span><${One} label="Final answer by" seats=${able(s.seats)} value=${lead} onChange=${(l) => set({ lead: l })} /></div>`}`}
+        <div class="option"><span>What they can open<small>${places.length ? (state.settings.may === 'all' ? 'They change it without asking' : 'They can read it. Nothing changes without your say.') : 'Folders, GitHub repositories and Cloudflare'}</small></span><div class="chips"><${PlaceTokens} places=${places} onChange=${setPlaces} onMore=${() => setOpening(true)} /><button type="button" class="button" onClick=${() => setOpening(true)}>${places.length ? 'Change' : 'Choose'}</button></div></div>
+        ${n > 1 && able(s.seats).length > 1 && html`<div class="option"><span>Final answer by</span><${One} label="Final answer by" seats=${able(s.seats)} value=${lead} onChange=${(l) => set({ lead: l })} /></div>`}
         <div class="option"><span>Earlier chats<small>${context.length ? 'They read these first' : 'Let them read a chat you already had'}</small></span><div class="chips">${context.map((c) => html`<span class="token" key=${c.id}><button type="button" tabindex="-1"><${Avatar} ai=${faceOf(c)} size=${22} />${c.title}</button><button type="button" class="token-x" aria-label=${`Remove ${c.title}`} onClick=${() => setContext(context.filter((x) => x !== c))}><${Icon} name="close" size=${13} stroke-width="2.4" /></button></span>`)}${context.length < 5 && html`<button type="button" class="button" onClick=${() => setPicking(true)}>Choose</button>`}</div></div>
       </div>
-      <p class="quiet center">${n < 2 ? `${NAME[s.seats[0].provider]} answers on its own.` : `Up to ${replies} replies, counted against your ${list([...new Set(s.seats.map((x) => NAME[x.provider === 'duet' ? 'claude' : x.provider]))])} plans.`}${project ? ` They work from ${folder(project.path)}.` : ''}</p></div>
-    <${Composer} placeholder=${alone && n === 1 ? 'Message' : 'What should they work on?'} label=${alone && n === 1 ? 'Message' : 'What should they work on?'} ais=${s.seats.map((x) => x.provider)} autofocus onSend=${start} draft=${alone ? `new-${alone}` : 'new-group'} />
+      <p class="quiet center">${n < 2 ? `${NAME[s.seats[0].provider]} answers on its own.` : `They read each other’s replies and talk for as long as someone has something to add. Then ${NAME[lead]} writes the final answer. You can stop them or ask for it at any time. Every reply counts against your ${list([...new Set(s.seats.map((x) => NAME[x.provider === 'duet' ? 'claude' : x.provider]))])} plans.`}</p></div>
+    <${Composer} skills=${skills} placeholder=${alone && n === 1 ? 'Message' : 'What should they work on?'} label=${alone && n === 1 ? 'Message' : 'What should they work on?'} ais=${s.seats.map((x) => x.provider)} autofocus onSend=${start} draft=${alone ? `new-${alone}` : 'new-group'} />
+    ${opening && html`<${PickPlaces} places=${places} projects=${state.projects} onSave=${async (p) => setPlaces(p)} onClose=${() => setOpening(false)} />`}
     ${picking && html`<${PickChat} taken=${context} onPick=${(c) => { setContext([...context, c]); setPicking(false); }} onClose=${() => setPicking(false)} />`}</div>`;
 }
 

@@ -19,7 +19,7 @@ const status = async () => (await a.get('state')).guests.duet.status, press = (w
 const world = (duet = {}) => put(process.env.ACC_FAKE_WORLD, { duet });
 const calls = (id) => a.calls().filter((c) => c.id === id);
 const connected = async () => { if ((await status()).state === 'ready') return; await press('connect'); await until(async () => (await status()).state === 'ready' && calls('duet').length); }; // handed over, and read by Duet
-const start = (more) => a.post('rooms', { seats: [{ provider: 'duet', role: 'editor' }], rounds: 0, text: WORK, ...more });
+const start = (more) => a.post('rooms', { seats: [{ provider: 'duet', role: 'editor' }], text: WORK, ...more });
 const group = async (more) => a.idle((await start(more)).id), ofDuet = (r) => r.messages.filter((m) => m.author === 'duet');
 
 test('before it’s connected, a group says how, and nothing is asked', async () => {
@@ -40,7 +40,7 @@ test('its first message connects it, once the app could write back', async () =>
   assert.match(kvGet('duet').bridge, /^cse_/); assert.equal(kvGet('duet').from, 'bridge:session_01SampleDuet');
 });
 test('it talks with the others, hears only what’s new, and leaves the final answer to them', async () => {
-  const from = calls('duet').length, r = await group({ seats: [...SEATS.slice(0, 2), { provider: 'duet', role: 'editor', instructions: 'Keep it short.' }], rounds: 2, lead: 'duet' });
+  const from = calls('duet').length, r = await group({ seats: [...SEATS.slice(0, 2), { provider: 'duet', role: 'editor', instructions: 'Keep it short.' }], lead: 'duet' });
   assert.equal(r.lead, 'claude');
   const [opening, first, second] = ofDuet(r), [one, two, three] = calls('duet').slice(from).map((c) => c.prompt);
   assert.deepEqual(ofDuet(r).map((m) => [m.stage, m.status]), [['opening', 'done'], ['discussion', 'done'], ['pass', 'done']]);

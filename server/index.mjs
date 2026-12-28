@@ -13,10 +13,12 @@ import * as go from './continue.mjs';
 import { chatsByPlace, chatsOf, removed } from './found.mjs';
 import { limitNow, limitsFor, mayRun } from './limit-store.mjs';
 import * as limits from './limits.mjs';
+import { extras } from './extras.mjs';
 import { lookAgain, startLive, syncState } from './live.mjs';
 import * as mail from './mailbox.mjs';
 import { setUpSite, site, startSite, turnOffSite, wakeSite } from './site.mjs';
 import * as places from './places.mjs';
+import { tidyCopies } from './access.mjs';
 import * as projects from './projects.mjs';
 import { startRepos } from './repos.mjs';
 import * as rooms from './rooms.mjs';
@@ -77,6 +79,7 @@ function applySettings(b) {
     patch.ui = Object.fromEntries(['appearance', 'widget', 'widgetTitles', 'widgetMac', 'menuBar'].filter((k) => b.ui[k] !== undefined).map((k) => [k, k === 'appearance' ? b.ui[k] : !!b.ui[k]]));
   }
   if (b.may !== undefined) { need(Object.hasOwn(MAY, b.may), 'Pick what the AIs may do.'); patch.may = b.may; }
+  if (b.extras !== undefined) patch.extras = !!b.extras;
   if (b.autoContinue !== undefined) patch.autoContinue = !!b.autoContinue;
   if (b.updates?.auto !== undefined) patch.updates = { auto: !!b.updates.auto };
   saveSettings(patch);
@@ -135,6 +138,7 @@ const routes = {
   'POST /api/rooms': ({ body }) => ({ id: rooms.createRoom(body) }),
   'POST /api/room/say': ({ body }) => { rooms.say(body.id, body.text); return {}; },
   'POST /api/room/stop': ({ body }) => { rooms.stop(body.id); return {}; },
+  'POST /api/room/finish': ({ body }) => { rooms.finish(body.id); return {}; },
   'POST /api/room/retry': ({ body }) => { rooms.retry(body.id, body.messageId); return {}; },
   'POST /api/room/apply': ({ body }) => { rooms.apply(body.id, provider(body.provider)); return {}; },
   'POST /api/room/update': ({ body }) => { rooms.updateRoom(body.id, body); return {}; },
@@ -152,6 +156,7 @@ const routes = {
   'GET /api/github/repos': async () => { try { return await places.repos(); } catch (e) { throw new Bad(e.message); } },
   'GET /api/github': ({ query }) => places.githubStatus(!!query.fresh),
   'GET /api/cloudflare': ({ query }) => places.cloudflare(!!query.fresh),
+  'GET /api/extras': ({ query }) => extras({ fresh: !!query.fresh }),
   'POST /api/settings': ({ body }) => { applySettings(body); return publicSettings(); },
   'POST /api/duet': ({ body }) => { need(Object.hasOwn(DUET, body.do) && DUET[body.do], 'Unknown step.')(); return {}; },
   'POST /api/limits/check': async ({ body }) => limits.checkProvider(provider(body.provider), { now: true }),
@@ -242,6 +247,7 @@ export const { pendingInstall } = appUpdate;
 
 export function startBackground() {
   limits.mendStatusLine(); startLive(); startRepos(oldRepos, oldLinks).catch((e) => console.error(e)); again.startAgain(); mail.startMailbox(); startSite(); startDuet(); startToolUpdates(toolChanged); appUpdate.startAppUpdates();
+  setTimeout(() => tidyCopies().catch((e) => console.error(e)), 10 * 60_000).unref();
   // Leaving properly also stops the tools that are still working.
   for (const s of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.on(s, () => process.exit(0));
 }

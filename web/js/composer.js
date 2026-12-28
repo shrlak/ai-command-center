@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from '/lib/preact.js';
 import { NAME } from './data.js';
+import { findSkills } from './skills.js';
 import { Avatar, Icon, calm, html, spring } from './ui.js';
 
 // Where the text was when you pressed send, so the bubble can fly up from there.
@@ -12,26 +13,28 @@ export function fly(el) {
   el.animate([{ transform: `translate(${f.left - r.left}px, ${f.top - r.top}px) scale(${Math.min(1.6, Math.max(0.7, f.width / r.width))}, 1)`, borderRadius: '18px' }, { transform: 'none' }], { duration: 560, easing: spring('soft') });
 }
 
-export function Composer({ placeholder, onSend, onStop, running, ais = [], autofocus, label = 'Message', draft, stopLabel = 'Stop the group', hold, tools }) {
-  // hold: why you can't send right now. Your text stays in the box. tools: what stands next to the send button.
+export function Composer({ placeholder, onSend, onStop, running, ais = [], autofocus, label = 'Message', draft, stopLabel = 'Stop the group', hold, tools, skills = [] }) {
+  // hold: why you can't send right now. Your text stays in the box. tools: what stands next to the send button. skills: what “/” offers.
   // Drafts are kept on the disk, so they also survive an update.
   const kept = draft && `draft-${draft}`, [text, setText] = useState(() => (kept && localStorage[kept]) || '');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(null);
-  const [at, setAt] = useState(null); // open mention menu
+  const [at, setAt] = useState(null); // open menu: a name after “@”, or a skill after “/”
   const area = useRef();
   useEffect(() => { if (kept) { if (text) localStorage[kept] = text; else delete localStorage[kept]; } }, [text]);
   useLayoutEffect(() => { const a = area.current; a.style.height = '0'; a.style.height = `${Math.min(200, a.scrollHeight)}px`; }, [text]);
   useEffect(() => { if (!hold) setError(null); }, [hold]);
   useEffect(() => { if (autofocus) area.current.focus(); }, []);
-  const matches = at ? ais.filter((a) => NAME[a].toLowerCase().startsWith(at.word.toLowerCase())) : [];
+  const matches = !at ? [] : at.sign === '/' ? findSkills(skills, at.word).map((s) => ({ key: s.name, name: s.name, about: s.about, ais: s.ais })) : ais.filter((a) => NAME[a].toLowerCase().startsWith(at.word.toLowerCase())).map((a) => ({ key: a, name: NAME[a], ais: [a] }));
   const type = (e) => {
     const v = e.target.value, pos = e.target.selectionStart;
     setText(v); setError(null);
-    const m = v.slice(0, pos).match(/(?:^|\s)@(\w*)$/);
-    setAt(m && ais.length > 1 ? { word: m[1], start: pos - m[1].length - 1, pick: 0 } : null);
+    const m = v.slice(0, pos).match(/(?:^|\s)([@/])([\w:.-]*)$/);
+    setAt(m && (m[1] === '/' ? skills.length > 0 : ais.length > 1) ? { sign: m[1], word: m[2], start: pos - m[2].length - 1, pick: 0 } : null);
   };
-  const mention = (a) => { const v = `${text.slice(0, at.start)}@${NAME[a]} ${text.slice(at.start + at.word.length + 1)}`; setText(v); setAt(null); area.current.focus(); };
+  const mention = (m) => { const v = `${text.slice(0, at.start)}${at.sign}${m.name} ${text.slice(at.start + at.word.length + 1)}`; setText(v); setAt(null); area.current.focus(); };
+  const menu = useRef();
+  useEffect(() => { menu.current?.children[at?.pick]?.scrollIntoView({ block: 'nearest' }); }, [at?.pick]);
   const send = async () => {
     const t = text.trim();
     if (!t) { area.current.focus(); return; }
@@ -56,8 +59,8 @@ export function Composer({ placeholder, onSend, onStop, running, ais = [], autof
   };
   return html`<div class="composer">
     ${error && html`<p class="error-text" role="alert">${error}</p>`}
-    ${matches.length > 0 && html`<ul class="mentions" role="listbox" id="mentions" aria-label="Ask only one AI">${matches.map((a, i) => html`<li key=${a} id=${`mention-${a}`} role="option" aria-selected=${i === at.pick} onPointerDown=${(e) => { e.preventDefault(); mention(a); }}><${Avatar} ai=${a} size=${24} />${NAME[a]}<small>answers alone</small></li>`)}</ul>`}
-    <div class="composer-field"><textarea ref=${area} rows="1" value=${text} placeholder=${placeholder} aria-label=${label} aria-controls=${matches.length ? 'mentions' : null} aria-activedescendant=${matches.length ? `mention-${matches[at.pick]}` : null} onInput=${type} onKeyDown=${key} onBlur=${() => setAt(null)} />${tools}
+    ${matches.length > 0 && html`<ul class="mentions" data-skills=${at.sign === '/'} ref=${menu} role="listbox" id="mentions" aria-label=${at.sign === '/' ? 'Use a skill' : 'Ask only one AI'}>${matches.map((m, i) => html`<li key=${m.key} id=${`mention-${i}`} role="option" aria-selected=${i === at.pick} onPointerDown=${(e) => { e.preventDefault(); mention(m); }}><span class="mention-ais">${m.ais.map((a) => html`<${Avatar} key=${a} ai=${a} size=${24} />`)}</span>${at.sign === '/' ? html`<span class="mention-text"><b>${m.name}</b>${m.about && html`<small>${m.about}</small>`}${m.ais.length > 0 && html`<span class="sr">, ${m.ais.map((a) => NAME[a]).join(', ')}</span>`}</span>` : html`${m.name}<small>answers alone</small>`}</li>`)}</ul>`}
+    <div class="composer-field"><textarea ref=${area} rows="1" value=${text} placeholder=${placeholder} aria-label=${label} aria-controls=${matches.length ? 'mentions' : null} aria-activedescendant=${matches.length ? `mention-${Math.min(at.pick, matches.length - 1)}` : null} onInput=${type} onKeyDown=${key} onBlur=${() => setAt(null)} />${tools}
       ${running && (hold || !text.trim()) ? html`<button type="button" class="send stop" aria-label=${stopLabel} title=${stopLabel} onClick=${onStop}><${Icon} name="stop" size=${18} fill="currentColor" /></button>`
         : html`<button type="button" class="send" aria-label="Send" data-ready=${!!text.trim()} onClick=${send}><${Icon} name="up" size=${18} stroke-width="2.4" /></button>`}</div></div>`;
 }

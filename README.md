@@ -6,7 +6,7 @@ A Mac app that shows your Claude, ChatGPT, Gemini and Grok work in one place: ev
 
 You need macOS 13 or newer.
 
-1. Download `AI-Command-Center-1.8.2.dmg` from the newest release of this repository and open it.
+1. Download `AI-Command-Center-1.9.0.dmg` from the newest release of this repository and open it.
 2. Drag **AI Command Center** to Applications and open it there.
 
 You can also just open the app in the disk image's window. It then offers to move itself to Applications, and replaces an older version that is there, even one that is open. Your chats and settings stay. The app can only update itself from Applications.
@@ -19,10 +19,10 @@ gh release download --repo YOUR-NAME/ai-command-center --pattern '*.dmg' --dir ~
 
 ### With Terminal instead
 
-This builds the app on your own Mac. Download `ai-command-center-1.8.2.zip`, double-click it in Downloads to unpack it, then run this:
+This builds the app on your own Mac. Download `ai-command-center-1.9.0.zip`, double-click it in Downloads to unpack it, then run this:
 
 ```bash
-bash ~/Downloads/ai-command-center-1.8.2/install.sh
+bash ~/Downloads/ai-command-center-1.9.0/install.sh
 ```
 
 If macOS asks whether Terminal may open your Downloads folder, choose Allow.
@@ -204,11 +204,30 @@ The app starts with everything allowed. **Settings → AIs** changes that for al
 
 ## Group chats
 
-Press **⌘N**, give each AI a role, and describe the work. They first write their own view at the same time, then reply to each other, then one of them writes the final answer. Write in between at any time. `@Claude`, `@ChatGPT` or any other name asks only that one. **Models** next to the send button sets the model of each one, also in the middle of a discussion. The next group starts with the ones you picked last.
+Press **⌘N**, give each AI a role, and describe the work. They first write their own view at the same time. Then they read each other's replies and answer freely, with no fixed number of rounds, until nobody has anything to add. Then one of them writes the final answer. If one asks another by name, that one speaks next. **Get the final answer** ends the talk whenever you've heard enough, and the stop button stops everyone at once. Write in between at any time. `@Claude`, `@ChatGPT` or any other name asks only that one. **Models** next to the send button sets the model of each one, also in the middle of a discussion. The next group starts with the ones you picked last.
 
-If you pick a folder, they work in it. With **Everything, without asking**, the one that writes the final answer also does the work, and you see which files changed. The same goes for one AI you ask by name. While several write at once, they only read. With any other choice, files change only when you press **Make these changes**, and only in that folder.
+Every reply counts against your plans, so a long talk uses more of them.
 
-A group of three with one round of discussion is up to 7 replies, counted against your plans.
+**What they can open** takes as many folders, GitHub repositories and things at Cloudflare as you like, up to 100. Pick them before you start, or later in the group's details.
+
+- **Folders** on this Mac, also ones that aren't in **Projects** yet.
+- **GitHub repositories.** If you already have one in a folder here, they use that folder. Otherwise the app keeps a copy in `~/.ai-command-center/repos` and brings it up to date. A copy that no group uses any more is removed, unless there's something in it that GitHub doesn't have.
+- **Cloudflare** Workers, Pages sites, databases and buckets. They get a Worker's code and what Cloudflare says about each one: settings, last deployments, tables, file names. The values of variables and secrets stay out.
+
+With **Everything, without asking**, the one that writes the final answer also does the work in all of these places, and you see which files changed. The same goes for one AI you ask by name. While several write, they only read. With any other choice, files change only when you press **Make these changes**, and only in those places. They push to GitHub or deploy only if you ask for it. At Cloudflare they can change only what your token allows, and the one this app asks for only reads.
+
+### Skills and connectors
+
+Each AI brings what you've set up in its own tool. Type `/` in a message to pick a skill, or let them use one when it fits.
+
+| AI | What it can use here |
+|---|---|
+| Claude | The connectors of your claude.ai account, and the skills, plugins and connections of Claude Code |
+| ChatGPT | The skills and plugins of Codex, with the apps they connect in your ChatGPT account |
+| Gemini | The skills, plugins and connections of Antigravity. The ones in the Gemini app, like Google Calendar, work only there |
+| Grok | The skills and connections of Grok Build. The connectors at grok.com work only there |
+
+**Settings → Skills** lists all of them, says which need a sign-in first, and turns them off. In groups they need **Everything, without asking**, because nobody could ask you in between. In a chat you continue here, Claude can also use them with the other choices, and asks you before each connector. During a discussion the AIs are told to only look things up, and Claude gets no other tools of its connectors. Whoever carries the work out may send, change or delete something with them, but is told to do that only if you asked for it.
 
 **+ Grok** and **+ Duet** add a seat, and show what's missing if one isn't connected yet.
 
@@ -230,11 +249,11 @@ Click it to see the details. Drag the strip anywhere: it settles at the edge whe
 
 ## GitHub and Cloudflare
 
-Both are optional and need a read-only token. **Settings → GitHub** and **Settings → Cloudflare** say which permissions to choose. If you use GitHub's `gh` tool, GitHub is already connected.
+Both are optional and need a read-only token. If the AIs should also change things at Cloudflare for you, the token needs the permissions for that. **Settings → GitHub** and **Settings → Cloudflare** say which permissions to choose. If you use GitHub's `gh` tool, GitHub is already connected.
 
 ## Your data
 
-Everything is in `~/.ai-command-center` on your Mac: a database, and a settings file only your user can read. The app's server accepts connections from this Mac only. Your messages to a chat or a group go to Anthropic, OpenAI, Google, xAI and Meta through their own tools. Each company only gets the chats and groups its AI takes part in. Notes from website chats pass through the mailbox on your Cloudflare account, or for ChatGPT through the private Site on your ChatGPT account. Both delete a note once your Mac has it.
+Everything is in `~/.ai-command-center` on your Mac: a database, and a settings file only your user can read. The app's server accepts connections from this Mac only. Your messages to a chat or a group go to Anthropic, OpenAI, Google, xAI and Meta through their own tools. Each company only gets the chats and groups its AI takes part in. If they use a connector, that service gets what they look up or send there. Notes from website chats pass through the mailbox on your Cloudflare account, or for ChatGPT through the private Site on your ChatGPT account. Both delete a note once your Mac has it.
 
 To uninstall, delete the app and that folder. If you set up website chats, first press **Turn off** in **Settings → Sync**, remove the connector from each AI, and delete the mailbox at Cloudflare. For ChatGPT, delete the Site and its plugin. The links are in the same place.
 

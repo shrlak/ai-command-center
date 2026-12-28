@@ -66,6 +66,7 @@ CREATE TABLE IF NOT EXISTS kv (key TEXT PRIMARY KEY, value TEXT);
 // key: what it stands for, like “repo:owner/name” or “claude:<its id>”, so that it's found again. url: its page there. hidden: you removed one that would come back by itself.
 const LATER = {
   chats: { project: 'TEXT', exported_at: 'INTEGER', archived: 'INTEGER', read_to: 'TEXT', repo: 'TEXT', project_key: 'TEXT', placed: 'INTEGER', level: 'TEXT' },
+  rooms: { places: 'TEXT' },
   projects: { auto: 'TEXT', key: 'TEXT', url: 'TEXT', hidden: 'INTEGER' },
 };
 for (const [table, columns] of Object.entries(LATER)) {

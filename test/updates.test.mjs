@@ -7,6 +7,7 @@ import path from 'node:path';
 import { test } from 'node:test';
 import { APP, ID, fakeMac, makeApp, versionAt } from './mac.mjs';
 import { app, put, tmp, until } from './helper.mjs';
+import { KEY } from '../demo/fake-apis.mjs';
 import { zip } from '../tools/zip.mjs';
 
 const ROOT = path.join(import.meta.dirname, '..'), HERE = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8')).version;
@@ -44,7 +45,7 @@ test('one that is writing a reply comes last and doesn’t hold up the others', 
   const before = Date.now();
   process.env.ACC_FAKE_SPEED = '9';
   try {
-    const { id } = await a.post('rooms', { seats: [{ provider: 'claude', role: 'planner' }], rounds: 0, lead: 'claude', text: 'Pick a colour.' });
+    const { id } = await a.post('rooms', { seats: [{ provider: 'claude', role: 'planner' }], lead: 'claude', text: 'Pick a colour.' });
     await until(() => a.calls().some((c) => c.id === 'claude' && c.prompt?.includes('Pick a colour.'))); process.env.ACC_FAKE_SPEED = '0.01'; // only this reply takes long
     await a.post('updates/check');
     const d = await until(async () => { const r = await a.get('updates'); return r.tools.gemini.at > before && r.tools.chatgpt.at > before && r.tools.grok.at > before && r; });
@@ -142,7 +143,7 @@ test('without GitHub, a repository or a release, one sentence says what is missi
   r = await look();
   process.env.PATH = path0;
   if (!r.repo || r.missing) { assert.equal(r.missing, 'github'); assert.match(r.error, /^Connect GitHub/); }
-  await a.post('settings', { githubToken: 'sample' });
+  await a.post('settings', { githubToken: KEY });
   PAGES[LATEST] = before;
   assert.equal((await look()).state, 'current');
 });

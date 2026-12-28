@@ -7,6 +7,7 @@ import { Composer, fly, takeOff } from './composer.js';
 import { Models } from './models.js';
 import { readable } from './pick.js';
 import { Command } from './setup.js';
+import { useSkills } from './skills.js';
 import { SideButton } from './sides.js';
 import { compose } from './turns.js';
 
@@ -104,6 +105,7 @@ export function Chat({ id, state, side }) {
   const box = useRef(), stick = useRef(true), keep = useRef(null), keys = useRef(new Map()), seen = useRef(null);
   const [away, setAway] = useState(false), [picked, setPicked] = useState(null);
   useReading(id, !!d);
+  const skills = useSkills(c ? [c.provider] : [], !!state?.settings.extras && (d?.may === 'all' || (c?.provider === 'claude' && c.source !== 'app')));
   const end = () => { const el = box.current; if (el && keep.current == null && stick.current) el.scrollTop = el.scrollHeight; };
   useLayoutEffect(() => { const el = box.current; if (el && keep.current != null) { el.scrollTop = el.scrollHeight - keep.current; keep.current = null; } else end(); });
   // The newest message also stays in view while the message box grows.
@@ -153,7 +155,7 @@ export function Chat({ id, state, side }) {
       ${!mine && !working && html`<${Again} kind="chat" id=${id} note=${d.again || (d.stopped && { ...d.stopped, providers: [d.stopped.provider], offer: () => call('chat/go-on', { id }) })} />`}`}</div></div>
     ${away && html`<button type="button" class="to-end" aria-label="Go to the newest message" onClick=${() => box.current.scrollTo({ top: box.current.scrollHeight, behavior: calm() ? 'auto' : 'smooth' })}><${Icon} name="down" /></button>`}
     ${d && html`<div class="foot">${about && html`<p class="chat-note">${about}</p>`}
-      <${Composer} placeholder=${d.same || c.source === 'app' ? `Message ${NAME[ai]}` : `Continue with ${NAME[ai]}`} label=${`Message ${NAME[ai]}`} draft=${`chat-${id}`} autofocus=${side.fresh} onSend=${say} running=${!!mine} stopLabel=${`Stop ${NAME[ai]}`} hold=${mine ? `${NAME[ai]} is still answering. Send this when it’s done, or press Stop.` : null} onStop=${() => attempt(() => call('chat/stop', { id }))}
+      <${Composer} skills=${skills} placeholder=${d.same || c.source === 'app' ? `Message ${NAME[ai]}` : `Continue with ${NAME[ai]}`} label=${`Message ${NAME[ai]}`} draft=${`chat-${id}`} autofocus=${side.fresh} onSend=${say} running=${!!mine} stopLabel=${`Stop ${NAME[ai]}`} hold=${mine ? `${NAME[ai]} is still answering. Send this when it’s done, or press Stop.` : null} onStop=${() => attempt(() => call('chat/stop', { id }))}
         tools=${d.model && html`<${Models} who=${[{ ai, ...d.model, ...(picked && { picked }) }]} state=${state} onPick=${pick} running=${!!mine || working} />`} />
       <div class="chat-foot">${d.same && c.cwd && html`<label><span class="sr">What ${NAME[ai]} may do in this chat</span><select value=${d.may} onChange=${(e) => attempt(() => call('chat/may', { id, may: e.target.value }))}>${Object.entries(MAY).map(([k, v]) => html`<option key=${k} value=${k}>${v}</option>`)}</select></label>${d.may === 'run' ? html`<small>${HOW[ai]}</small>` : d.may === 'all' && html`<small>Anywhere on this computer.</small>`}`}
         ${web.length > 0 && html`<label class="named">Project<select value=${web.find((p) => p.key === c.projectKey)?.id || ''} onChange=${(e) => attempt(() => call('chat/mark', { id, project: e.target.value }))}><option value="">None</option>${web.map((p) => html`<option key=${p.id} value=${p.id}>${p.name}${p.unnamed && p.hint ? ` (${p.hint})` : ''}</option>`)}</select></label>`}

@@ -41,6 +41,7 @@ const DEFAULTS = {
   // widget: the floating one on the desktop. widgetTitles, widgetMac: whether it shows chat titles, and memory and network.
   ui: { appearance: 'auto', widget: true, widgetTitles: true, widgetMac: true, menuBar: true },
   may: 'all', // what the AIs may do in a folder, unless a chat has a choice of its own
+  extras: true, // the AIs use their own skills and connectors here, too
   autoContinue: true, // what stopped at a plan's limit goes on by itself when the limit resets
   updates: { auto: true }, // new versions of this app and of the AIs' tools, by themselves
   binPaths: { claude: '', chatgpt: '', gemini: '', grok: '' },

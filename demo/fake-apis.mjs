@@ -21,7 +21,16 @@ export const PAGES = {
   '/accounts': ok([{ id: 'acc1', name: 'Sample account' }]),
   '/accounts/acc1/workers/scripts': ok([{ id: 'upload-api', modified_on: ago(20) }]),
   '/accounts/acc1/pages/projects': ok([{ name: 'robotics-site', created_on: ago(900), latest_deployment: { created_on: ago(25), latest_stage: { name: 'deploy', status: 'success' } }, domains: ['robotics-site.example'], source: { config: { owner: 'sample', repo_name: 'robotics-site' } } }]),
-  '/accounts/acc1/d1/database': ok([{ name: 'members', created_at: ago(700) }]),
+  '/accounts/acc1/d1/database': ok([{ uuid: 'db1', name: 'members', created_at: ago(700) }]),
+  '/accounts/acc1/workers/scripts/upload-api/settings': ok({ bindings: [{ name: 'DB', type: 'd1', id: 'db1' }, { name: 'KEY', type: 'plain_text', text: 'not for anybody' }], compatibility_date: '2026-10-01' }),
+  '/accounts/acc1/workers/scripts/upload-api/deployments': ok({ deployments: [{ id: 'd1', source: 'wrangler', created_on: ago(20) }] }),
+  '/accounts/acc1/workers/scripts/upload-api/schedules': ok({ schedules: [] }),
+  '/accounts/acc1/workers/scripts/upload-api/content/v2': { type: 'multipart/form-data; boundary=sample', raw: '--sample\r\nContent-Disposition: form-data; name="index.js"; filename="index.js"\r\nContent-Type: application/javascript+module\r\n\r\nexport default { fetch: () => new Response("ok") };\r\n--sample\r\nContent-Disposition: form-data; name="x"; filename="../../out.js"\r\nContent-Type: text/plain\r\n\r\nout\r\n--sample--\r\n' },
+  '/accounts/acc1/pages/projects/robotics-site': ok({ name: 'robotics-site', domains: ['robotics-site.example'], production_branch: 'main', build_config: { build_command: 'npm run build', destination_dir: 'dist' }, source: { config: { owner: 'sample', repo_name: 'robotics-site' } }, deployment_configs: { production: { env_vars: { API_KEY: { type: 'secret_text', value: 'not for anybody' } } } } }),
+  '/accounts/acc1/pages/projects/robotics-site/deployments': ok([{ created_on: ago(25), environment: 'production', url: 'https://robotics-site.example', latest_stage: { name: 'deploy', status: 'success' } }]),
+  '/accounts/acc1/d1/database/db1': ok({ uuid: 'db1', name: 'members', num_tables: 1, file_size: 8192 }),
+  '/accounts/acc1/d1/database/db1/query': ok([{ results: [{ sql: 'CREATE TABLE members (id INTEGER PRIMARY KEY, name TEXT)' }], success: true }]),
+  '/accounts/acc1/r2/buckets/photos/objects': ok([{ key: 'team.jpg', size: 48213, last_modified: ago(400) }]),
   '/accounts/acc1/r2/buckets': ok({ buckets: [{ name: 'photos', creation_date: ago(500) }] }),
 };
 /** The files of releases: path → { data, stopAt }. Like GitHub, the stand-in answers with an address on another server. */
@@ -30,7 +39,9 @@ export const FILES = {};
 export const ASKED = [];
 /** How long the stand-ins take to answer. off: they don't answer at all, as without internet. */
 export const DELAY = { ms: 0, off: false };
-export function startFakeApis(token = 'sample') {
+/** The key of the sample, for GitHub and for Cloudflare. No real name looks like it, so a test can tell where it went. */
+export const KEY = 'sample-key-7f3a';
+export function startFakeApis(token = KEY) {
   const files = http.createServer((req, res) => {
     ASKED.push({ url: req.url, headers: req.headers });
     const f = FILES[req.url];
@@ -46,6 +57,7 @@ export function startFakeApis(token = 'sample') {
       const good = req.headers.authorization === `Bearer ${token}`;
       if (good && FILES[p] && req.headers.accept === 'application/octet-stream') { res.writeHead(302, { location: `http://127.0.0.1:${files.address().port}${p}` }); return res.end(); }
       const body = good ? PAGES[p] : { success: false, message: 'Bad credentials', errors: [{ message: 'Invalid token' }] };
+      if (body?.raw) { res.writeHead(200, { 'content-type': body.type }); return res.end(body.raw); }
       const text = JSON.stringify(body ?? {}), tag = `"${createHash('sha1').update(text).digest('hex')}"`;
       if (good && req.headers['if-none-match'] === tag) { res.writeHead(304, { etag: tag }); return res.end(); }
       res.writeHead(good ? (body ? 200 : 404) : 401, { 'content-type': 'application/json', etag: tag });

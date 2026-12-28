@@ -59,7 +59,7 @@ test('every seat has a model of its own, Claude’s as well, and you can switch 
 test('they work in your folder, change the file without asking, and show what changed', NEEDS, async () => {
   const { path: dir } = (await a.get('state')).projects.find((x) => x.name === 'Sensor logger'), file = path.join(dir, 'src', 'logger.c'), was = fs.readFileSync(file, 'utf8');
   try {
-    const p = await fresh('claude', 'chatgpt', 'gemini'); await p.choose('Folder', 'Sensor logger'); await p.click('Claude', '[aria-label="Final answer by"]'); const n = a.calls().length, id = await begin(p); await p.see('1 file changed', '.thread'); await p.see('src/logger.c', '.files'); await a.idle(id);
+    const p = await fresh('claude', 'chatgpt', 'gemini'); await p.click('Choose', '.option:has(.chips)'); await p.see('Folders on this computer', '.sheet'); await p.click(/^Sensor logger/, '.sheet .rows'); await p.click('Save selection'); await p.see('Sensor logger', '.option .token'); await p.click('Claude', '[aria-label="Final answer by"]'); const n = a.calls().length, id = await begin(p); await p.see('1 file changed', '.thread'); await p.see('src/logger.c', '.files'); await a.idle(id);
     assert.notEqual(fs.readFileSync(file, 'utf8'), was); assert.ok(after1(n).at(-1).args.join(' ').includes('bypassPermissions')); assert.ok(!/Make these changes|Allow/.test(await p.text('.thread'))); await fine(p);
   } finally { fs.writeFileSync(file, was); }
 });

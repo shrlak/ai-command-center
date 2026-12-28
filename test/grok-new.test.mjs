@@ -123,8 +123,8 @@ test('a used-up week waits for the reset in the app too', async () => {
 });
 test('in a group it has its seat and leaves nothing behind', async () => {
   const n = a.calls().length, before = fs.readdirSync(grokHosted()).length;
-  const r = await a.idle((await a.post('rooms', { seats: [{ provider: 'claude', role: 'planner' }, { provider: 'grok', role: 'critic' }], rounds: 0, lead: 'grok', text: WORK })).id);
-  assert.ok(r.messages.every((m) => m.status === 'done' && m.text)); assert.equal(calls(n).length, 2); assert.deepEqual(ownSessions(), []); assert.equal(fs.readdirSync(grokHosted()).length, before);
+  const r = await a.idle((await a.post('rooms', { seats: [{ provider: 'claude', role: 'planner' }, { provider: 'grok', role: 'critic' }], lead: 'grok', text: WORK })).id);
+  assert.ok(r.messages.every((m) => m.status === 'done' && (m.text || m.stage === 'pass'))); assert.equal(r.messages.at(-1).author, 'grok'); assert.equal(calls(n).length, r.messages.filter((m) => m.author === 'grok').length); assert.deepEqual(ownSessions(), []); assert.equal(fs.readdirSync(grokHosted()).length, before);
 });
 test('Grok’s service runs only while there’s something to ask', async () => {
   const bin = providerBin('grok'); await until(() => inUse(bin) === 0);
