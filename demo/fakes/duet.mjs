@@ -49,6 +49,7 @@ export async function claude(args) {
     if (set().trust === false) { say({ subtype: 'error', error: 'Remote Control can’t start: Your organization requires Trusted Devices for Remote Control, but this device is not enrolled. Please run `/login` in Claude Code to enroll this device.' }); continue; }
     if (set().refuses && (again || set().refuses === 'always')) { say({ subtype: 'error', error: 'Remote Control initialization failed' }); continue; }
     say({ subtype: 'success', response: { bridge_session_id: again || `cse_01Sample${process.pid}`, keeps_session_on_exit: true } });
-    if (set().hello !== false) hello = setTimeout(async () => { await writes('Hello from Duet.'); for (const x of set().notes || []) await writes(x); if (set().ends) process.exit(1); }, 6000 * Number(process.env.ACC_FAKE_SPEED || 1));
+    const { ends } = set(); // decided now, so a change of the world meanwhile can't leave this session running
+    if (set().hello !== false) hello = setTimeout(async () => { await writes('Hello from Duet.'); for (const x of set().notes || []) await writes(x); if (ends) process.exit(1); }, 6000 * Number(process.env.ACC_FAKE_SPEED || 1));
   }
 }

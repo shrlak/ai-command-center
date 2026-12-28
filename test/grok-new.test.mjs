@@ -127,8 +127,8 @@ test('in a group it has its seat and leaves nothing behind', async () => {
   assert.ok(r.messages.every((m) => m.status === 'done' && (m.text || m.stage === 'pass'))); assert.equal(r.messages.at(-1).author, 'grok'); assert.equal(calls(n).length, r.messages.filter((m) => m.author === 'grok').length); assert.deepEqual(ownSessions(), []); assert.equal(fs.readdirSync(grokHosted()).length, before);
 });
 test('Grok’s service runs only while there’s something to ask', async () => {
-  const bin = providerBin('grok'); await until(() => inUse(bin) === 0);
-  await sync(); assert.equal(inUse(bin), 0, 'nothing changed, so nothing is started');
+  // The app also looks at Grok's limits now and then, which has nothing to do with this. If reading the chats started the service each time, this would never be true.
+  const bin = providerBin('grok'); await until(async () => { if (inUse(bin)) return false; await sync(); return inUse(bin) === 0; });
   await make(talk); await until(() => inUse(bin) === 0);
 });
 test('back on the old Grok, its new chats stay readable in the app', async () => {
