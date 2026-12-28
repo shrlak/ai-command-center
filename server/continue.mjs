@@ -283,7 +283,8 @@ function finish(c, t, end, turn, wait) {
   q('UPDATE turns SET state = ?, parts = ?, error = ?, gone = ? WHERE id = ?').run(end.state, JSON.stringify(t.parts), end.error || null, end.gone ? 1 : 0, t.id);
   arrived(c.id);
   if (wait) later({ kind: 'chat', id: c.id, out: { [c.provider]: wait }, data: { turn: t.id }, progress: t.parts.length > 0 });
-  setTurn(c.id, turn);
+  // The chat didn't take it, so nothing happened there. Its time stays, or one that's archived would no longer count as done.
+  if (end.gone) { q('UPDATE chats SET turn = ? WHERE id = ?').run(turn, c.id); emit('chats'); } else setTurn(c.id, turn);
 }
 
 /** Waits until the tool's own file has the whole turn, so the text on the page and the text in the chat change places without a gap. */

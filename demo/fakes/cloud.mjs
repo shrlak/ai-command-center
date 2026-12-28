@@ -1,5 +1,5 @@
 // Stands in for Claude Code's chats in the cloud: the list, bringing a chat over, and writing into one. Same screens and files as the real tool.
-// ACC_FAKE_CLOUD is a file with { chats: [{ id, title, repo, branch, archived, trusted, listed (archived, and still in the list), remote, updated, cut, lines: [{ by, text, at, midway, cut }], next }] }. next: what Claude answers next.
+// ACC_FAKE_CLOUD is a file with { shelf, chats: [{ id, title, repo, branch, archived, trusted, listed (archived, and still in the list), remote, updated, cut, lines: [{ by, text, at, midway, cut }], next }] }. next: what Claude answers next.
 import { randomUUID } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -14,6 +14,15 @@ const locked = (c) => c.trusted === true || (c.trusted === 'here' && !!process.e
 const past = (c) => c.lines.filter((l) => l.at <= Date.now()), moved = (c) => Math.max(c.updated || 0, ...past(c).map((l) => l.at));
 const after = (args, name) => { const i = args.indexOf(name); return i < 0 ? null : args[i + 1] || ''; };
 export const here = (args) => args.includes('--teleport') || args.includes('--cloud');
+
+/** What Claude Code answers a program that asks for the archive. shelf in its file: 'old' doesn't know the question, 'plain' answers with all chats, a number is how many fit on a page. */
+export function shelf({ only_archived, cursor }) {
+  const how = read().shelf, row = (c) => ({ id: c.id, title: c.title, status: 'idle', lifecycle_status: c.archived ? 'archived' : 'active', environment_kind: c.remote ? 'bridge' : 'anthropic_cloud', last_event_at: new Date(moved(c)).toISOString() });
+  if (how === 'old') return { subtype: 'error', error: 'Unsupported control request subtype: list_cloud_sessions' };
+  if (how === 'plain' || !only_archived) return { subtype: 'success', response: { status: 'ok', sessions: read().chats.filter((c) => !c.archived).map(row), truncated: false } };
+  const rows = read().chats.filter((c) => c.archived).map(row), from = Number(cursor) || 0, to = from + (how > 0 ? how : 1000), more = rows.length > to;
+  return { subtype: 'success', response: { status: 'ok', only_archived: true, sessions: rows.slice(from, to), truncated: more, ...(more && { next_cursor: String(to) }) } };
+}
 
 /** The list rounds down: “3h ago”. */
 function ago(ms) {

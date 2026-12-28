@@ -14,7 +14,8 @@ const MIN = 60_000, HOUR = 60 * MIN, DAY = 24 * HOUR;
 
 const FILE = process.env.ACC_FAKE_CLOUD, sid = (n) => `session_01Test${String(n).padStart(12, '0')}`, id = (n) => `claude-cloud:${sid(n)}`;
 const world = (w) => put(process.env.ACC_FAKE_WORLD, w), there = () => JSON.parse(fs.readFileSync(FILE, 'utf8')).chats;
-const set = (chats) => put(FILE, { chats }), change = (n, fn) => { const all = there(); fn(all.find((c) => c.id === sid(n))); set(all); };
+// This is Claude Code from before it could be asked what’s archived. test/archive.test.mjs has the one that can.
+const set = (chats) => put(FILE, { chats, shelf: 'old' }), change = (n, fn) => { const all = there(); fn(all.find((c) => c.id === sid(n))); set(all); };
 const chat = (n, title, repo, age, ...turns) => ({ id: sid(n), title, repo, branch: repo && `claude/branch-${n}`, lines: (turns.length ? turns : [['you', `Question ${n}`], ['claude', `Answer ${n}`]]).map(([by, text, more], i, all) => ({ by, text, at: Date.now() - age - (all.length - 1 - i) * 1000, ...more })) });
 const fetchAll = async (max = 30) => { for (let n = 0; n < max; n++) { const p = await until(() => cloud.nextLoad('main', 0.0001) || (q('SELECT COUNT(*) n FROM cloud WHERE gone < 2 AND (loaded_at IS NULL OR stale = 1) AND next_at IS NULL').get().n ? null : 'none')); if (p === 'none') return; await p; } };
 const texts = (n) => getChat(id(n)).messages.map((m) => `${m.role === 'user' ? 'you' : 'claude'}: ${m.text}`);

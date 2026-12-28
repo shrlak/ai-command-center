@@ -9,7 +9,7 @@ import * as limits from './limits.mjs';
 import * as projects from './projects.mjs';
 import { antigravityRoot, syncAntigravity } from './sources/antigravity.mjs';
 import { claudeInfoRoot, coworkFile, coworkRoot, syncClaudeInfo, syncCowork } from './sources/claude-app.mjs';
-import { cloudCount, nextLoad, syncClaudeCloud } from './sources/claude-cloud.mjs';
+import { cloudCount, nextLoad, readShelf, syncClaudeCloud } from './sources/claude-cloud.mjs';
 import { claudeCodeRoot, syncClaudeCode } from './sources/claude-code.mjs';
 import { codexRoot, isSession, syncCodex } from './sources/codex.mjs';
 import { downloadsFolder, maybeExport, syncDownloads } from './sources/downloads.mjs';
@@ -30,10 +30,16 @@ let agyRead = '';
 // ---- Chats: watched folders, and one list that has to be asked for ----
 /** Asking starts Claude Code for about a second and a half, so it's done less often when nothing happens there or nobody is looking. */
 const cloudPace = (s, who) => (who === 'main' ? (Date.now() - s.changedAt < 20 * MIN ? 15 * SEC : 30 * SEC) : who ? MIN : 5 * MIN);
+/** The list doesn't say which chats are archived. That's a question of its own, asked once a minute while you look at the app. */
+let shelfAt = 0;
+async function readCloud() {
+  if (Date.now() - shelfAt >= (watching() === 'main' ? MIN : 5 * MIN) * PACE) { shelfAt = Date.now(); if (await readShelf()) emit('chats'); }
+  return syncClaudeCloud();
+}
 /** only(name, folder): 'file' if that one file can be read alone, 'all' if the whole folder needs a look, null if it doesn't matter. pace: how long until a source without a folder is asked again. */
 const sources = [
   { key: 'claude-code', name: 'Claude Code', provider: 'claude', folders: () => [claudeCodeRoot(), claudeInfoRoot()], read: async (only) => await syncClaudeCode(only) + await syncClaudeInfo(), only: (n) => (/^[^/]+\/[^/]+\.jsonl$/.test(n) || /^([^/]+\/){2}(local|deleted)_[^/]+$/.test(n) ? 'file' : /^[^/]+$/.test(n) ? 'all' : null) },
-  { key: CLOUD, name: 'Claude Code in the cloud', provider: 'claude', folders: () => [], read: syncClaudeCloud, pace: cloudPace },
+  { key: CLOUD, name: 'Claude Code in the cloud', provider: 'claude', folders: () => [], read: readCloud, pace: cloudPace },
   { key: 'cowork', name: 'Claude Cowork', provider: 'claude', folders: () => [coworkRoot()], read: syncCowork, only: (n) => (coworkFile(n) ? 'file' : n.split('/').length <= 3 && (!/\.[a-z]+$/i.test(n) || n.endsWith('/spaces.json')) ? 'all' : null) },
   { key: 'codex', name: 'Codex', provider: 'chatgpt', folders: () => ['sessions', 'archived_sessions'].map((d) => path.join(codexRoot(), d)), read: syncCodex, only: (n) => (isSession(n) ? 'file' : /\.[a-z]+$/i.test(n) ? null : 'all') },
   { key: 'antigravity', name: 'Antigravity', provider: 'gemini', folders: () => [antigravityRoot()], read: () => { try { return syncAntigravity(); } finally { agyRead = agyMark(); } }, only: (n) => (/conversation_summaries\.db/.test(n) ? agyRead !== agyMark() && 'all' : /transcript\.jsonl$/.test(n) || !/\.[a-z]+$/i.test(n) ? 'all' : null) },
@@ -154,6 +160,7 @@ export function startLive() {
     for (const k of ['system', 'clock', 'look']) due[k] = 0;
     for (const id in asked) if (Date.now() - asked[id] > MIN) asked[id] = 0;
     for (const s of listed) if (Date.now() - s.asked > 10 * SEC) s.asked = 0;
+    if (Date.now() - shelfAt > 10 * SEC) shelfAt = 0;
   });
 }
 

@@ -29,6 +29,7 @@ else if (args.join(' ').includes('--input-format stream-json')) {
     const say = (response) => print({ type: 'control_response', response: { request_id: m.request_id, ...response } }), { subtype, model } = m.request;
     if (subtype === 'initialize') say({ subtype: 'success', response: { commands: world().claude?.commands || COMMANDS, models: world().claude?.models || CLAUDE, account: { email: 'you@example.com', subscriptionType: 'pro' } } });
     else if (subtype === 'mcp_status') say({ subtype: 'success', response: { mcpServers: world().claude?.servers || SERVERS } });
+    else if (subtype === 'list_cloud_sessions') { await record('claude', args, 'archive'); say(cloud.shelf(m.request)); }
     else if (world().claude?.levels === 'unknown') say({ subtype: 'error', error: `Unsupported control request subtype: ${subtype}` }); // an older version
     else if (subtype === 'set_model') { now = claudeName(model); say({ subtype: 'success' }); }
     else if (subtype === 'get_settings') say({ subtype: 'success', response: { effective: { env: { SECRET: 'not for anybody' } }, applied: { model: now, effort: BY_ITSELF[now] ?? null } } });

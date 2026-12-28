@@ -2,6 +2,11 @@
 
 The app shows the part for its next version under "What's new". Every version needs one.
 
+## 1.9.1
+
+- A Claude Code cloud chat you archive at claude.ai goes to Done here within a minute, also an old one. The app now asks Claude Code itself what's archived. Take a chat out of the archive, and it comes back
+- An archived cloud chat stays Done when you write in it here and claude.ai doesn't take the message
+
 ## 1.9.0
 
 - Group chats have no rounds any more. The AIs read each other's replies and answer freely until nobody has anything to add, and whoever is asked by name speaks next. Get the final answer ends the talk when you want

@@ -6,7 +6,7 @@ A Mac app that shows your Claude, ChatGPT, Gemini and Grok work in one place: ev
 
 You need macOS 13 or newer.
 
-1. Download `AI-Command-Center-1.9.0.dmg` from the newest release of this repository and open it.
+1. Download `AI-Command-Center-1.9.1.dmg` from the newest release of this repository and open it.
 2. Drag **AI Command Center** to Applications and open it there.
 
 You can also just open the app in the disk image's window. It then offers to move itself to Applications, and replaces an older version that is there, even one that is open. Your chats and settings stay. The app can only update itself from Applications.
@@ -19,10 +19,10 @@ gh release download --repo YOUR-NAME/ai-command-center --pattern '*.dmg' --dir ~
 
 ### With Terminal instead
 
-This builds the app on your own Mac. Download `ai-command-center-1.9.0.zip`, double-click it in Downloads to unpack it, then run this:
+This builds the app on your own Mac. Download `ai-command-center-1.9.1.zip`, double-click it in Downloads to unpack it, then run this:
 
 ```bash
-bash ~/Downloads/ai-command-center-1.9.0/install.sh
+bash ~/Downloads/ai-command-center-1.9.1/install.sh
 ```
 
 If macOS asks whether Terminal may open your Downloads folder, choose Allow.
@@ -143,7 +143,7 @@ These chats run at claude.ai/code, not on your Mac. The app gets them from Claud
 
 - Claude Code only lists the 20 chats you used last. The app remembers every chat it has seen. An older one shows up once you use it again.
 - Very long chats start at their last summary, because Claude Code hands over nothing from before it. The website has the rest.
-- A chat you archived or deleted there stays here as it was.
+- A chat you archive there is under Done here within a minute while you look at the app, and within 5 minutes otherwise. The app asks Claude Code what's archived, which doesn't use your plan either. Take the chat out of the archive, and it comes back. A chat you delete there goes to Done too, and its messages stay here.
 - A chat in which Claude can use your computer opens only on a device Claude trusts. The app shows the command that makes your Mac one: `claude /login` in Terminal. Then the messages come in by themselves.
 
 ## Repositories and projects

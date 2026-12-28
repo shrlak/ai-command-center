@@ -202,7 +202,8 @@ function keep({ rows, to }, told) {
       // Up to r.hi something can have happened that isn't here yet. The clocks may differ a little.
       const stale = !k.loaded_at || r.hi + 15 * SEC > k.loaded_at;
       // The list also names archived chats. One that's known to be archived is back once something new happens in it, or if it had left the list before.
-      const back = k.gone === 1 && (k.missed > 0 || !same), gone = back ? 0 : k.gone;
+      // What Claude Code says about the archive itself settles it.
+      const back = k.gone === 1 && !shelf?.ids.has(k.id) && (shelf?.whole || k.missed > 0 || !same), gone = back ? 0 : k.gone;
       q('UPDATE cloud SET title = ?, lo = ?, hi = ?, place = ?, missed = 0, gone = ?, stale = ? WHERE id = ?').run(r.title, lo, hi, r.n, gone, stale ? 1 : 0, k.id);
       const before = q('SELECT title FROM chats WHERE id = ?').get(chatId(k.id));
       show(k, r.title, Math.min(to, (lo + hi) / 2));
@@ -224,8 +225,61 @@ function keep({ rows, to }, told) {
 
 /** Claude Code has just said that this chat is archived, so it counts as done here. */
 function archived(id) {
+  shelf?.ids.add(id);
   q('UPDATE cloud SET gone = 1, missed = 0 WHERE id = ? AND gone = 0').run(id);
   q('UPDATE chats SET done_at = ? WHERE id = ?').run(Date.now(), chatId(id));
+}
+
+/** What's archived, as Claude Code last said. whole: that was all of it, so whatever isn't among it isn't archived. */
+let shelf = null, notBefore = 0;
+/**
+ * Asks Claude Code which chats are archived. That sends nothing to Claude and uses nothing of the plan. Claude Code doesn't document this question,
+ * so only an answer that says itself that it's about the archive counts. Without that flag it would be the list of all chats.
+ */
+async function askShelf() {
+  const ids = new Set(), asked = new Set();
+  let pipe, whole = false, said = null;
+  const next = (cursor) => { asked.add(cursor); pipe.write(`${JSON.stringify({ type: 'control_request', request_id: 'shelf', request: { subtype: 'list_cloud_sessions', only_archived: true, ...(cursor && { cursor }) } })}\n`); };
+  await run(claude(), ['-p', '--input-format', 'stream-json', '--output-format', 'stream-json', '--verbose', '--safe-mode', '--strict-mcp-config', '--tools', '', '--no-session-persistence'], {
+    cwd: SCRATCH_DIR, env: OPEN, timeout: 45 * SEC, input: `${JSON.stringify({ type: 'control_request', request_id: 'hello', request: { subtype: 'initialize' } })}\n`, talk: (p) => { pipe = p; },
+    onLine: (line) => {
+      const d = parseLine(line), r = d?.type === 'control_response' ? d.response : null, a = r?.response;
+      if (r?.request_id === 'hello') return next('');
+      if (r?.request_id !== 'shelf') return;
+      if (r.subtype !== 'success') said = /support|unknown/i.test(r.error) ? 'no' : null;
+      else if (a?.only_archived === true && Array.isArray(a.sessions)) {
+        said = 'yes';
+        for (const s of a.sessions) if (typeof s?.id === 'string') ids.add(sid(s.id));
+        const more = a.next_cursor;
+        if (typeof more === 'string' && more && !asked.has(more) && asked.size < 40) return next(more);
+        whole = !more && !a.truncated;
+      } else if (Array.isArray(a?.sessions)) said = 'no';
+      pipe.end();
+    },
+  });
+  return { ids, whole, said };
+}
+/** Chats you archived at claude.ai count as done here, and come back once you take them out of the archive. Returns how many changed. */
+export async function readShelf() {
+  if (Date.now() < notBefore) return 0;
+  let r = null;
+  try { r = await askShelf(); } catch { /* no network, or a version that doesn't know how to be asked. The list says what's wrong. */ }
+  // A version that can't tell isn't asked again all the time, and what an earlier one said no longer counts. An update may change that.
+  if (r?.said === 'no') shelf = null;
+  if (r?.said !== 'yes') { notBefore = Date.now() + (r?.said === 'no' ? HOUR : 5 * MIN); return 0; }
+  shelf = r;
+  let news = 0;
+  tx(() => {
+    for (const k of all()) {
+      if (k.gone === 0 && shelf.ids.has(k.id)) archived(k.id);
+      else if (k.gone === 1 && k.place && shelf.whole && !shelf.ids.has(k.id)) {
+        q('UPDATE cloud SET gone = 0, missed = 0 WHERE id = ?').run(k.id);
+        q('UPDATE chats SET done_at = NULL WHERE id = ?').run(chatId(k.id));
+      } else continue;
+      news++;
+    }
+  });
+  return news;
 }
 // Up to version 1.8.1, a chat whose last reply was cut off got the time at which the app fetched it, over and over. Its real time is that of its last message.
 if (!kvGet('cloud-times')) {
@@ -345,7 +399,8 @@ function next(who, pace) {
     const k = q(`SELECT cloud.*, chats.turn FROM cloud JOIN chats ON chats.native_id = cloud.id AND chats.source = '${CLOUD}' WHERE chats.id = ? AND gone = 0 AND loaded_at IS NOT NULL AND ${can}`).get(id, now);
     if (k && due(k, (k.turn === 'working' ? 4 : 10) * SEC, k.turn === 'working' ? 3 : 6)) return k;
   }
-  const news = q(`SELECT * FROM cloud WHERE place IS NOT NULL AND gone = 0 AND stale = 1 AND ${can} ORDER BY place LIMIT 1`).get(now);
+  // An archived one too: its last answer may have come right before you put it away.
+  const news = q(`SELECT * FROM cloud WHERE place IS NOT NULL AND gone < 2 AND stale = 1 AND ${can} ORDER BY place LIMIT 1`).get(now);
   if (news) return news;
   // Claude is at work in these. When it's done, the list says so. Until then, a look now and then shows how far it is.
   for (const k of q(`SELECT cloud.* FROM cloud JOIN chats ON chats.native_id = cloud.id AND chats.source = '${CLOUD}' WHERE chats.turn = 'working' AND chats.updated_at > ? AND gone = 0 AND loaded_at IS NOT NULL AND ${can} ORDER BY loaded_at`).all(now - 30 * MIN, now)) {
