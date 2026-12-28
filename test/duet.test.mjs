@@ -121,7 +121,7 @@ test('its chats come in by themselves, one for each channel, and look new', asyn
   await until(async () => (await list()).find((c) => c.id === main.id).messages === 4);
   for (const c of [main, trip]) assert.deepEqual([c.source, c.provider, c.status, c.unread], ['duet-live', 'claude', 'waiting', true]);
   assert.ok((await list('provider=claude')).length > 2); assert.ok((await list('provider=claude')).every((c) => c.source !== 'duet-live')); assert.ok((await list('')).some((c) => c.id === main.id));
-  assert.equal((await own()).chat.id, main.id); assert.equal(inUse(providerBin('claude')), 0, 'while it only listens, the app and Claude Code can still update'); assert.equal(calls('duet-read').length, 0, 'a note costs nothing here');
+  assert.equal((await own()).chat.id, main.id); await until(() => inUse(providerBin('claude')) === 0); /* once it has written back it only listens, and then the app and Claude Code can still update */ assert.equal(calls('duet-read').length, 0, 'a note costs nothing here');
   assert.equal(ofDuet(await group())[0].status, 'done', 'and it still answers in a group');
   assert.equal((await a.get('mailbox')).last.claude, undefined, 'Claude’s own mailbox has nothing to do with it');
 });
