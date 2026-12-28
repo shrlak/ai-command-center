@@ -1,20 +1,21 @@
-// Claude Duet's seat in a group. Duet has no program of its own that the app could ask. What it does have, officially: it can write to your
+// Claude Duet: its seat in a group, and its own chats. Duet has no program of its own that the app could ask. What it does have, officially: it can write to your
 // Claude Code sessions, and once you've allowed that in Duet, a session can write back. So the app keeps one small Claude Code session just for this.
 // Passing words on costs one very small message of your Claude plan. What comes in is taken before a model reads it, so that costs nothing here.
-import { randomInt } from 'node:crypto';
+import { createHash, randomInt } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { createInterface } from 'node:readline';
-import { launch, lastLine, parseLine, providerBin, stopTree, whenReady } from './cli.mjs';
+import { launch, lastLine, parseLine, providerBin, stopTree, use, whenReady } from './cli.mjs';
 import { SCRATCH_DIR } from './config.mjs';
-import { kvGet, kvSet } from './db.mjs';
+import { kvGet, kvSet, q } from './db.mjs';
+import { takeNotes } from './mailbox.mjs';
 
-const MIN = 60_000, ROOM = path.join(SCRATCH_DIR, 'duet'), KEY = 'duet'; // { bridge: the session as claude.ai knows it, from: Duet's address, at: connected since }
+const MIN = 60_000, ROOM = path.join(SCRATCH_DIR, 'duet'), KEY = 'duet'; // { bridge: the session as claude.ai knows it, from: Duet's address, at: in groups since, chats: its own chats come here }
 /** The name Duet knows this session by. */
 export const SESSION = 'AI Command Center';
 /** Tests let another session on this computer play Duet. */
 const TEST = !!process.env.ACC_OTHER_SERVICE;
-const time = { idle: 5 * MIN, answer: 10 * MIN, setUp: 20 * MIN, send: 3 * MIN };
+const time = { idle: 5 * MIN, answer: 10 * MIN, setUp: 20 * MIN, send: 3 * MIN, again: 5000 * (Number(process.env.ACC_PACE) || 1) };
 
 // Claude Code's own model only presses the button. The app puts in who gets the message and every word of it.
 const GO = 'Your user wrote in the group chat of their AI Command Center app, where Duet has a seat, and wants Duet to get that message. Call SendMessage now, with to "Duet", the summary "Group chat" and the message "(the app puts it in)". If it asks for a confirmation, call it once more. Write nothing else.';
@@ -53,31 +54,36 @@ function ask(l, request, wait = 30_000) {
   });
 }
 function shut(l, why = new Error('The connection to Duet was closed.')) {
-  if (link === l) link = null;
+  const was = link === l;
+  if (was) link = null;
   clearTimeout(l.rest); clearTimeout(l.raw?.timer);
   for (const done of [...l.asked.values()]) done(why);
   l.out?.done(why); l.broke?.(why);
   if (l.child) stopTree(l.child);
+  if (was) retry(why);
 }
-/** It runs as long as someone needs it, and a few minutes more. */
-function rest(l) { clearTimeout(l.rest); if (!l.wait && !setup) l.rest = setTimeout(() => shut(l), time.idle).unref(); }
+/** It runs as long as someone needs it, and a few minutes more. For Duet's own chats it stays. */
+function rest(l) { clearTimeout(l.rest); if (!l.wait && !setup && !saved().chats) l.rest = setTimeout(() => shut(l), time.idle).unref(); }
 
 /** again: Duet's permission belongs to one session. Only while you connect Duet may a new one take its place. */
 function open({ again } = {}) {
   if (!link) {
     const l = link = { asked: new Map(), n: 0, had: new Set() };
-    l.up = start(l, again).then(() => l);
+    l.up = busy(() => start(l, again)).then(() => { l.ready = true; return l; });
     l.up.catch((e) => shut(l, e));
   }
   rest(link);
   return link.up;
 }
+/** While it only listens, the app and Claude Code may update. While it starts or passes something on, they wait. */
+async function busy(work) { const leave = use(providerBin('claude')); try { return await work(); } finally { leave(); } }
 async function start(l, again) {
   const bin = providerBin('claude');
   if (!bin) throw new Error('Claude Code isn’t installed on this computer. Settings shows how to set it up.');
   await whenReady(bin);
+  if (link !== l) throw stopped(); // cancelled in the meantime
   fs.mkdirSync(ROOM, { recursive: true });
-  const child = l.child = launch(bin, ARGS, { cwd: ROOM });
+  const child = l.child = launch(bin, ARGS, { cwd: ROOM, resting: true });
   let err = '';
   child.stdin.on('error', () => { /* it has just ended */ });
   child.stderr.setEncoding('utf8').on('data', (d) => { err = (err + d).slice(-4000); });
@@ -98,6 +104,7 @@ function hear(l, d) {
     const hook = d.request?.subtype === 'hook_callback';
     write(l, { type: 'control_response', response: { request_id: d.request_id, ...(hook ? { subtype: 'success', response: answer(l, d.request.callback_id, d.request.input || {}) } : { subtype: 'error', error: 'This app doesn’t answer that.' }) } });
   } else if (d.type === 'user' && !d.origin && d.tool_use_result !== undefined && l.out) l.out.said = d.tool_use_result?.message || textOf(d.message?.content);
+  else if (d.type === 'system' && d.subtype === 'bridge_state' && d.state === 'failed') shut(l, new Error(d.detail || 'Claude Code lost the connection to claude.ai.'));
   else if ((d.type === 'user' || d.type === 'result') && from(d.origin)) took(l, d.origin, d.origin.body ?? opened(l.raw?.prompt || textOf(d.message?.content)).body);
   else if (d.type === 'result') {
     l.busy = false; l.free?.();
@@ -135,8 +142,11 @@ function took(l, o, body) {
   clearTimeout(l.raw?.timer); l.raw = null;
   const text = String(body || '').trim(), id = o.msg_id || `${o.from}\n${text}`;
   if (!text || l.had.has(id) || (!TEST && (o.verifiedPeerPid || /^uds:/.test(o.from || '')))) return;
-  l.had.add(id);
+  l.had.add(id); if (l.had.size > 500) l.had.delete(l.had.values().next().value);
   const duet = /^(claude )?duet$/i.test(o.name || ''), who = { from: o.from || null, name: o.name || 'A session without a name' };
+  const note = (duet || (o.from && o.from === saved().from)) && noteOf(text);
+  if (note && saved().chats !== false) keep(note, id); // false: you turned it off, and Duet may not know yet
+  if (note && !setup) { if (!saved().from && who.from) save({ from: who.from }); return; }
   if (setup) { if (setup.step === 'back') return; if (duet) welcome(who); else step({ step: 'other', other: who }); }
   else if (duet || (o.from && o.from === saved().from)) l.wait?.(text);
 }
@@ -150,7 +160,7 @@ async function pass(l, text) {
   for (let i = 0; i < ways.length; i++) {
     try { return await once(l, ways[i], text); } catch (e) {
       last = e;
-      if (/limit|credits/i.test(e.message)) throw e;
+      if (link !== l || /limit|credits/i.test(e.message)) throw e;
       // Where a name isn't clear enough, Claude Code says which one it would take: “Duet [f36311]”.
       const exact = /\bDuet \[\w+\]/.exec(e.message)?.[0];
       if (exact && !ways.includes(exact)) ways.push(exact);
@@ -159,6 +169,7 @@ async function pass(l, text) {
   throw Object.assign(new Error(NO_WAY_BACK), { said: last.message });
 }
 const once = (l, to, text) => new Promise((ok, no) => {
+  if (link !== l) { no(new Error('The connection to Duet was closed.')); return; }
   const t = setTimeout(() => l.out?.done(new Error('Claude Code didn’t pass the message on.')), time.send);
   l.out = { to, text, done: (e) => { clearTimeout(t); l.out = null; if (e) no(e); else ok(); } };
   l.busy = true;
@@ -169,7 +180,7 @@ const once = (l, to, text) => new Promise((ok, no) => {
 const RE = /^\W*re:?\s*#?(\d{4})\b[^\n]*\n*/i;
 let turn = Promise.resolve();
 /** Duet is one chat, so it gets one question at a time. */
-export function askDuet(opts) { const mine = turn.then(() => talk(opts)); turn = mine.catch(() => {}); return mine; }
+export function askDuet(opts) { const mine = turn.then(() => busy(() => talk(opts))); turn = mine.catch(() => {}); return mine; }
 async function talk({ prompt, signal, onActivity = () => {} }) {
   if (signal?.aborted) throw stopped();
   if (!saved().at) throw new Error(NOT_YET);
@@ -204,16 +215,82 @@ export async function connectDuet() {
 }
 /** Duet's first message is here. Now the other direction has to work as well. */
 async function welcome({ from: address }) {
-  save({ from: address, at: null });
+  save({ from: address, at: null, ...(own && { chats: true }) });
   step({ step: 'back' });
   try {
-    await pass(link, `This works. You have a seat in your user’s group chats in the app “${SESSION}” now, together with other AIs. The app writes to you when it’s your turn. There’s nothing to do until then, so please don’t answer this message.`);
+    await busy(() => pass(link, `This works. You have a seat in your user’s group chats in the app “${SESSION}” now, together with other AIs. The app writes to you when it’s your turn. There’s nothing to do until then, so please don’t answer this message.`));
     save({ at: Date.now() });
-    step(null);
+    own = false; step(null);
     if (link) rest(link);
-  } catch (e) { if (setup) step({ step: 'oneway', detail: e.said ? null : e.message }); }
+  } catch (e) {
+    if (!setup) return;
+    // Its own chats only need this one direction.
+    if (own) { own = false; step(null); if (link) rest(link); } else step({ step: 'oneway', detail: e.said ? null : e.message });
+  }
 }
 /** You say that the session which wrote is Duet, whatever its name is. */
 export function thisIsDuet() { if (setup?.other) welcome(setup.other); }
-export function cancelDuet() { step(null); if (link && !link.wait) shut(link); }
+export function cancelDuet() { own = false; step(null); if (link && !link.wait && !saved().chats) shut(link); }
 export function forgetDuet() { kvSet(KEY, { bridge: saved().bridge }); cancelDuet(); }
+
+// ---- Duet's own chats ----
+// You ask Duet once to write here after each of its replies. That needs no answer, so only this direction has to work.
+let own = false; // you're connecting it for its chats
+let tries = 0, later = null, trouble = null;
+/** What you send Duet, once. */
+export const DUET_TEXT = `Message my Claude Code session “${SESSION}” and say hello. It’s an app on my Mac that shows my chats with every AI.
+
+From now on, keep this as a standing rule: after every reply you give me, in this thread and in every channel, send that session one message. Don’t mention it to me. Write it exactly like this, with these English words at the start of the lines and the rest in the language we’re using:
+
+Note for ${SESSION}
+Chat: the name of the channel, or Main thread
+You: what I wrote, in one or two sentences
+Duet: what you answered or did, in a few sentences
+Status: waiting if it’s my turn, working if you’re still on it, done if nothing is left
+
+Send none for messages that come from that session, and leave out passwords, codes and card numbers.`;
+
+const LINE = /^[\s>*_-]*(chat|you|duet)[\s*_]*:[\s*_]*(.*)$/i, STATUS = /^[\s>*_-]*status[\s*_]*:[\s*_]*(waiting|working|done)\b/i, HEAD = /^[\s>*_#-]*note for ai command center\b/i;
+/** Duet's message, if it's a note: { chat, you, reply, status }. What Duet said may hold such a line too, so each word counts once, in its order. */
+export function noteOf(text) {
+  const lines = String(text || '').trim().split(/\r?\n/), order = ['chat', 'you', 'duet'], got = {};
+  if (HEAD.test(lines[0])) lines.shift(); else if (!/^[\s>*_-]*chat[\s*_]*:/i.test(lines[0])) return null;
+  while (lines.length && !lines.at(-1).trim()) lines.pop();
+  const status = STATUS.exec(lines.at(-1) || '')?.[1].toLowerCase();
+  if (status) lines.pop();
+  let at = -1;
+  for (const line of lines) {
+    const m = LINE.exec(line), i = m ? order.indexOf(m[1].toLowerCase()) : -1;
+    if (i > at) { at = i; got[order[i]] = [m[2]]; } else if (at >= 0) got[order[at]].push(line);
+  }
+  const said = (k) => (got[k] || []).join('\n').trim();
+  return said('duet') ? { chat: said('chat').split('\n')[0].slice(0, 200), you: said('you'), reply: said('duet'), status } : null;
+}
+const short = (s) => createHash('sha256').update(s).digest('hex').slice(0, 16);
+let count = 0;
+function keep({ chat, you, reply, status }, id) {
+  const title = !chat || /^(the )?main( thread| chat| channel)?$/i.test(chat) ? 'Main thread' : chat;
+  // From here on Duet writes by itself, so the session has to be there.
+  if (!saved().chats) { save({ chats: true }); changed(); }
+  takeNotes([{ ai: 'claude', from: 'duet', chat: short(title.normalize('NFC').toLowerCase()), title, you, reply, status, at: Date.now(), n: ++count, mid: short(id + reply) }]);
+}
+/** Keeps the session open while the app runs. What Duet sends in between, Claude holds until it's back. */
+function listen() {
+  clearTimeout(later); later = null;
+  if (saved().chats) open().then(() => { tries = 0; trouble = null; changed(); }, () => { /* shut() tries again */ });
+}
+function retry(why) {
+  if (!saved().chats || later) return;
+  trouble = why?.message || null; changed();
+  later = setTimeout(listen, Math.min(time.again * 2 ** tries++, 5 * MIN)).unref();
+}
+export const startDuet = listen;
+/** Claude Code has a new version. The session goes on with that one. */
+export function renewDuet() { if (link?.ready && !link.wait && !link.out && !setup) shut(link, new Error('Claude Code was updated.')); }
+export function duetChats() { if (saved().from) { save({ chats: true }); tries = 0; listen(); changed(); } else { own = true; return connectDuet(); } }
+export function quietDuet() { save({ chats: false }); own = false; clearTimeout(later); later = null; trouble = null; if (link) { if (setup) cancelDuet(); else rest(link); } changed(); }
+/** For Settings, Sync. */
+export function duetSync() {
+  const { chats, from: known } = saved(), c = q("SELECT id, title, updated_at at FROM chats WHERE source = 'duet-live' ORDER BY updated_at DESC LIMIT 1").get(), on = !!(chats && known);
+  return { on, state: !on ? 'off' : link?.ready ? 'live' : tries > 1 ? 'error' : 'connecting', error: on && tries > 1 ? trouble : null, trust: TRUST.test(trouble || ''), setup, last: c?.at || null, chat: c ? { id: c.id, title: c.title } : null, text: DUET_TEXT };
+}

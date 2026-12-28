@@ -96,16 +96,18 @@ export let AIS = (localStorage.ais || 'claude,chatgpt,gemini').split(',');
 function inUse({ providers }) { AIS = Object.keys(providers).filter((a) => providers[a].here); localStorage.ais = AIS.join(); }
 /** What an AI may do in a folder. */
 export const MAY = { read: 'Only read', edit: 'Edit files', run: 'Edit files and run commands', all: 'Everything, without asking' };
-export const NAME = { claude: 'Claude', chatgpt: 'ChatGPT', gemini: 'Gemini', grok: 'Grok', muse: 'Muse', duet: 'Duet' };
-/** Those that only sit in group chats, and what the server knows about any of them. */
-export const GUESTS = ['muse', 'duet'];
+export const NAME = { claude: 'Claude', chatgpt: 'ChatGPT', gemini: 'Gemini', grok: 'Grok', duet: 'Duet' };
+/** Whose picture a chat shows. Duet's chats run on your Claude account, but Duet is who you talked to. */
+export const faceOf = (c) => (c?.source?.startsWith('duet-') ? 'duet' : c?.provider);
+/** Those without a plan and a ring of their own, and what the server knows about any of them. */
+export const GUESTS = ['duet'];
 /** For the model menu. Duet isn't in it, because it picks its model itself. */
 export const whose = (seats) => seats.filter((s) => s.provider !== 'duet').map((s) => ({ ai: s.provider, picked: s }));
 /** Of the seats of a group, those that can write the final answer and change files. Duet only talks. */
 export const able = (seats) => { const all = seats.filter((s) => s.provider !== 'duet'); return all.length ? all : seats; };
 export const aiOf = (state, a) => state?.providers[a] || state?.guests[a];
 export const SITE = { claude: 'https://claude.ai', chatgpt: 'https://chatgpt.com', gemini: 'https://gemini.google.com', grok: 'https://grok.com' };
-export const SOURCE = { 'claude-code': 'Claude Code', 'claude-cloud': 'Claude Code in the cloud', cowork: 'Claude Cowork', codex: 'Codex', antigravity: 'Antigravity', grok: 'Grok Build', 'chatgpt-export': 'ChatGPT', 'claude-export': 'Claude', 'gemini-export': 'Gemini', 'grok-export': 'Grok', 'claude-live': 'Claude', 'chatgpt-live': 'ChatGPT', 'gemini-live': 'Gemini', 'grok-live': 'Grok', app: 'AI Command Center' };
+export const SOURCE = { 'claude-code': 'Claude Code', 'claude-cloud': 'Claude Code in the cloud', cowork: 'Claude Cowork', codex: 'Codex', antigravity: 'Antigravity', grok: 'Grok Build', 'chatgpt-export': 'ChatGPT', 'claude-export': 'Claude', 'gemini-export': 'Gemini', 'grok-export': 'Grok', 'claude-live': 'Claude', 'chatgpt-live': 'ChatGPT', 'gemini-live': 'Gemini', 'grok-live': 'Grok', 'duet-live': 'Claude Duet', app: 'AI Command Center' };
 
 // ---- Words for numbers and times ----
 export const list = (items) => (items.length < 2 ? items.join('') : `${items.slice(0, -1).join(', ')} and ${items.at(-1)}`);

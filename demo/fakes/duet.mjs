@@ -1,5 +1,5 @@
 // Stands in for the Claude Code session that talks with Claude Duet, and for Duet itself. Same format as the real tool.
-// world().duet: { trust: false, refuses, name, hello: false, listed: false, silent, late, limit, bare }
+// world().duet: { trust: false, refuses, name, hello: false, listed: false, silent, late, limit, bare, notes: [what Duet writes after its hello], ends: true }
 import { createInterface } from 'node:readline';
 import { answer, print, record, stepOf, wait, world } from './script.mjs';
 
@@ -49,6 +49,6 @@ export async function claude(args) {
     if (set().trust === false) { say({ subtype: 'error', error: 'Remote Control can’t start: Your organization requires Trusted Devices for Remote Control, but this device is not enrolled. Please run `/login` in Claude Code to enroll this device.' }); continue; }
     if (set().refuses && (again || set().refuses === 'always')) { say({ subtype: 'error', error: 'Remote Control initialization failed' }); continue; }
     say({ subtype: 'success', response: { bridge_session_id: again || `cse_01Sample${process.pid}`, keeps_session_on_exit: true } });
-    if (set().hello !== false) hello = setTimeout(() => writes('Hello from Duet.'), 6000 * Number(process.env.ACC_FAKE_SPEED || 1));
+    if (set().hello !== false) hello = setTimeout(async () => { await writes('Hello from Duet.'); for (const x of set().notes || []) await writes(x); if (set().ends) process.exit(1); }, 6000 * Number(process.env.ACC_FAKE_SPEED || 1));
   }
 }

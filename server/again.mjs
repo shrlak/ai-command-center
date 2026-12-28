@@ -21,7 +21,6 @@ const LIMIT = {
   claude: /You[’']ve (?:hit|reached) your|You[’']re out of (?:usage credits|extra usage)|(?:usage|hour|weekly|session|opus|sonnet) limit reached/i,
   chatgpt: /You[’']ve hit your usage limit/i,
   gemini: /You[’']ve reached your|quota (?:limit )?(?:reached|exhausted|exceeded|is used up)|exhausted your (?:quota|capacity)|out of quota|usage limit reached/i,
-  muse: /used up for now|(?:usage|rate|hour|weekly) limit\b|allowance/i,
   grok: /(?:rate|credit) limit for your plan|(?:usage|weekly|monthly) limit\b|out of credits|spending cap|status 402/i,
 };
 /** Waiting doesn't help here: money, an account or an administrator does. Or it has nothing to do with the plan. */

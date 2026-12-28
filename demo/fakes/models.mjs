@@ -35,6 +35,3 @@ const grok = (modelId, name, description, levels, own) => ({ modelId, name, desc
 /** Grok says hello with this list. The model that it uses by itself is named next to it. */
 export const GROK = { currentModelId: 'grok-9.6', availableModels: [grok('grok-9.6', 'Grok 9.6', 'The newest model, for coding and everyday questions.', ['low', 'medium', 'high', 'xhigh'], 'high'), grok('grok-9.5', 'Grok 9.5', 'The model before this one.', ['low', 'medium', 'high'], 'high')] };
 
-const muse = (modelId, displayLabel, description, variants, own, more) => ({ modelId, displayLabel, description, providerId: 'meta', profileId: 'tbh', isDefault: false, isActive: false, contextLimit: 256000, outputLimit: 32000, cost: null, releaseDate: null, variants, defaultReasoningEffort: own, reasoningEffortVariants: [{ tier: 'max', description: 'The deepest thinking there is.' }].filter((l) => variants.includes(l.tier)), ...more });
-/** Muse Code lists its models for other programs, the newest first. */
-export const MUSE = [muse('muse-sample-9.2', 'Muse Sample 9.2', 'For complex work.', ['none', 'low', 'medium', 'high', 'xhigh', 'max'], 'high', { isDefault: true }), muse('muse-sample-9.1', 'Muse Sample 9.1', 'The model before this one.', ['low', 'medium', 'high'], 'medium')];

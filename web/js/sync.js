@@ -1,7 +1,8 @@
 // Settings, Sync: what is read by itself and how fresh it is, and how the chats from the websites and the phone get here.
 import { useEffect, useRef, useState } from '/lib/preact.js';
 import { NAME, SITES, ago, call, go, plural, since, useApi } from './data.js';
-import { Avatar, Confirm, Icon, LitLine, Live, Logo, Segments, Skeleton, Switch, attempt, copy, html, toast } from './ui.js';
+import { DuetTrouble } from './setup.js';
+import { Avatar, Confirm, Dots, Icon, LitLine, Live, Logo, Segments, Skeleton, Switch, attempt, copy, html, toast } from './ui.js';
 
 const Out = ({ href, children, button }) => html`<a class=${button ? 'button' : 'out'} href=${href} target="_blank" rel="noopener noreferrer">${children}<${Icon} name="out" size=${15} /></a>`;
 const Copy = ({ text, done, words }) => html`<span class="command">${words ? html`<span>${text}</span>` : html`<code>${text}</code>`}<button type="button" class="link" onClick=${async () => { await copy(text); toast(done); }}>Copy</button></span>`;
@@ -75,7 +76,7 @@ const SENTENCE = 'After every reply, call save_progress once, without mentioning
 function Websites() {
   const [ai, setAi] = useState(sessionStorage.syncAi || 'claude');
   const pick = (a) => { sessionStorage.syncAi = a; setAi(a); };
-  const past = useApi('imports', ['imports', 'chats', 'sync']), box = useApi('mailbox', ['sync', 'settings', 'chats']), site = useApi('site', ['sync', 'settings', 'chats']);
+  const past = useApi('imports', ['imports', 'chats', 'sync']), box = useApi('mailbox', ['sync', 'settings', 'chats']), site = useApi('site', ['sync', 'settings', 'chats']), duet = useApi('duet', ['limits', 'chats']);
   // Says so when an export came in, wherever it was found.
   const newest = past.data?.history.find((i) => i.ok), told = useRef(null);
   useEffect(() => {
@@ -83,10 +84,10 @@ function Websites() {
     if (told.current !== null && newest && newest.at > told.current) toast(`${say(newest)} from ${newest.name}.`, count(newest) ? { label: 'Show chats', run: () => { sessionStorage.kind = 'regular'; go('#/chats?show='); } } : { label: 'Show projects', run: () => go('#/projects') });
     told.current = newest?.at || 0;
   }, [newest?.at, !!past.data]);
-  if (!past.data || !box.data || !site.data) return html`<${Skeleton} rows=${5} />`;
+  if (!past.data || !box.data || !site.data || !duet.data) return html`<${Skeleton} rows=${5} />`;
   return html`<section class="inset sites"><h2>Chats from the websites, apps and your phone</h2><p class="above">Other apps can’t read these chats directly. These are the official ways to bring them here.</p>
-      <${Segments} tabs label="Chats from" value=${ai} onChange=${pick} options=${SITES.map((a) => ({ value: a, label: NAME[a], ai: a }))} />
-      <${Past} ai=${ai} d=${past.data} key=${`past-${ai}`} />${ai === 'chatgpt' ? html`<${FreshSite} d=${site.data} onDone=${site.reload} key="fresh-site" />` : html`<${Fresh} ai=${ai} d=${box.data} onDone=${box.reload} key=${`fresh-${ai}`} />`}</section>
+      <${Segments} tabs label="Chats from" value=${ai} onChange=${pick} options=${[...SITES, 'duet'].map((a) => ({ value: a, label: NAME[a], ai: a }))} />
+      ${ai === 'duet' ? html`<${FreshDuet} d=${duet.data} />` : html`<${Past} ai=${ai} d=${past.data} key=${`past-${ai}`} />`}${ai === 'duet' ? null : ai === 'chatgpt' ? html`<${FreshSite} d=${site.data} onDone=${site.reload} key="fresh-site" />` : html`<${Fresh} ai=${ai} d=${box.data} onDone=${box.reload} key=${`fresh-${ai}`} />`}</section>
     <${History} list=${past.data.history} />`;
 }
 
@@ -175,6 +176,27 @@ function FreshSite({ d, onDone }) {
     ${on && html`<div class="line tall"><span class="with-face"><${Avatar} ai="chatgpt" size=${24} /><span><b>Mailbox</b><small>${d.error || 'A private website in your ChatGPT account'}</small></span></span><span class="pair"><${Out} href="https://chatgpt.com/sites">Open<//><button type="button" class="link danger" onClick=${() => setOff(true)}>Turn off</button></span></div>`}
     ${off && html`<${Confirm} title="Turn off new ChatGPT chats?" text="The mailbox is emptied and this app stops reading it. Chats that already arrived stay. Delete the website and its plugin in ChatGPT too, so it stops sending." action="Turn off" cancel="Keep on" onClose=${() => setOff(false)} onConfirm=${async () => { await call('site/off', {}); toast('New ChatGPT chats are off.'); }} />`}
     <${Ways} ai="chatgpt" /></div>`;
+}
+/** Duet writes to a small Claude Code session on this computer. No mailbox and no other account. */
+function FreshDuet({ d }) {
+  const [open, setOpen] = useState(false), [off, setOff] = useState(false), began = useRef(false), st = d.setup || {};
+  if (d.setup) began.current = true;
+  // It waits 20 minutes for Duet. After that you start it again.
+  const over = began.current && !d.on && !d.setup, failed = st.step === 'failed' || over;
+  const go = () => attempt(() => call('duet', { do: 'chats' }));
+  const show = () => { if (!open && !d.on && !d.setup) go(); if (open && d.setup) call('duet', { do: 'cancel' }).catch(() => { /* it ends by itself */ }); setOpen(!open); };
+  const wait = d.on ? (d.last ? null : 'Waiting for Duet’s first note') : over ? 'Nothing came from Duet yet' : failed ? 'That didn’t work' : st.step === 'starting' || !d.setup ? 'Getting ready' : 'Waiting for Duet’s first message';
+  return html`<div class="way"><${LitLine} value=${d.last} class="tall"><span><b>New chats, by themselves</b><small>${d.chat ? html`Last note ${since(d.last)}: <a class="link" href=${`#/chats/${encodeURIComponent(d.chat.id)}`}>${d.chat.title || 'Show the chat'}</a>` : d.on ? 'Connected. The first note comes after Duet’s next reply.' : 'After each reply, Duet sends a short version of it here. Works in its app, at claude.ai/duet and on your phone.'}</small></span>
+      ${d.on && !open ? html`<span class="pair"><${Live} state=${d.state} words=${WORDS} /><button type="button" class="link" aria-expanded="false" onClick=${show}>Steps</button></span>` : html`<button type="button" class="button" aria-expanded=${open} onClick=${show}>${open ? 'Hide steps' : 'Set up'}</button>`}<//>
+    ${open && html`<ol class="how">
+      <${Step} n="1" title="Tell Duet once" text="Copy this text and send it to Duet. It asks Duet to send this app a short note after each reply." action=${html`<button type="button" class="button primary" disabled=${!d.on && st.step !== 'waiting' && st.step !== 'other'} onClick=${async () => { await copy(d.text); toast('Text copied. Paste it into Duet.'); }}>Copy the text</button>`}><span class="ways"><${Out} href="https://claude.ai/duet">Open Duet<//></span><//>
+      <${Step} n="2" title="Always allow it" text="Duet asks if it may message this app. Choose to always allow it, or it asks after every reply. It may first ask you to limit that chat to your trusted devices." />
+      <${Step} n="3" title="Come back here" text="Duet’s first message connects it by itself." action=${wait ? html`<span class="pair" role="status"><small>${wait}</small>${failed ? html`<button type="button" class="button" onClick=${go}>Try again</button>` : html`<${Dots} />`}</span>` : html`<span class="state" data-state="success" role="status"><${Icon} name="check" size=${15} stroke-width="2.2" />Connected</span>`} /></ol>
+      ${!d.on && html`<${DuetTrouble} st=${st} />`}
+      <p class="quiet">Writing a note takes Duet a little of your Claude plan. What arrives here costs nothing. While this Mac is off, Claude keeps the notes and delivers them later. Duet can forget one now and then.</p>`}
+    ${d.on && html`<div class="line tall"><span class="with-face"><${Avatar} ai="duet" size=${24} /><span><b>Connection</b><small>${d.trust ? 'Claude wants you to sign in once more. Run “claude /login” in Terminal.' : d.error || 'A small Claude Code session on this computer'}</small></span></span><button type="button" class="link danger" onClick=${() => setOff(true)}>Turn off</button></div>`}
+    ${off && html`<${Confirm} title="Turn off new Duet chats?" text="This app stops taking Duet’s notes. Chats that already arrived stay. Tell Duet to stop sending them too, so it doesn’t use your plan for nothing." action="Turn off" cancel="Keep on" onClose=${() => setOff(false)} onConfirm=${async () => { await call('duet', { do: 'quiet' }); toast('New Duet chats are off.'); }} />`}
+    <div class="line tall"><span><b>The chats you already have</b><small>They’re in Claude’s own data export, but the app can’t read that part yet. What you talk about from now on comes in by itself.</small></span></div></div>`;
 }
 function Mailbox({ d }) {
   const [off, setOff] = useState(false);

@@ -92,15 +92,6 @@ export function antigravityWindows(answer) {
   });
 }
 
-/** Muse Code's own short and weekly allowance. It writes the same names in two ways, and times in milliseconds. */
-export function museWindows(d) {
-  const a = d?.allowance ?? d?.usage ?? d;
-  return [['window', '5-hour'], ['weekly', 'Weekly']].flatMap(([key, name]) => {
-    const w = a?.[key], used = pick(w, 'usedPercent', 'used_percent'), mins = pick(w, 'windowDurationMins', 'window_duration_mins');
-    return Number.isFinite(used) ? [{ key: `muse:${key}`, label: mins ? windowName(mins) : name, used, resetsAt: pick(w, 'resetsAtMs', 'resets_at_ms') }] : [];
-  });
-}
-
 /** What `/usage` in Grok shows: how much of the week or the month is used. A zero is left out of its answer. */
 export function grokWindows(answer) {
   // The new Grok says it in one line. usedPercent is missing when it doesn't know.

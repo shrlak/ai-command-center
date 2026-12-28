@@ -1,12 +1,12 @@
 # AI Command Center
 
-A Mac app that shows your Claude, ChatGPT, Gemini and Grok work in one place: every chat and whose turn it is, how much of each plan is left, your projects, and group chats where the AIs work on something together. Muse and Claude Duet can join the group chats. It runs on your Mac and uses your existing plans. No API keys.
+A Mac app that shows your Claude, ChatGPT, Gemini and Grok work in one place: every chat and whose turn it is, how much of each plan is left, your projects, and group chats where the AIs work on something together. Claude Duet can join the group chats, and its own chats come in too. It runs on your Mac and uses your existing plans. No API keys.
 
 ## Install
 
 You need macOS 13 or newer.
 
-1. Download `AI-Command-Center-1.7.1.dmg` from the newest release of this repository and open it.
+1. Download `AI-Command-Center-1.8.0.dmg` from the newest release of this repository and open it.
 2. Drag **AI Command Center** to Applications and open it there.
 
 You can also just open the app in the disk image's window. It then offers to move itself to Applications, and replaces an older version that is there, even one that is open. Your chats and settings stay. The app can only update itself from Applications.
@@ -19,10 +19,10 @@ gh release download --repo YOUR-NAME/ai-command-center --pattern '*.dmg' --dir ~
 
 ### With Terminal instead
 
-This builds the app on your own Mac. Download `ai-command-center-1.7.1.zip`, double-click it in Downloads to unpack it, then run this:
+This builds the app on your own Mac. Download `ai-command-center-1.8.0.zip`, double-click it in Downloads to unpack it, then run this:
 
 ```bash
-bash ~/Downloads/ai-command-center-1.7.1/install.sh
+bash ~/Downloads/ai-command-center-1.8.0/install.sh
 ```
 
 If macOS asks whether Terminal may open your Downloads folder, choose Allow.
@@ -67,8 +67,7 @@ The app talks to each AI through its company's own command-line tool, signed in 
 | ChatGPT Plus | Codex | "Sign in with ChatGPT" |
 | Google AI Pro | Antigravity CLI | the Google account that has the plan |
 | Grok, if you use it | Grok Build | your xAI account |
-| Muse, only for group chats | Muse Code | a Meta account with a [plan for Muse Code](https://dev.meta.ai/docs/muse-code/subscriptions) |
-| Claude Duet, only for group chats | Claude Code | nothing more. You allow it once in Duet |
+| Claude Duet | Claude Code | nothing more. You allow it once in Duet |
 
 The first three are what the app is made for. The others only show up where you use them.
 
@@ -128,6 +127,15 @@ An AI can forget to send a note, and each note uses a little of its plan. When a
 
 The app doesn't read chatgpt.com's pages by itself. OpenAI's [terms](https://openai.com/policies/terms-of-use/) don't allow taking out data or replies automatically.
 
+### Claude Duet
+
+Duet sends its chats here itself, without a mailbox or another account. In Settings, Sync, Duet you copy a text and send it to Duet once. After each reply, Duet then sends a short version to the small Claude Code session that this app keeps open. When Duet asks, choose to always allow that. It works in Duet's app, at [claude.ai/duet](https://claude.ai/duet) and on your phone, and each channel is a chat of its own here.
+
+- Writing a note takes Duet a little of your Claude plan. Receiving it costs nothing.
+- While your Mac is off, Claude [keeps the messages](https://code.claude.com/docs/en/cross-session-messaging) and delivers them once the app is open again.
+- Duet writes the notes because you asked it to. It can forget one.
+- The chats you already have are in [Claude's own data export](https://support.claude.com/en/articles/9450526-export-your-claude-data). The app can't read that part yet.
+
 ### Claude Code in the cloud
 
 These chats run at claude.ai/code, not on your Mac. The app gets them from Claude Code on your Mac, which is signed in with your plan: the list that `claude --teleport` shows, and then the messages of each chat that has something new. Reading them doesn't use your plan. What you write in one is sent with `claude --cloud`, and the work goes on in the cloud.
@@ -176,7 +184,7 @@ If your plan runs out, your message waits and is answered by itself once the lim
 Next to the send button it says which model answers next, and how much it thinks. Press it to change that, as in the AIs' own apps:
 
 - **The models your plan has**, each with a line on what it's good for. The older ones are under **More models**. If a model has a limit of its own and it's used up, the menu says until when.
-- **Effort** for Claude, Grok and Muse, **Thinking** for ChatGPT, **Thinking level** for Gemini. The one its maker recommends is marked **Default**. A higher level takes longer and uses more of your plan.
+- **Effort** for Claude and Grok, **Thinking** for ChatGPT, **Thinking level** for Gemini. The one its maker recommends is marked **Default**. A higher level takes longer and uses more of your plan.
 
 A change counts from the next reply and stays with the chat. If you switch the model in Terminal, the menu follows. The lists come from the AIs' own tools, so new models show up without an update of this app. The arrow keys, first letters, Return and Escape work as in every Mac menu.
 
@@ -193,8 +201,6 @@ The app starts with everything allowed. **Settings → AIs** changes that for al
 | **Edit files** | They change files in the chat's folder. ChatGPT may also run commands there, without internet |
 | **Only read** | They look at files in the chat's folder and change nothing |
 
-Muse is different in one point: Meta's tool can read files anywhere on your Mac with every choice. What it may change and run follows the table.
-
 ## Group chats
 
 Press **⌘N**, give each AI a role, and describe the work. They first write their own view at the same time, then reply to each other, then one of them writes the final answer. Write in between at any time. `@Claude`, `@ChatGPT` or any other name asks only that one. **Models** next to the send button sets the model of each one, also in the middle of a discussion. The next group starts with the ones you picked last.
@@ -203,10 +209,9 @@ If you pick a folder, they work in it. With **Everything, without asking**, the 
 
 A group of three with one round of discussion is up to 7 replies, counted against your plans.
 
-**+ Grok**, **+ Muse** and **+ Duet** add a seat, and show what's missing if one isn't connected yet. Two things about the last two:
+**+ Grok** and **+ Duet** add a seat, and show what's missing if one isn't connected yet.
 
-- **Muse** only takes part in group chats. The app keeps its Contributor mode off, so Meta doesn't train on what you write. Meta gives a little less use for that.
-- **Claude Duet** only talks. It can't look into the group's folder, so the final answer and the changes come from the others. The app reaches it through a small Claude Code session named "AI Command Center" that only passes messages on. To connect it, you ask Duet once to write to that session and turn on **Always allow messages** there. The chats you already have in Duet are in [Claude's own data export](https://support.claude.com/en/articles/9450526-export-your-claude-data). The app can't read that part yet.
+**Claude Duet** only talks in groups. It can't look into the group's folder, so the final answer and the changes come from the others. The app reaches it through a small Claude Code session named "AI Command Center" that only passes messages on. To connect it, you ask Duet once to write to that session and turn on **Always allow messages** there.
 
 If a plan runs out in the middle, the others carry on. When the limit resets, the group picks up where it stopped: missing replies first, then the rest of the discussion and the final answer. The note in the chat says when, with **Continue now** and **Don't continue**. This works as long as the app is open and your Mac is awake, and it catches up after sleep. **Settings → AIs** turns it off.
 
@@ -248,4 +253,4 @@ npm run check    # is every chat in the running app, with every message?
 
 ## Logos
 
-The Claude, Claude Duet, ChatGPT, Codex, Gemini, Antigravity, Grok, Muse, GitHub and Cloudflare logos belong to their companies and are used here only to say which service is meant. The [Git logo](https://git-scm.com/downloads/logos) by Jason Long is licensed under [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/). This app isn't made or endorsed by any of them.
+The Claude, Claude Duet, ChatGPT, Codex, Gemini, Antigravity, Grok, GitHub and Cloudflare logos belong to their companies and are used here only to say which service is meant. The [Git logo](https://git-scm.com/downloads/logos) by Jason Long is licensed under [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/). This app isn't made or endorsed by any of them.

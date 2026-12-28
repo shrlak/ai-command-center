@@ -102,16 +102,6 @@ export function grokModelList(state) {
   });
 }
 
-// ---- Muse Code ----
-/** Muse Code lists its models for other programs, from the newest to the oldest, each with the levels it takes. */
-export function museModelList(models) {
-  const list = (Array.isArray(models) ? models : []).filter((m) => MODEL_NAME.test(plain(m?.modelId))), usual = list.find((m) => m.isDefault) || list[0];
-  return list.map((m) => {
-    const said = Array.isArray(m.reasoningEffortVariants) ? m.reasoningEffortVariants : [], levels = (Array.isArray(m.variants) ? m.variants : said.map((l) => l?.tier)).filter((l) => typeof l === 'string' && LEVEL_NAME.test(l) && l !== 'none');
-    return model({ id: m.modelId, name: plain(m.displayLabel) || m.modelId, text: about(m.description), usual: m === usual, levels: inOrder(levels.map((id) => ({ id, name: levelName(id), ...only({ text: about(said.find((l) => l?.tier === id)?.description) }) }))), level: levels.includes(m.defaultReasoningEffort) ? m.defaultReasoningEffort : null });
-  });
-}
-
 async function askAntigravity(bin) {
   try { const r = await run(bin, ['models'], { cwd: SCRATCH_DIR, timeout: 20_000 }); return r.code === 0 ? agyModelList(r.stdout) : []; } catch { return []; }
 }

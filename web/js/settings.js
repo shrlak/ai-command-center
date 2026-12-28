@@ -65,14 +65,13 @@ function Ais({ state }) {
       <label class="line"><b>Renews on day</b><input class="field end num" inputmode="numeric" placeholder="1 to 31" value=${plan.renewsOn ?? ''} onChange=${(e) => set({ renewsOn: e.target.value.trim() === '' ? null : Number(e.target.value) })} /></label></div></section>`; })}
     ${GUESTS.map((a) => html`<${Guest} key=${a} ai=${a} state=${state} />`)}`;
 }
-/** An AI that only sits in group chats: no chats and no ring, so what's left of its plan shows here. */
+/** An AI without a ring of its own, so what's left of its plan shows here. */
 const Guest = ({ ai, state }) => html`<section class="inset"><h2><${Avatar} ai=${ai} size=${26} />${NAME[ai]}</h2><div>
     <${SetUp} ai=${ai} state=${state} />
     ${aiOf(state, ai).limits.map((l) => html`<div class="line" key=${l.key}><b>${l.label} limit</b><span class="num">${l.expired ? 'Not known since it was reset' : `${l.left}% left${l.resetsAt ? `, resets ${when(l.resetsAt)}` : ''}`}</span></div>`)}</div>
   <p>${GUEST[ai]}</p></section>`;
 const GUEST = {
-  muse: 'Muse only takes part in group chats. It can read files anywhere on this computer, and Meta’s tool has no switch for that. It only uses the web and runs commands if you allow everything. Its Contributor mode stays off here, so Meta doesn’t train its models on what you write.',
-  duet: 'Duet only takes part in group chats, and only talks there. It uses your Claude plan. The app reaches it through a small Claude Code session called “AI Command Center”, which does nothing but pass messages on. The chats you already have in Duet are in Claude’s own data export. The app can’t read that part yet.',
+  duet: 'In group chats Duet only talks. It uses your Claude plan. The app reaches it through a small Claude Code session called “AI Command Center”, which does nothing but pass messages on. Settings, Sync shows how your own chats with Duet get here.',
 };
 
 function Token({ field, saved, name, onSaved }) {

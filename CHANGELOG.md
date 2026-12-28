@@ -2,6 +2,13 @@
 
 The app shows the part for its next version under "What's new". Every version needs one.
 
+## 1.8.0
+
+- New chats from Claude Duet come in by themselves, as short versions of its replies. Settings, Sync, Duet gives you a text that you send to Duet once, and shows when it's connected
+- Chats has a filter for Duet. Claude's filter no longer mixes them in
+- Muse is gone from the group chats and the settings
+- When the connection to Duet closes while something is on its way, the app says so at once. Before, it could wait up to three minutes
+
 ## 1.7.1
 
 - A reply from a website chat shows up as new under Your turn, also when the AI calls the task done. Before, such a chat went straight to Done, where it was easy to miss. Only you put a chat under Done now

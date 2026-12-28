@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from '/lib/preact.js';
-import { NAME, ago, call, desktop, facts, folder, go, plural, since, useApi } from './data.js';
+import { NAME, ago, call, desktop, faceOf, facts, folder, go, plural, since, useApi } from './data.js';
 import { Avatar, Confirm, Empty, Failed, Icon, LitLine, Live, Logo, ProjectIcon, Sheet, Skeleton, attempt, html, toast, useLit } from './ui.js';
 
 const KIND = { worker: 'Worker', pages: 'Pages', d1: 'D1 database', r2: 'R2 bucket' };
@@ -74,7 +74,7 @@ function ItsChats({ id, none }) {
   const [all, setAll] = useState(false), chats = useApi(`chats?project=${id}&limit=${all ? 20_000 : FEW + 1}`, ['chats']), last = useRef(null);
   if (chats.data) last.current = chats.data;
   const d = last.current, total = d?.counts.all, list = d && (all || total <= FEW + 1 ? d.chats : d.chats.slice(0, FEW));
-  return html`<section class="inset"><h2>Chats${total > 0 && html`<span class="many">${total}</span>`}</h2><div>${!d ? html`<${Skeleton} rows=${2} />` : !total ? html`<div class="line quiet">${none}</div>` : list.map((c) => html`<a class="line link-line" key=${c.id} href=${`#/chats/${encodeURIComponent(c.id)}`}><span><${Avatar} ai=${c.provider} size=${24} /><span class="cut">${c.title}</span></span><small>${{ working: 'Working', waiting: 'Your turn', done: 'Done', quiet: ago(c.updatedAt) }[c.status]}</small></a>`)}
+  return html`<section class="inset"><h2>Chats${total > 0 && html`<span class="many">${total}</span>`}</h2><div>${!d ? html`<${Skeleton} rows=${2} />` : !total ? html`<div class="line quiet">${none}</div>` : list.map((c) => html`<a class="line link-line" key=${c.id} href=${`#/chats/${encodeURIComponent(c.id)}`}><span><${Avatar} ai=${faceOf(c)} size=${24} /><span class="cut">${c.title}</span></span><small>${{ working: 'Working', waiting: 'Your turn', done: 'Done', quiet: ago(c.updatedAt) }[c.status]}</small></a>`)}
     ${d && total > FEW + 1 && html`<div class="line"><button type="button" class="link" onClick=${() => setAll(!all)}>${all ? 'Show fewer' : `Show all ${total}`}</button></div>`}</div></section>`;
 }
 

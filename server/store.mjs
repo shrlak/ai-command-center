@@ -106,7 +106,8 @@ export function listChats({ provider, kind, status, search, cwd, repo, projectKe
   // A chat from the cloud is listed before its messages are here. ready: only chats that can be read.
   const where = [ready ? 'message_count > 0' : `(message_count > 0 OR source = '${CLOUD}')`];
   const args = [];
-  if (provider) { where.push('provider = ?'); args.push(provider); }
+  // Duet's chats run on the Claude account, but you look for them on their own.
+  if (provider) { where.push(provider === 'duet' ? "source LIKE 'duet-%'" : `provider = ?${provider === 'claude' ? " AND source NOT LIKE 'duet-%'" : ''}`); if (provider !== 'duet') args.push(provider); }
   if (kind === 'coding' || kind === 'regular') where.push(`source ${kind === 'coding' ? '' : 'NOT '}IN (${CODING})`);
   const within = (dir) => { const p = dir.replace(/[\\/]+$/, ''), sep = p.includes('\\') ? '\\' : '/'; args.push(p, p.length + 1, p + sep); return '(cwd = ? OR substr(cwd, 1, ?) = ?)'; };
   if (cwd) where.push(within(cwd));

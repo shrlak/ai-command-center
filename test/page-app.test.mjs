@@ -62,7 +62,7 @@ test('very long names stay inside their cards on every page', NEEDS, async () =>
   await Promise.all([[1280, 820], [480, 760]].map(async ([width, height]) => {
     const p = await open('#/settings/general', { width, height });
     await p.run(() => { // every name the server sends gets 121 characters without a space, as a real export from ChatGPT had
-      const KEYS = /^(name|title|folder|branch|account|label|repo|file|path|project|email|login|plan|detail|error|note|role|where)$/, AI = /^(claude|chatgpt|gemini|grok|muse|duet)$/, real = window.fetch;
+      const KEYS = /^(name|title|folder|branch|account|label|repo|file|path|project|email|login|plan|detail|error|note|role|where)$/, AI = /^(claude|chatgpt|gemini|grok|duet)$/, real = window.fetch;
       const long = (v, k) => (Array.isArray(v) ? v.map((x) => long(x, k)) : v && typeof v === 'object' ? Object.fromEntries(Object.entries(v).map(([x, y]) => [x, long(y, x)])) : typeof v === 'string' && v && KEYS.test(k) && !AI.test(v) && !/^https?:/.test(v) ? (v + '-export_of_the_whole_year'.repeat(6)).slice(0, 121) : v);
       window.fetch = async (u, o) => { const r = await real(u, o); if (o?.method === 'POST' || !r.ok) return r; return new Response(JSON.stringify(long(await r.json(), '')), { status: 200, headers: { 'content-type': 'application/json' } }); };
     });

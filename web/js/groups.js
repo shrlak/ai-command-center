@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from '/lib/preact.js';
-import { AIS, GUESTS, NAME, able, aiOf, ago, call, clock, folder, go, list, on, plural, stamp, useApi, whose } from './data.js';
+import { AIS, GUESTS, NAME, able, ago, aiOf, call, clock, faceOf, folder, go, list, on, plural, stamp, useApi, whose } from './data.js';
 import { Avatar, Confirm, Dots, Empty, Failed, GroupAvatar, Icon, Markdown, Segments, Sheet, Skeleton, attempt, calm, copy, html, spring, toast, useGlide, useLit, neat } from './ui.js';
 import { Composer, fly } from './composer.js';
 import { Again, againLine } from './again.js';
@@ -178,7 +178,7 @@ function Details({ room, state, side, onClose }) {
     <div class="add-seats"><${Join} look="button" seats=${room.seats} state=${state} onJoin=${join} /></div>
     ${able(room.seats).length > 1 && html`<h3>Final answer by</h3><${One} label="Final answer by" seats=${able(room.seats)} value=${room.lead} onChange=${(lead) => save({ lead })} />`}
     ${room.project && html`<h3>Folder</h3><a class="now" href=${`#/projects/${room.project.id}`}><span class="tile"><${Icon} name="projects" /></span><span><b>${room.project.name}</b><small>${room.project.path || 'No folder'}</small></span></a>`}
-    ${room.context.length > 0 && html`<h3>Earlier chats they can read</h3>${room.context.map((c) => html`<a class="now" key=${c.id} ...${side.link('chats', c.id)}><${Avatar} ai=${c.provider} size=${28} /><span><b>${c.title}</b></span></a>`)}`}
+    ${room.context.length > 0 && html`<h3>Earlier chats they can read</h3>${room.context.map((c) => html`<a class="now" key=${c.id} ...${side.link('chats', c.id)}><${Avatar} ai=${faceOf(c)} size=${28} /><span><b>${c.title}</b></span></a>`)}`}
     <button type="button" class="link danger apart" onClick=${() => setGone(true)}>Delete group</button>
     ${gone && html`<${Confirm} title="Delete this group?" text=${`“${room.title}” and its ${plural(room.messages.length, 'message')} are removed from this computer. This can’t be undone.`} action="Delete group" cancel="Keep group" onClose=${() => setGone(false)} onConfirm=${async () => { await call('room/delete', { id: room.id }); if (side.two) side.close(); else go('#/groups'); toast('Group deleted.'); }} />`}</aside>`;
 }
@@ -191,7 +191,7 @@ function Join({ look, seats, state, onJoin }) {
     ${ai && html`<${Sheet} title=${`Set up ${NAME[ai]}`} onClose=${() => setAi(null)} footer=${html`<button type="button" class="button" onClick=${() => setAi(null)}>Not now</button><button type="button" class="button primary" disabled=${!ready(ai)} onClick=${() => join(ai)}>Add ${NAME[ai]}</button>`}><section class="inset"><div><${SetUp} ai=${ai} state=${state} auto /></div></section><//>`}`;
 }
 
-const blank = (provider) => ({ provider, role: { claude: 'planner', chatgpt: 'builder', gemini: 'critic', muse: 'designer', duet: 'editor' }[provider] || 'researcher', roleName: '', instructions: '', model: '', level: '' });
+const blank = (provider) => ({ provider, role: { claude: 'planner', chatgpt: 'builder', gemini: 'critic', duet: 'editor' }[provider] || 'researcher', roleName: '', instructions: '', model: '', level: '' });
 
 /** plain: in a new group, where the models have a row of their own. */
 function Seat({ seat, state, onChange, onRemove, plain }) {
@@ -232,7 +232,7 @@ function NewGroup({ state, query }) {
         <label class="option"><span>Folder<small>${state.settings.may === 'all' ? 'They work in it and change files without asking' : 'They can read it. Nothing changes without your say.'}</small></span><select class="field" value=${projectId} onChange=${(e) => setProject(e.target.value)}><option value="">None</option>${state.projects.filter((p) => p.path && (p.there !== false || p.id === projectId)).map((p) => html`<option value=${p.id} key=${p.id}>${p.name}${p.owner ? `, ${p.owner}` : ''}</option>`)}</select></label>
         ${n > 1 && html`<div class="option"><span>Discussion<small>How often each one replies to the others</small></span><${Segments} label="Discussion" value=${s.rounds} onChange=${(rounds) => set({ rounds })} options=${[0, 1, 2, 3].map((v) => ({ value: v, label: v ? plural(v, 'round') : 'None' }))} /></div>
         ${able(s.seats).length > 1 && html`<div class="option"><span>Final answer by</span><${One} label="Final answer by" seats=${able(s.seats)} value=${lead} onChange=${(l) => set({ lead: l })} /></div>`}`}
-        <div class="option"><span>Earlier chats<small>${context.length ? 'They read these first' : 'Let them read a chat you already had'}</small></span><div class="chips">${context.map((c) => html`<span class="token" key=${c.id}><button type="button" tabindex="-1"><${Avatar} ai=${c.provider} size=${22} />${c.title}</button><button type="button" class="token-x" aria-label=${`Remove ${c.title}`} onClick=${() => setContext(context.filter((x) => x !== c))}><${Icon} name="close" size=${13} stroke-width="2.4" /></button></span>`)}${context.length < 5 && html`<button type="button" class="button" onClick=${() => setPicking(true)}>Choose</button>`}</div></div>
+        <div class="option"><span>Earlier chats<small>${context.length ? 'They read these first' : 'Let them read a chat you already had'}</small></span><div class="chips">${context.map((c) => html`<span class="token" key=${c.id}><button type="button" tabindex="-1"><${Avatar} ai=${faceOf(c)} size=${22} />${c.title}</button><button type="button" class="token-x" aria-label=${`Remove ${c.title}`} onClick=${() => setContext(context.filter((x) => x !== c))}><${Icon} name="close" size=${13} stroke-width="2.4" /></button></span>`)}${context.length < 5 && html`<button type="button" class="button" onClick=${() => setPicking(true)}>Choose</button>`}</div></div>
       </div>
       <p class="quiet center">${n < 2 ? `${NAME[s.seats[0].provider]} answers on its own.` : `Up to ${replies} replies, counted against your ${list([...new Set(s.seats.map((x) => NAME[x.provider === 'duet' ? 'claude' : x.provider]))])} plans.`}${project ? ` They work from ${folder(project.path)}.` : ''}</p></div>
     <${Composer} placeholder=${alone && n === 1 ? 'Message' : 'What should they work on?'} label=${alone && n === 1 ? 'Message' : 'What should they work on?'} ais=${s.seats.map((x) => x.provider)} autofocus onSend=${start} draft=${alone ? `new-${alone}` : 'new-group'} />
@@ -244,6 +244,6 @@ function PickChat({ taken, onPick, onClose }) {
   const chats = useApi(`chats?ready=1&limit=30&search=${encodeURIComponent(search)}`);
   const rows = (chats.data?.chats || []).filter((c) => !taken.some((t) => t.id === c.id));
   return html`<${Sheet} title="Choose a chat" onClose=${onClose}><input class="field" type="search" placeholder="Search" aria-label="Search chats" autofocus value=${search} onInput=${(e) => setSearch(e.target.value)} />
-    <ul class="rows picker">${rows.map((c) => html`<li key=${c.id}><button type="button" class="row" onClick=${() => onPick(c)}><${Avatar} ai=${c.provider} size=${34} /><span class="row-main"><span class="row-top"><b>${c.title}</b><time>${ago(c.updatedAt)}</time></span></span></button></li>`)}</ul>
+    <ul class="rows picker">${rows.map((c) => html`<li key=${c.id}><button type="button" class="row" onClick=${() => onPick(c)}><${Avatar} ai=${faceOf(c)} size=${34} /><span class="row-main"><span class="row-top"><b>${c.title}</b><time>${ago(c.updatedAt)}</time></span></span></button></li>`)}</ul>
     ${chats.data && !rows.length && html`<p class="quiet center">${search ? `No chat matches “${search}”.` : 'No chats yet.'}</p>`}<//>`;
 }

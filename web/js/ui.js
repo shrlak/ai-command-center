@@ -25,7 +25,7 @@ export const Icon = ({ name, size = 20, ...p }) => html`<svg class="icon" width=
 
 /** An official logo from web/logos, unchanged. The stylesheet picks the version made for light or dark. */
 export const Logo = ({ name, size = 20, label }) => html`<span class="logo" data-logo=${name} style=${`--s:${size}px`} role=${label ? 'img' : null} aria-label=${label} aria-hidden=${label ? null : 'true'} />`;
-const TOOL_LOGO = { claude: ['claude-code', 13, true], chatgpt: ['codex', 34, true], gemini: ['antigravity', 22], grok: ['grok', 18], muse: ['muse', 22], duet: ['claude-code', 13, true] };
+const TOOL_LOGO = { claude: ['claude-code', 13, true], chatgpt: ['codex', 34, true], gemini: ['antigravity', 22], grok: ['grok', 18], duet: ['claude-code', 13, true] };
 /** The name of one of the tools, as its company writes it. Two of the logos are the name itself. */
 export const Tool = ({ ai, name }) => { const [logo, size, said] = TOOL_LOGO[ai]; return html`<span class="tool"><${Logo} name=${logo} size=${size} label=${said ? name : null} />${!said && name}</span>`; };
 export const Avatar = ({ ai, size = 32 }) => html`<span class="avatar" data-ai=${ai} style=${`--s:${size}px`} aria-hidden="true" />`;

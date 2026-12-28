@@ -28,7 +28,6 @@ export function readable(id) {
   if ((m = s.match(/^gpt-(\d[a-z\d.]*)(?:-(\d{1,2}))?((?:-[a-z]+)*)$/))) return `GPT-${m[1]}${m[2] ? `.${m[2]}` : ''}${m[3].split('-').map(cap).join(' ')}`;
   if ((m = s.match(/^gemini-(\d[\d.]*)-([a-z]+(?:-[a-z]+)*)$/))) { const parts = m[2].split('-'), level = LEVEL[parts.at(-1)] && parts.length > 1 ? ` ${levelName(parts.pop())}` : ''; return `${parts.map(cap).join(' ')}${level}`; }
   if ((m = s.match(/^grok-(\d.*)$/))) return `Grok ${m[1].split('-').map(cap).join(' ')}`;
-  if (/^muse-[a-z]/.test(s)) return s.split('-').map(cap).join(' ');
   return String(id ?? '').trim();
 }
 

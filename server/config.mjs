@@ -21,9 +21,8 @@ export const PROVIDERS = {
   gemini: { id: 'gemini', name: 'Gemini', company: 'Google', plan: 'Google AI Pro', tool: 'Antigravity CLI', bin: 'agy', oldest: '1.5.22', update: 'agy update' },
   grok: { id: 'grok', name: 'Grok', company: 'xAI', plan: 'SuperGrok', tool: 'Grok Build', bin: 'grok', oldest: '1.0.0', update: 'grok update', optional: true },
 };
-/** They only sit in group chats: no chats of their own here, no ring, and no place in your use. */
+/** They sit in group chats, without a ring and a place in your use. */
 export const GUESTS = {
-  muse: { id: 'muse', name: 'Muse', company: 'Meta', plan: 'Muse Code', tool: 'Muse Code', bin: 'muse' },
   // Claude Duet is reached through Claude Code and uses the same plan. It talks, but it can't work in the group's folder. It's one long chat of its own, so it remembers what it was told.
   duet: { id: 'duet', name: 'Duet', company: 'Anthropic', plan: 'Claude', tool: 'Claude Code', bin: 'claude', planOf: 'claude', talksOnly: true, remembers: true },
 };
@@ -44,7 +43,7 @@ const DEFAULTS = {
   may: 'all', // what the AIs may do in a folder, unless a chat has a choice of its own
   autoContinue: true, // what stopped at a plan's limit goes on by itself when the limit resets
   updates: { auto: true }, // new versions of this app and of the AIs' tools, by themselves
-  binPaths: { claude: '', chatgpt: '', gemini: '', grok: '', muse: '' },
+  binPaths: { claude: '', chatgpt: '', gemini: '', grok: '' },
   plans: {
     claude: { name: PROVIDERS.claude.plan, price: null, renewsOn: null },
     chatgpt: { name: PROVIDERS.chatgpt.plan, price: null, renewsOn: null },

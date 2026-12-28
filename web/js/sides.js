@@ -1,7 +1,7 @@
 // Split screen: two chats or groups next to each other, each with its own message box.
 // What's on the second side stands in the address, so reloading, going back and changing tabs keep it.
 import { useEffect, useLayoutEffect, useRef, useState } from '/lib/preact.js';
-import { NAME, SOURCE, ago, desktop, go, home, list, useApi } from './data.js';
+import { NAME, SOURCE, ago, desktop, faceOf, go, home, list, useApi } from './data.js';
 import { Avatar, Failed, GroupAvatar, Icon, Skeleton, html, toast } from './ui.js';
 
 const PICK = 'pick'; // the second side is open, and you're choosing what goes there
@@ -102,7 +102,7 @@ function Pick({ s }) {
   // While the next answer is on its way, the last one stays.
   const last = useRef(null);
   if (chats.data && rooms.data) last.current = { word: find, chats: chats.data.chats, rooms: rooms.data };
-  const rows = last.current && [...last.current.chats.map((c) => ({ kind: 'chats', id: c.id, title: c.title, at: c.updatedAt, from: [SOURCE[c.source] || NAME[c.provider], home(c)].filter(Boolean).join(', '), face: html`<${Avatar} ai=${c.provider} size=${36} />` })),
+  const rows = last.current && [...last.current.chats.map((c) => ({ kind: 'chats', id: c.id, title: c.title, at: c.updatedAt, from: [SOURCE[c.source] || NAME[c.provider], home(c)].filter(Boolean).join(', '), face: html`<${Avatar} ai=${faceOf(c)} size=${36} />` })),
     ...last.current.rooms.filter((r) => r.title.toLowerCase().includes(last.current.word.toLowerCase())).map((r) => ({ kind: 'groups', id: r.id, title: r.title, at: r.updatedAt, from: `Group with ${list(r.seats.map((x) => NAME[x.provider]))}`, face: html`<${GroupAvatar} ais=${r.seats.map((x) => x.provider)} size=${36} />` }))]
     .filter((x) => spot(x.kind, x.id) !== s.left).sort((x, y) => y.at - x.at);
   const pick = (x) => s.open('right', x.kind, x.id);

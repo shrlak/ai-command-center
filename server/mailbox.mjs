@@ -10,7 +10,7 @@ import { addMessages, summarize, titleFrom, upsertChat } from './store.mjs';
 import { twinOf } from './twins.mjs';
 
 const SCRIPT = 'ai-command-center-mailbox', TAG = 'ai-command-center', GREETING = 'AI Command Center mailbox';
-const SITES = { claude: 'https://claude.ai/recents', chatgpt: 'https://chatgpt.com/', gemini: 'https://gemini.google.com/app', grok: 'https://grok.com/' };
+const SITES = { claude: 'https://claude.ai/recents', chatgpt: 'https://chatgpt.com/', gemini: 'https://gemini.google.com/app', grok: 'https://grok.com/', duet: 'https://claude.ai/duet' };
 const SEC = 1000;
 
 // ---- Notes become chats ----
@@ -19,12 +19,13 @@ export function takeNotes(notes) {
   tx(() => {
     for (const n of notes) {
       if (!PROVIDERS[n.ai] || !/^[a-z0-9]{6,20}$/.test(n.chat || '')) continue;
-      const live = `${n.ai}-live:${n.chat}`, twin = twinOf(live), mid = `${n.at}-${n.n}`;
+      const who = n.from || n.ai, live = `${who}-live:${n.chat}`, twin = twinOf(live), mid = n.mid || `${n.at}-${n.n}`; // from: Duet's chats belong to Claude, but they're a kind of their own
       // The full chat may be here already: then this computer reads it anyway, or the export gets the note as its newest message.
       if (twin && !twin.includes('-export:')) continue;
       const id = twin || live;
       const fresh = !q('SELECT 1 FROM chats WHERE id = ?').get(id);
-      upsertChat({ id, provider: n.ai, source: `${n.ai}-live`, nativeId: n.chat, ...(!twin && { title: titleFrom(n.title), url: SITES[n.ai] }), turn: n.status === 'working' ? 'working' : 'waiting', tasksDone: n.total ? Math.min(n.done || 0, n.total) : null, tasksTotal: n.total || null, updatedAt: n.at, ...(fresh && { createdAt: n.at }) });
+      if (n.mid && q('SELECT 1 FROM messages WHERE chat_id = ? AND mid = ?').get(id, `${mid}-ai`)) continue; // it came twice
+      upsertChat({ id, provider: n.ai, source: `${who}-live`, nativeId: n.chat, ...(!twin && { title: titleFrom(n.title), url: SITES[who] }), turn: n.status === 'working' ? 'working' : 'waiting', tasksDone: n.total ? Math.min(n.done || 0, n.total) : null, tasksTotal: n.total || null, updatedAt: n.at, ...(fresh && { createdAt: n.at }) });
       addMessages(id, [{ mid: `${mid}-you`, role: 'user', text: n.you, ts: n.at }, { mid: `${mid}-ai`, role: 'assistant', text: n.reply, ts: n.at }].filter((m) => m.text));
       summarize(id);
     }
@@ -149,7 +150,7 @@ export function turnOff() {
 /** For Settings. The addresses are secrets: whoever has one can add notes, but not read any. */
 export function mailbox() {
   const m = settings().mailbox;
-  const last = Object.fromEntries(q("SELECT provider, MAX(updated_at) at FROM chats WHERE source LIKE '%-live' GROUP BY provider").all().map((r) => [r.provider, r.at]));
+  const last = Object.fromEntries(q("SELECT provider, MAX(updated_at) at FROM chats WHERE source LIKE '%-live' AND source != 'duet-live' GROUP BY provider").all().map((r) => [r.provider, r.at]));
   return { ...now, last, ...(m && { account: m.account.name, manage: `https://dash.cloudflare.com/${m.account.id}/workers/services/view/${SCRIPT}/production`, addresses: Object.fromEntries(Object.keys(PROVIDERS).filter((id) => m.keys[id]).map((id) => [id, `${m.url}/mcp/${m.keys[id]}`])) }) };
 }
 export const mailboxState = () => ({ ...now });

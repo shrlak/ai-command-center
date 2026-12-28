@@ -6,7 +6,7 @@ import * as again from './again.mjs';
 import * as appUpdate from './app-update.mjs';
 import { inUse, providerBin } from './cli.mjs';
 import { DATA_DIR, IMPORT_DIR, MAY, MEMBERS, PROVIDERS, publicSettings, saveSettings, settings } from './config.mjs';
-import { cancelDuet, connectDuet, forgetDuet, thisIsDuet } from './duet.mjs';
+import { cancelDuet, connectDuet, duetChats, duetSync, forgetDuet, quietDuet, renewDuet, startDuet, thisIsDuet } from './duet.mjs';
 import { q } from './db.mjs';
 import { emit, subscribe } from './events.mjs';
 import * as go from './continue.mjs';
@@ -95,11 +95,11 @@ export function live() {
     const short = view(l.find((w) => /hour|minute|daily/i.test(w.label))) || null, long = view(l.find((w) => /week|month/i.test(w.label))) || null;
     return [id, { name: PROVIDERS[id].name, short, long, now: limitNow(short, long) }];
   }));
-  return { sessions: [...groups, ...chats.chats.map((c) => ({ kind: 'chat', id: c.id, title: c.title, detail: folderName(c.cwd) || c.project || '', providers: [c.provider], tasks: c.tasks }))], working: groups.length + chats.counts.working, waiting: chats.counts.unread, limits: limitsNow, system: systemNow(), update: appUpdate.announced(), ui: publicSettings().ui };
+  return { sessions: [...groups, ...chats.chats.map((c) => ({ kind: 'chat', id: c.id, title: c.title, detail: folderName(c.cwd) || c.project || '', providers: [c.source.startsWith('duet-') ? 'duet' : c.provider], tasks: c.tasks }))], working: groups.length + chats.counts.working, waiting: chats.counts.unread, limits: limitsNow, system: systemNow(), update: appUpdate.announced(), ui: publicSettings().ui };
 }
 
 /** Connecting Duet, step by step. How it goes shows in the state. */
-const DUET = { connect: connectDuet, cancel: cancelDuet, forget: forgetDuet, that: thisIsDuet };
+const DUET = { connect: connectDuet, cancel: cancelDuet, forget: forgetDuet, that: thisIsDuet, chats: duetChats, quiet: quietDuet };
 const provider = (id) => need(Object.hasOwn(MEMBERS, id) && id, 'Unknown AI.');
 const room = (id) => need(rooms.getRoom(id), 'This group chat no longer exists.');
 
@@ -168,6 +168,7 @@ const routes = {
   'POST /api/updates/download': () => { appUpdate.checkApp({ fetchIt: true }); return {}; },
   'POST /api/updates/restart': ({ body }) => { need(appUpdate.pendingInstall(), 'No new version is ready.'); restartToUpdate(body.on !== false); return {}; },
   'POST /api/mailbox/off': () => { mail.turnOff(); emit('settings'); return {}; },
+  'GET /api/duet': () => duetSync(),
   'GET /api/site': () => site(),
   'POST /api/site/setup': async ({ body }) => { need(typeof body.text === 'string' && body.text.trim() && body.text.length < 100_000, 'Paste the last two lines of ChatGPT’s answer, “Address” and “Key”.'); try { return await setUpSite(body.text); } catch (e) { throw new Bad(e.message); } finally { emit('settings'); } },
   'POST /api/site/off': () => { turnOffSite(); emit('settings'); return {}; },
@@ -222,7 +223,7 @@ export function createServer(port) {
 export { applySettings };
 
 /** The limit checks remember each tool's version, so they look again. */
-const toolChanged = (id) => { limits.checkProvider(id, { now: true }).catch(() => {}); };
+const toolChanged = (id) => { if (id === 'claude') renewDuet(); limits.checkProvider(id, { now: true }).catch(() => {}); };
 /** A tool that's too old for this app is updated right away. If that didn't help, it gets another try half an hour later. */
 const hurried = {};
 limits.whenOutdated((id) => {
@@ -240,7 +241,7 @@ export const updateWhileAway = (who) => appUpdate.whileAway(who, () => busy() ||
 export const { pendingInstall } = appUpdate;
 
 export function startBackground() {
-  limits.mendStatusLine(); startLive(); startRepos(oldRepos, oldLinks).catch((e) => console.error(e)); again.startAgain(); mail.startMailbox(); startSite(); startToolUpdates(toolChanged); appUpdate.startAppUpdates();
+  limits.mendStatusLine(); startLive(); startRepos(oldRepos, oldLinks).catch((e) => console.error(e)); again.startAgain(); mail.startMailbox(); startSite(); startDuet(); startToolUpdates(toolChanged); appUpdate.startAppUpdates();
   // Leaving properly also stops the tools that are still working.
   for (const s of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.on(s, () => process.exit(0));
 }

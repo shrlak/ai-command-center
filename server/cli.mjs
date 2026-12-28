@@ -37,10 +37,14 @@ export function providerBin(id) {
 const users = new Map(), holds = new Map();
 /** How many programs this app is running with a tool right now. */
 export const inUse = (bin) => users.get(bin) || 0;
-function count(bin, child) {
+/** Counts as one use of a tool, until the function you get back is called. */
+export function use(bin) {
   users.set(bin, inUse(bin) + 1);
   let left = false;
-  const leave = () => { if (!left) { left = true; users.set(bin, inUse(bin) - 1); } };
+  return () => { if (!left) { left = true; users.set(bin, inUse(bin) - 1); } };
+}
+function count(bin, child) {
+  const leave = use(bin);
   child.once('close', leave); child.once('error', leave);
   return child;
 }
@@ -76,19 +80,20 @@ function onScreen(line, { cols, rows }) {
 }
 
 /** screen: { cols, rows }. Not on Windows. */
-export function launch(bin, args, { cwd, env: more, screen } = {}) {
+/** resting: it's open for long and mostly waits, so by itself it holds up no update. Whoever has it do something calls use(). */
+export function launch(bin, args, { cwd, env: more, screen, resting } = {}) {
   // The demo's stand-in tools are plain Node scripts.
-  const env = { ...childEnv(), ...more }, tool = bin;
+  const env = { ...childEnv(), ...more }, tool = bin, counted = (child) => (resting ? child : count(tool, child));
   if (bin.endsWith('.mjs')) { args = [bin, ...args]; bin = NODE; if (process.versions.electron) env.ELECTRON_RUN_AS_NODE = '1'; }
   if (screen) { [bin, args] = onScreen([bin, ...args], screen); Object.assign(env, { TERM: 'xterm-256color', SHELL: '/bin/sh' }); }
   const base = { cwd, env, stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true };
   if (WIN && /\.(cmd|bat)$/i.test(bin)) {
     for (const a of args) if (!SAFE_ARG.test(a)) throw new Error(`Unsupported character in argument: ${a}`);
     const line = [bin, ...args].map((a) => `"${a}"`).join(' ');
-    return count(tool, spawn(process.env.ComSpec || 'cmd.exe', ['/d', '/s', '/c', `"${line}"`], { ...base, windowsVerbatimArguments: true }));
+    return counted(spawn(process.env.ComSpec || 'cmd.exe', ['/d', '/s', '/c', `"${line}"`], { ...base, windowsVerbatimArguments: true }));
   }
   // Own process group, so stopping a turn also stops anything the tool started.
-  const child = count(tool, spawn(bin, args, { ...base, detached: !WIN }));
+  const child = counted(spawn(bin, args, { ...base, detached: !WIN }));
   running.add(child);
   child.on('close', () => running.delete(child)).on('error', () => running.delete(child));
   return child;

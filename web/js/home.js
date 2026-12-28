@@ -1,4 +1,4 @@
-import { AIS, NAME, ago, call, facts, go, list, onDay, plural, useApi, when, windows, windowTitle, whose } from './data.js';
+import { AIS, NAME, ago, call, faceOf, facts, go, list, onDay, plural, useApi, when, whose, windows, windowTitle } from './data.js';
 import { useMemo, useRef, useState } from '/lib/preact.js';
 import { Avatar, Bar, Dots, Failed, Gauge, GroupAvatar, Icon, Num, ProjectIcon, Skeleton, html, plain, useGlide, useLit } from './ui.js';
 import { MacDial } from './mac.js';
@@ -49,8 +49,8 @@ function Waiting({ chats }) {
 function Message({ c }) {
   const ref = useRef();
   useLit(ref, c.updatedAt);
-  return html`<a href=${chatLink(c)} class="inbox-item pressable" data-ai=${c.provider} ref=${ref}>
-    <${Avatar} ai=${c.provider} size=${34} /><span class="inbox-main"><span class="inbox-title">${c.unread && html`<i class="new-dot"><span class="sr">New. </span></i>`}<b>${c.title}</b><time>${ago(c.updatedAt)}</time></span><span class="mini-bubble"><span>${plain(c.lastText)}</span></span></span></a>`;
+  return html`<a href=${chatLink(c)} class="inbox-item pressable" data-ai=${faceOf(c)} ref=${ref}>
+    <${Avatar} ai=${faceOf(c)} size=${34} /><span class="inbox-main"><span class="inbox-title">${c.unread && html`<i class="new-dot"><span class="sr">New. </span></i>`}<b>${c.title}</b><time>${ago(c.updatedAt)}</time></span><span class="mini-bubble"><span>${plain(c.lastText)}</span></span></span></a>`;
 }
 
 export function Home({ state, live }) {

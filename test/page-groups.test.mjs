@@ -7,8 +7,8 @@ import { NEEDS, browser } from './browser.mjs';
 import { WORK, app, held, put, until } from './helper.mjs';
 
 const a = await app();
-const { startBackground } = await import('../server/index.mjs'), again = await import('../server/again.mjs'), { cancelDuet } = await import('../server/duet.mjs'), { checkProvider } = await import('../server/limits.mjs');
-after(cancelDuet); startBackground();
+const { startBackground } = await import('../server/index.mjs'), again = await import('../server/again.mjs'), { forgetDuet } = await import('../server/duet.mjs'), { checkProvider } = await import('../server/limits.mjs');
+after(forgetDuet); startBackground();
 await until(async () => Object.values((await a.get('state')).providers).every((p) => p.status.models?.length > 1));
 const open = await browser(a.port);
 
@@ -19,7 +19,7 @@ const started = async (p) => (await p.until(async () => /^#\/groups\/([0-9a-f-]{
 const seats = (p) => p.run(() => [...document.querySelectorAll('.tokens [role="listitem"]')].map((e) => e.dataset.ai));
 /** A new group with exactly these AIs. */
 const fresh = async (...ais) => {
-  const p = await open('#/groups/new'), NAME = { claude: 'Claude', chatgpt: 'ChatGPT', gemini: 'Gemini', grok: 'Grok', muse: 'Muse', duet: 'Duet' }; await p.see('To:');
+  const p = await open('#/groups/new'), NAME = { claude: 'Claude', chatgpt: 'ChatGPT', gemini: 'Gemini', grok: 'Grok', duet: 'Duet' }; await p.see('To:');
   for (const x of ais) if (!(await seats(p)).includes(x)) { await p.click(NAME[x], '.tokens'); await p.until(async () => (await seats(p)).includes(x)); }
   for (const x of await seats(p)) if (!ais.includes(x)) { await p.click(`Remove ${NAME[x]}`); await p.until(async () => !(await seats(p)).includes(x)); }
   return p;
@@ -34,15 +34,16 @@ test('three AIs with their roles talk it over like in Messages, and one gives th
   for (const [x, role] of [['claude', 'Planner'], ['chatgpt', 'Builder'], ['gemini', 'Critic']]) assert.ok(after1(n).some((c) => c.id === x && c.prompt.includes(role)), role); await fine(p);
 });
 
-test('Grok, Muse and Duet join too, and all six talk in one group', NEEDS, async () => {
-  const p = await open('#/groups/new'); await p.see('To:'); await p.click('Grok', '.tokens'); await p.until(async () => (await seats(p)).includes('grok')); await p.click('Muse', '.tokens');
-  if (!(await p.until(async () => (await seats(p)).includes('muse') || (await p.text('body')).includes('Set up Muse')))) assert.fail(); if (!(await seats(p)).includes('muse')) await p.click('Add Muse');
-  await p.click('Duet', '.tokens'); await p.see('Set up Duet'); await p.click('Add Duet'); await p.until(async () => (await seats(p)).length === 6);
-  const n = a.calls().length, id = await begin(p); await p.see('Final answer', '.thread'); await a.idle(id); await p.until(async () => new Set((await said(p)).map((m) => m.by)).size === 7, 'Someone never spoke');
-  assert.equal((await p.text('.thread')).includes('couldn’t answer'), false); assert.deepEqual([...new Set(after1(n).map((c) => c.id))].filter((x) => x === 'muse' || x === 'grok').sort(), ['grok', 'muse']);
-  assert.ok(!(await p.text('aside')).includes('undefined')); await fine(p);
-  // Muse and Duet are for groups only: neither has chats, a limit or a tab of its own.
-  const h = await open('#/chats'); await h.see('chats', 'aside'); assert.ok(!/Muse|Duet/.test(await h.text('aside header, aside .filters, aside'))); await h.go('#/usage'); await h.see('Tokens per day'); assert.ok(!/Muse|Duet/.test(await h.text('main header'))); await fine(h);
+test('Grok and Duet join too, and all five talk in one group', NEEDS, async () => {
+  const p = await open('#/groups/new'); await p.see('To:'); await p.click('Grok', '.tokens'); await p.until(async () => (await seats(p)).includes('grok'));
+  await p.click('Duet', '.tokens'); await p.see('Set up Duet'); await p.click('Add Duet'); await p.until(async () => (await seats(p)).length === 5);
+  const n = a.calls().length, id = await begin(p); await p.see('Final answer', '.thread'); await a.idle(id); await p.until(async () => new Set((await said(p)).map((m) => m.by)).size === 6, 'Someone never spoke');
+  assert.equal((await p.text('.thread')).includes('couldn’t answer'), false); assert.deepEqual([...new Set(after1(n).map((c) => c.id))].filter((x) => x === 'grok'), ['grok']);
+  assert.ok(!(await p.text('aside')).includes('undefined'));
+  // Muse is gone. Duet has no ring of its own, and its filter says how its chats get here.
+  await p.run(() => { location.hash = '#/groups/new'; }); await p.see('To:'); assert.ok(!/Muse/.test(await p.text('body'))); await fine(p);
+  const h = await open('#/chats'); await h.see('chats', 'aside'); await h.click('Duet', '.ai-filter'); await h.see('No chats from Duet yet.', 'aside'); await h.click('Set it up', 'aside'); await h.see('What you talk about from now on comes in by itself.', 'main');
+  await h.go('#/usage'); await h.see('Tokens per day'); assert.ok(!/Muse|Duet/.test(await h.text('main header'))); await fine(h);
 });
 
 test('every seat has a model of its own, Claude’s as well, and you can switch in the middle', NEEDS, async () => {
@@ -73,9 +74,9 @@ test('a chat with one AI starts from Settings, and the next group still has ever
 });
 
 test('@ lists everyone in the group, and only the one you name answers', NEEDS, async () => {
-  const p = await fresh('claude', 'chatgpt', 'gemini', 'grok', 'muse'), id = await begin(p, 'Pick a colour.'); await a.idle(id); await p.gone('Stop the group'); const n = (await a.get(`room?id=${id}`)).messages.length;
-  await p.type('Message the group', '@'); await p.see('Muse', '.mentions'); for (const x of ['Claude', 'ChatGPT', 'Gemini', 'Grok']) await p.see(x, '.mentions');
-  await p.type('Message the group', 'gem'); await p.gone('Muse', '.mentions'); await p.key('Enter'); await p.type('Message the group', 'is there a risk we missed?'); await p.key('Enter');
+  const p = await fresh('claude', 'chatgpt', 'gemini', 'grok'), id = await begin(p, 'Pick a colour.'); await a.idle(id); await p.gone('Stop the group'); const n = (await a.get(`room?id=${id}`)).messages.length;
+  await p.type('Message the group', '@'); for (const x of ['Claude', 'ChatGPT', 'Gemini', 'Grok']) await p.see(x, '.mentions');
+  await p.type('Message the group', 'gem'); await p.gone('Grok', '.mentions'); await p.key('Enter'); await p.type('Message the group', 'is there a risk we missed?'); await p.key('Enter');
   await until(async () => (await a.get(`room?id=${id}`)).messages.length > n + 1); const added = (await a.idle(id)).messages.slice(n); assert.deepEqual(added.map((m) => m.author), ['you', 'gemini']); assert.equal(added[0].text, '@Gemini is there a risk we missed?');
   await p.see('is there a risk we missed?', '.thread'); await fine(p);
 });
@@ -96,4 +97,14 @@ test('when one of them reaches a limit, the group says when it goes on, and then
   const p = await fresh('claude', 'chatgpt', 'gemini'); world({ claude: { out: Date.now() + 2 * HOUR } });
   const id = await begin(p); await p.see('Claude’s limit is used up.', '.again'); await p.see(/continues by itself .*\d/, '.again'); await a.idle(id); world();
   await checkProvider('claude', { full: false }); await again.look(Date.now() + 3 * HOUR); await p.gone('limit is used up.'); const r = await until(async () => { const x = await a.get(`room?id=${id}`); return x.status === 'idle' && x.messages.at(-1).stage === 'final' && x; }); assert.ok(r.messages.some((m) => m.author === 'claude' && m.status === 'done')); await p.see('Final answer', '.thread'); await fine(p);
+});
+
+test('Duet’s own chats: set up in Sync, found with their own filter', NEEDS, async () => {
+  put(process.env.ACC_FAKE_WORLD, { duet: { notes: ['Note for AI Command Center\nChat: Main thread\nYou: What’s on today?\nDuet: Two meetings, and a draft that needs your OK.\nStatus: done'] } }); await a.post('duet', { do: 'forget' });
+  const p = await open('#/settings/sync'); await p.click('Duet', '.sites'); await p.see('After each reply, Duet sends a short version of it here.', 'main'); await p.click('Set up', '.way'); await p.see('Tell Duet once', '.how');
+  await p.see('Connected', '.how'); await p.see('Last note', '.way'); await p.click('Main thread', '.way'); await p.see('Two meetings, and a draft that needs your OK.', '.thread'); await p.see('Claude Duet', '.thread-title');
+  await p.see('Duet sent only a short version of its replies', '.foot'); await p.run(() => { location.hash = '#/chats'; }); await p.click('Duet', '.ai-filter'); await p.see('Main thread', 'aside');
+  const rows = () => p.run(() => [...document.querySelectorAll('aside .row')].map((e) => e.dataset.ai)); await p.until(async () => { const r = await rows(); return r.length === 1 && r[0] === 'duet'; });
+  await p.click('Claude', '.ai-filter'); await p.until(async () => { const r = await rows(); return r.length > 1 && !r.includes('duet'); });
+  await p.go('#/settings/sync'); await p.click('Turn off', '.way'); await p.see('Turn off new Duet chats?'); await p.click('Turn off', 'dialog, [role="alertdialog"], [role="dialog"]'); await p.until(async () => !(await a.get('duet')).on); await a.post('duet', { do: 'forget' }); put(process.env.ACC_FAKE_WORLD, {}); await fine(p);
 });

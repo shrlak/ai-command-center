@@ -1,16 +1,16 @@
-// Claude Duet: a seat in group chats, through a small Claude Code session that does nothing but pass messages on.
+// Claude Duet: a seat in group chats and its own chats, through a small Claude Code session that does nothing but pass messages on.
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { after, test } from 'node:test';
 import { SEATS, WORK, app, put, until } from './helper.mjs';
 
-process.env.ACC_FAKE_SPEED = '0.03';
+process.env.ACC_FAKE_SPEED = '0.03'; process.env.ACC_PACE = '0.1';
 const a = await app();
 const { startBackground } = await import('../server/index.mjs');
 const { kvGet } = await import('../server/db.mjs');
-const { cancelDuet } = await import('../server/duet.mjs');
-after(cancelDuet);
+const { forgetDuet, noteOf } = await import('../server/duet.mjs'), { inUse, providerBin } = await import('../server/cli.mjs');
+after(forgetDuet);
 const { LOGGER } = await import('../demo/fakes/script.mjs');
 startBackground();
 await until(async () => { const s = await a.get('state'); return s.guests.duet.status.state === 'not-connected' && s.providers.claude.status.state === 'ready'; });
@@ -101,4 +101,43 @@ test('a computer that Claude doesn’t trust yet gets the one command for it', a
   world({ refuses: 'always' }); await press('connect'); await until(async () => (await status()).detail === 'Remote Control initialization failed'); assert.equal((await status()).trust, false);
   world({}); await connected();
   await assert.rejects(a.post('duet', { do: 'toString' }), /Unknown step/);
+});
+
+// ---- Its own chats ----
+const NOTE = (chat, you, duet, status) => `Note for AI Command Center\nChat: ${chat}\nYou: ${you}\nDuet: ${duet}${status ? `\nStatus: ${status}` : ''}`;
+const own = () => a.get('duet'), list = async (q = 'provider=duet') => (await a.get(`chats?${q}&limit=200`)).chats;
+test('a note is read as Duet means it, and nothing else is taken for one', () => {
+  assert.deepEqual(noteOf(NOTE('Main thread', 'Is Friday free?', 'Yes, all day.', 'waiting')), { chat: 'Main thread', you: 'Is Friday free?', reply: 'Yes, all day.', status: 'waiting' });
+  assert.deepEqual(noteOf('**Note for AI Command Center**\n\n**Chat:** 실험실\n**You:** 일정 알려줘\n**Duet:** 두 가지가 있어요.\n\n- 9시 회의\n- You: 발표\n**Status:** done\n'), { chat: '실험실', you: '일정 알려줘', reply: '두 가지가 있어요.\n\n- 9시 회의\n- You: 발표', status: 'done' });
+  assert.equal(noteOf('Chat: Trip\nDuet: Booked.').chat, 'Trip'); assert.equal(noteOf(NOTE('A', '', 'Status: fine\nMore.')).reply, 'Status: fine\nMore.');
+  for (const x of ['Hello from Duet.', 'Re 1234\n\nChat: no', 'Note for AI Command Center', '', null]) assert.equal(noteOf(x), null);
+});
+test('its chats come in by themselves, one for each channel, and look new', async () => {
+  world({ notes: [NOTE('Main thread', 'What’s on today?', 'Two meetings, and a draft that needs your OK.', 'waiting'), NOTE('Lab trip', 'Find a train.', 'Booked the 9:10.', 'done'), NOTE('main thread', 'Move the first one.', 'Moved to 11.', 'done')] });
+  await press('forget'); assert.deepEqual([(await own()).on, (await own()).state], [false, 'off']); assert.match((await own()).text, /Note for AI Command Center\nChat: /);
+  await press('chats'); await until(async () => (await list()).length === 2 && (await own()).state === 'live'); await until(async () => (await status()).state === 'ready');
+  const all = await list(), main = all.find((c) => c.title === 'Main thread'), trip = all.find((c) => c.title === 'Lab trip');
+  await until(async () => (await list()).find((c) => c.id === main.id).messages === 4);
+  for (const c of [main, trip]) assert.deepEqual([c.source, c.provider, c.status, c.unread], ['duet-live', 'claude', 'waiting', true]);
+  assert.ok((await list('provider=claude')).length > 2); assert.ok((await list('provider=claude')).every((c) => c.source !== 'duet-live')); assert.ok((await list('')).some((c) => c.id === main.id));
+  assert.equal((await own()).chat.id, main.id); assert.equal(inUse(providerBin('claude')), 0, 'while it only listens, the app and Claude Code can still update'); assert.equal(calls('duet-read').length, 0, 'a note costs nothing here');
+  assert.equal(ofDuet(await group())[0].status, 'done', 'and it still answers in a group');
+  assert.equal((await a.get('mailbox')).last.claude, undefined, 'Claude’s own mailbox has nothing to do with it');
+});
+test('the connection comes back by itself, and a note that comes twice counts once', async () => {
+  const { bridge } = kvGet('duet'), before = (await list()).reduce((n, c) => n + c.messages, 0), n = calls('duet-send').length;
+  world({ ends: true, notes: [NOTE('Lab trip', 'And back?', 'The 18:40.', 'waiting'), NOTE('Lab trip', 'And back?', 'The 18:40.', 'waiting')] });
+  const { quietDuet, renewDuet } = await import('../server/duet.mjs'); quietDuet(); assert.equal((await own()).state, 'off');
+  forgetDuet(); await press('chats'); await until(async () => (await list()).find((c) => c.title === 'Lab trip').messages >= 4);
+  world({ trust: false }); await until(async () => (await own()).state === 'error', 20_000); assert.equal((await own()).trust, true);
+  world({}); await until(async () => (await own()).state === 'live', 20_000); assert.equal((await own()).error, null);
+  renewDuet(); assert.equal((await own()).state, 'connecting'); await until(async () => (await own()).state === 'live'); // Claude Code was updated
+  assert.equal(kvGet('duet').bridge, bridge); assert.ok((await list()).reduce((x, c) => x + c.messages, 0) > before); assert.ok(calls('duet-send').length >= n);
+});
+test('turned off, it takes no more notes until you turn it on again', async () => {
+  const from = (await own()).last; await press('quiet'); assert.deepEqual([(await own()).on, (await own()).state], [false, 'off']);
+  const { cancelDuet } = await import('../server/duet.mjs'); cancelDuet(); // closes the session that rests
+  world({ notes: [NOTE('Main thread', 'Still there?', 'Yes.', 'waiting')] }); await group(); await new Promise((ok) => setTimeout(ok, 400));
+  assert.equal((await own()).last, from); assert.equal((await own()).on, false);
+  cancelDuet(); await press('chats'); await until(async () => (await own()).last > from); world({});
 });
