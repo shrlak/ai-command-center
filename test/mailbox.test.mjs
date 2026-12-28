@@ -30,10 +30,14 @@ test('a note becomes a chat right away, and the next one continues it', async ()
   assert.equal(one.chat.status, 'waiting'); assert.equal(one.chat.tasks, null);
   await until(() => box.notes.length === 0); // confirmed, so nothing stays in the mailbox
 });
-test('done counts until the chat goes on', async () => {
-  const status = async () => (await chats()).find((c) => c.provider === 'gemini')?.status;
+test('an AI that calls its answer done doesn’t put the chat away: only you do', async () => {
+  const one = async () => (await chats()).find((c) => c.provider === 'gemini'), status = async () => (await one())?.status;
   box.note({ ai: 'gemini', chat: 'done123456', title: 'Lab report', you: 'Check it', reply: 'Looks good.', status: 'done' });
-  await until(async () => await status() === 'done');
+  const c = await until(one); assert.deepEqual([c.status, c.unread], ['waiting', true]);
+  // 1.7.0 put it under Done with the time of the note. It comes back, and your own mark stays.
+  const { q } = await import('../server/db.mjs'); q('UPDATE chats SET done_at = updated_at WHERE id = ?').run(c.id); assert.equal(await status(), 'done');
+  mail.startMailbox(); assert.equal(await status(), 'waiting'); await new Promise((ok) => setTimeout(ok, 5));
+  await a.post('chat/mark', { id: c.id, done: true }); mail.startMailbox(); assert.equal(await status(), 'done'); await until(async () => (await a.get('mailbox')).state === 'live');
   box.note({ ai: 'gemini', chat: 'done123456', title: 'Lab report', you: 'One more thing', reply: 'Sure.', status: 'waiting' });
   await until(async () => await status() === 'waiting');
 });

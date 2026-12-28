@@ -2,6 +2,11 @@
 
 The app shows the part for its next version under "What's new". Every version needs one.
 
+## 1.7.1
+
+- A reply from a website chat shows up as new under Your turn, also when the AI calls the task done. Before, such a chat went straight to Done, where it was easy to miss. Only you put a chat under Done now
+- Settings, Sync, ChatGPT shows which chat the last note belongs to, and opens it
+
 ## 1.7.0
 
 - New chats from chatgpt.com, the ChatGPT app and your phone come in by themselves on every ChatGPT plan, Plus too. Settings, Sync, ChatGPT gives you a text that you send to ChatGPT. It makes a private website in your account that passes a short version of each reply on to this app

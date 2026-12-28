@@ -94,6 +94,7 @@ for (const real of [false, true]) test(`a reply in ChatGPT shows up in the app${
   await box.note({ title, chat: id, reply: 'The load is even.' }); await box.note({ title, reply: 'And the ends are free to turn.', status: 'done' });
   await until(async () => (await chats()).find((x) => x.id === c.id).messages === 6, 8000);
   assert.deepEqual((await a.get(`chat?id=${encodeURIComponent(c.id)}`)).messages.map((m) => m.text), ['Where is it largest?', 'In the middle.', 'And why?', 'The load is even.', 'And why?', 'And the ends are free to turn.']);
+  const seen = (await chats()).find((x) => x.id === c.id); assert.deepEqual([seen.status, seen.unread], ['waiting', true], 'what ChatGPT calls done is still new to you');
   await until(async () => await box.count() === 0, 8000); // confirmed, so nothing stays in the mailbox
   assert.equal((await box.note({ title })).isError, true);
 
@@ -134,6 +135,7 @@ test('Settings, Sync, ChatGPT: the four steps lead to a connected mailbox', NEED
   await fill(`Address: ${box.url}`); await p.click('Connect mailbox', 'main'); await p.see('The key is missing', 'main');
   await fill(`Address: ${box.url}\nKey: ${TOKEN}`); await p.click('Connect mailbox', 'main'); await p.see('A private website in your ChatGPT account', 'main');
   await box.note({ title: 'Shown on the page', reply: 'Yes.' }); await until(async () => (await chats()).some((c) => c.title === 'Shown on the page'), 8000); await p.see('Last note', 'main');
+  await p.click('Shown on the page', '.way'); await p.see('Yes.', '.thread'); await p.run(() => { location.hash = '#/settings/sync'; }); await p.see('A private website in your ChatGPT account', 'main');
   await p.click('Turn off', '.way'); await p.see('Turn off new ChatGPT chats?'); await p.click('Turn off', 'dialog'); await p.see('New ChatGPT chats are off.'); assert.equal((await a.get('site')).address, null);
   assert.equal(p.errors.length, 2, p.errors.join('\n')); assert.ok(p.errors.every((e) => /400 .*site\/setup/.test(e)), 'only the two wrong answers were refused'); await p.close();
 });

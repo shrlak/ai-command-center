@@ -112,5 +112,6 @@ export function turnOffSite() {
 export function site() {
   let m = settings().chatgptSite;
   if (!m?.key) { m = { key: randomBytes(24).toString('base64url') }; saveSettings({ chatgptSite: m }); }
-  return { ...now, last: q("SELECT MAX(updated_at) at FROM chats WHERE source = 'chatgpt-live'").get().at || null, text: words(m.key), address: m.token ? m.url : null };
+  const c = q("SELECT id, title, updated_at at FROM chats WHERE source = 'chatgpt-live' ORDER BY updated_at DESC LIMIT 1").get();
+  return { ...now, last: c?.at || null, chat: c ? { id: c.id, title: c.title } : null, text: words(m.key), address: m.token ? m.url : null };
 }

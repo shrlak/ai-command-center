@@ -14,7 +14,7 @@ const SITES = { claude: 'https://claude.ai/recents', chatgpt: 'https://chatgpt.c
 const SEC = 1000;
 
 // ---- Notes become chats ----
-/** Saves notes as chats. The same note twice changes nothing. */
+/** Saves notes as chats. The same note twice changes nothing. An AI calls most answers done, but a reply is new until you've read it: only you put a chat under Done. */
 export function takeNotes(notes) {
   tx(() => {
     for (const n of notes) {
@@ -27,8 +27,6 @@ export function takeNotes(notes) {
       upsertChat({ id, provider: n.ai, source: `${n.ai}-live`, nativeId: n.chat, ...(!twin && { title: titleFrom(n.title), url: SITES[n.ai] }), turn: n.status === 'working' ? 'working' : 'waiting', tasksDone: n.total ? Math.min(n.done || 0, n.total) : null, tasksTotal: n.total || null, updatedAt: n.at, ...(fresh && { createdAt: n.at }) });
       addMessages(id, [{ mid: `${mid}-you`, role: 'user', text: n.you, ts: n.at }, { mid: `${mid}-ai`, role: 'assistant', text: n.reply, ts: n.at }].filter((m) => m.text));
       summarize(id);
-      // "done" counts until something new happens in that chat, the same as the user's own mark.
-      if (n.status === 'done') q('UPDATE chats SET done_at = ? WHERE id = ?').run(n.at, id);
     }
   });
   emit('chats');
@@ -87,7 +85,11 @@ async function reason(m) {
 }
 /** After sleep the old connection is dead without saying so. */
 export function wake() { if (settings().mailbox?.url && (now.state !== 'live' || Date.now() - heard > 25 * SEC)) { tries = 0; connect(); } }
-export function startMailbox() { connect(); onArrival((kind) => { if (kind === 'main') wake(); }); }
+export function startMailbox() {
+  // Up to 1.7.0 a note that said "done" put the chat under Done, where nobody saw it. Your own mark never has the very time of the note.
+  if (q("UPDATE chats SET done_at = NULL WHERE source LIKE '%-live' AND done_at = updated_at").run().changes) emit('chats');
+  connect(); onArrival((kind) => { if (kind === 'main') wake(); });
+}
 
 // ---- Setting it up ----
 async function cloudflare(token, method, p, body) {
