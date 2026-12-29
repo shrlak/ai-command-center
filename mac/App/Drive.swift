@@ -165,9 +165,17 @@ enum Drive {
         var m = nearest(NSPopUpButton.self, s.frame)?.menu
         if m == nil, RunLoop.main.currentMode == .eventTracking, caughtAt == s.label { m = caught }
         caughtAt = s.label
-        if m == nil { caught = nil; if ["MenuButton", "PopUpButton"].contains(s.role) { Eyes.press(s) } else { _ = Eyes.menu(s) }; for _ in 0..<60 where caught == nil { try? await Task.sleep(for: .milliseconds(50)) }; for _ in 0..<40 where tracking > 0 || RunLoop.main.currentMode == .eventTracking { nudge(); try? await Task.sleep(for: .milliseconds(50)) }; m = caught }
+        if m == nil { caught = nil; let button = ["MenuButton", "PopUpButton"].contains(s.role); if button { Eyes.press(s) } else { _ = Eyes.menu(s) }; for _ in 0..<(button ? 14 : 60) where caught == nil { try? await Task.sleep(for: .milliseconds(50)) }
+            // Not every macOS opens it that way. Then a click on the button, which only this window gets.
+            if button, caught == nil { click(s); for _ in 0..<50 where caught == nil { try? await Task.sleep(for: .milliseconds(50)) } }
+            for _ in 0..<40 where tracking > 0 || RunLoop.main.currentMode == .eventTracking { nudge(); try? await Task.sleep(for: .milliseconds(50)) }; m = caught }
         if let m { m.delegate?.menuNeedsUpdate?(m); m.delegate?.menuWillOpen?(m); m.update() }
         return m
+    }
+    private static func click(_ s: Seen) {
+        let top = NSScreen.screens.first?.frame.height ?? 0, at = NSPoint(x: s.frame.midX, y: top - s.frame.midY)
+        guard let w = NSApp.windows.filter({ $0.isVisible && $0.frame.contains(at) }).max(by: { $0.level.rawValue < $1.level.rawValue }) else { return }
+        for k in [NSEvent.EventType.leftMouseUp, .leftMouseDown] { if let e = NSEvent.mouseEvent(with: k, location: w.convertPoint(fromScreen: at), modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: w.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: k == .leftMouseDown ? 1 : 0) { NSApp.postEvent(e, atStart: true) } }
     }
     private static func list(_ m: NSMenu) -> [[String: Any]] { m.items.filter { !$0.isSeparatorItem && !$0.isHidden }.map { ["title": $0.title, "on": $0.isEnabled, "chosen": $0.state == .on, "more": $0.submenu.map { s in s.delegate?.menuNeedsUpdate?(s); return list(s) } ?? []] } }
     private static func items(_ s: Seen) async -> [String: Any] { let m = await opened(s); return m.map { ["ok": true, "items": list($0)] } ?? ["ok": false, "why": "no menu there", "near": views(NSView.self).filter { v in v.window.map { w in v.convert(v.bounds, to: nil).offsetBy(dx: w.frame.minX, dy: w.frame.minY).intersects(s.frame) } ?? false }.suffix(12).map { "\(Swift.type(of: $0))" }.joined(separator: " ")] }

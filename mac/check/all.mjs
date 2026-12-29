@@ -112,9 +112,9 @@ check('home: a message starts a group', async (a) => {
 });
 check('home: since yesterday', async (a) => { await a.go('#/home'); await a.press('Since yesterday'); await a.sees({ role: 'Heading', label: /Since yesterday/ }); same((await a.look()).route, '#/home/today', 'the page'); await quiet(a); await a.go('#/home'); await a.misses({ role: 'Heading', label: /^Since yesterday/ }); });
 check('chats: what you started to write stands in the list, and is there again', async (a) => {
-  await a.go('#/chats'); await a.pick('Arrange chats', 'By repo'); const one = await chat(a, 'One file for each week'), text = `And for the holidays, ${Date.now() % 1e5}`; await a.go(`#/chats/${encodeURIComponent(one.id)}`); await a.type('Message ChatGPT', text); await open(a, 'Rename the calibration constants');
+  await a.go('#/chats'); await a.press('ChatGPT', { role: 'Button' }); const one = await chat(a, 'One file for each week'), text = `And for the holidays, ${Date.now() % 1e5}`; await a.go(`#/chats/${encodeURIComponent(one.id)}`); await a.type('Message ChatGPT', text); await open(a, 'Rename the calibration constants');
   await a.sees({ role: 'Button', label: new RegExp(`One file for each week.*Draft: ${esc(text)}`) }); await a.go(`#/chats/${encodeURIComponent(one.id)}`); await a.sees({ role: 'TextArea', value: text }); await a.misses({ role: 'Button', label: /Draft: / });
-  await a.type('Message ChatGPT', ''); await open(a, 'Rename the calibration constants'); await a.misses({ role: 'Button', label: /Draft: / });
+  await a.type('Message ChatGPT', ''); await open(a, 'Rename the calibration constants'); await a.misses({ role: 'Button', label: /Draft: / }); await a.press('ChatGPT', { role: 'Button', nth: 0 });
 });
 check('chats: hand over to another AI', async (a) => {
   await open(a, 'Rename the calibration constants'); const n = (await chats(a)).length; await a.press('Hand to another AI or a group'); await a.press((await a.sees({ role: 'Button', label: /^ChatGPT, .*(left|Ready)$/ })).label);
@@ -225,6 +225,10 @@ check('chats: one that only opens on a trusted device shows the steps, then its 
 });
 
 // ---- Two next to each other ----
+/** What an AI was started with to answer this. Meanwhile the app also asks it for its limits. */
+const call = (a, n, text) => yes(a.calls.slice(n).find((x) => (x.prompt ?? '').includes(text) || x.args.join(' ').includes(text)), 'the AI wasn’t started');
+/** Presses a chat in the list. It may be further down than what's drawn, so it's searched for. */
+const row = async (a, title) => { await a.type('Search every message', title); await a.press(plain(title), { part: true, role: 'Button', nth: 0 }); await a.type('Search every message', ''); };
 const pair = async (a, x, y) => { const one = await chat(a, x), two = await chat(a, y); await a.go(`#/chats/${encodeURIComponent(one.id)}?beside=${encodeURIComponent(`chats/${two.id}`)}`); for (const c of [one, two]) await a.sees({ role: 'Heading', label: new RegExp(esc(plain(c.title))) }); return [one, two]; };
 check('side by side: what you write stays while the other side answers', async (a) => {
   const [, two] = await pair(a, 'Tests for the CSV importer', 'Add retry to the sensor upload'), n = (await a.api(`chat?id=${encodeURIComponent(two.id)}`)).messages.length, mine = `Not finished yet ${Date.now() % 1e5}`;
@@ -237,7 +241,7 @@ check('side by side: the divider moves, never too far, and stays where you put i
 });
 check('side by side: found by a search, and the same chat never stands there twice', async (a) => {
   const one = await open(a, 'Tests for the CSV importer'); await a.press('Split screen'); await a.type('Search chats and groups', 'retry'); await a.press('Add retry to the sensor upload', { part: true, role: 'Button', last: true }); await a.until(async () => (await a.look()).query.beside?.includes('chats/'), 'the second chat'); await a.sees({ role: 'TextArea', label: 'Message ChatGPT' });
-  await a.press(plain(one.title), { part: true, role: 'Button', nth: 0 }); await wait(300); same((await a.all({ role: 'Heading', label: new RegExp(esc(one.title)) })).length, 1, 'how often it is there'); await a.press('Close this side', { nth: 1 }); await quiet(a);
+  await row(a, one.title); await wait(300); same((await a.all({ role: 'Heading', label: new RegExp(esc(one.title)) })).length, 1, 'how often it is there'); await a.press('Close this side', { nth: 1 }); await quiet(a);
 });
 
 // ---- Groups, what else they can do ----
@@ -343,9 +347,9 @@ check('chats: one from a website goes on in a new one that knows what was said',
 });
 check('chats: everything without asking, and one that may only read', async (a) => {
   const c = await open(a, 'Turn the minutes into tasks'), after = (x, k) => x.args[x.args.indexOf(k) + 1], mode = async (want) => { await a.pick('What Claude may do in this chat', want); await a.until(async () => (await near(a, /What Claude may do/)).some((s) => s.value.startsWith(want)), want); }; await a.sees({ label: 'What Claude may do in this chat', value: /Everything, without asking/ });
-  let n = a.calls.length; await say(a, c.id, 'Message Claude', `Do it, ${Date.now() % 1e5}.`); same(after(a.calls.slice(n).find((x) => x.id === 'claude'), '--permission-mode'), 'bypassPermissions', 'how it runs');
+  let n = a.calls.length; await say(a, c.id, 'Message Claude', `Do it, ${Date.now() % 1e5}.`); same(after(call(a, n, 'Do it, '), '--permission-mode'), 'bypassPermissions', 'how it runs');
   await mode('Only read'); await a.until(async () => (await a.api(`chat?id=${encodeURIComponent(c.id)}`)).may === 'read', 'the choice'); n = a.calls.length; await say(a, c.id, 'Message Claude', `Only look, ${Date.now() % 1e5}.`);
-  const x = a.calls.slice(n).find((y) => y.id === 'claude'); yes(after(x, '--permission-mode') !== 'bypassPermissions' && !x.args.join(' ').includes('Bash'), x.args.join(' ')); await mode('Everything, without asking');
+  const x = call(a, n, 'Only look, '); yes(after(x, '--permission-mode') !== 'bypassPermissions' && !x.args.join(' ').includes('Bash'), x.args.join(' ')); await mode('Everything, without asking');
 });
 check('chats: everything that is being worked on stands at the top, once', async (a) => {
   const c = await chat(a, 'Turn the minutes into tasks'); await a.go('#/chats'); let id; await a.held(async () => {
@@ -403,10 +407,10 @@ check('side by side: still there after another page, and closing one keeps what 
     await a.type('Message ChatGPT', 'Half a sentence'); await a.press('Close this side'); await a.misses({ role: 'Heading', label: x }); await a.sees({ role: 'TextArea', label: 'Message ChatGPT', value: 'Half a sentence' }); await a.type('Message ChatGPT', ''); } finally { await a.ask({ do: 'size', w: 1280, h: 820 }); }
 });
 check('side by side: ⌘\\ opens and closes it, and a chat from the list goes to the side you’re in', async (a) => {
-  const x = 'Tests for the CSV importer', y = 'Add retry to the sensor upload', z = 'Explain the ring buffer', heads = async (...t) => { for (const w of t) await a.sees({ role: 'Heading', label: w }); }; await a.ask({ do: 'size', w: 1500, h: 900 });
+  const x = 'Tests for the CSV importer', y = 'Add retry to the sensor upload', z = 'Explain the ring buffer', heads = async (...t) => { for (const w of t) await a.sees({ role: 'Heading', label: new RegExp(esc(w)) }); }; await a.ask({ do: 'size', w: 1500, h: 900 });
   try {
     await a.go('#/chats'); await a.key('\\', ['command']); await a.until(async () => (await a.look()).toasts.some((t) => t.startsWith('Open a chat first.')), 'the hint'); await open(a, x); await a.key('\\', ['command']); await a.sees({ text: /Pick a second chat/ }); await a.key('\\', ['command']); await a.misses({ text: /Pick a second chat/ }); await heads(x);
-    await pair(a, x, y); await a.type('Message ChatGPT', ''); await a.type('Search every message', z); await a.press(z, { part: true, role: 'Button' }); await heads(x, z); await a.misses({ role: 'Heading', label: y }); await a.press(z, { part: true, role: 'Button' }); await heads(x, z); same((await a.all({ role: 'Heading', label: z })).length, 1, 'how often it’s open'); await a.press('Close this side');
+    await pair(a, x, y); await a.type('Message ChatGPT', ''); await a.type('Search every message', z); await a.press(z, { part: true, role: 'Button' }); await heads(x, z); await a.misses({ role: 'Heading', label: new RegExp(esc(y)) }); await a.press(z, { part: true, role: 'Button' }); await heads(x, z); same((await a.all({ role: 'Heading', label: new RegExp(esc(z)) })).length, 1, 'how often it’s open'); await a.press('Close this side');
   } finally { await a.type('Search every message', '').catch(() => {}); await a.ask({ do: 'size', w: 1280, h: 820 }); }
 });
 check('side by side: a chat dropped on a side opens there, and two change places', async (a) => {
