@@ -16,9 +16,10 @@ VERSION="$(plutil -extract version raw -o - "$ROOT/package.json")"
 
 WORK="$(cd "$(mktemp -d)" && pwd -P)"
 trap 'rm -rf "$WORK"' EXIT
-printf 'Building version %s\n' "$VERSION"
+printf 'Building version %s with %s\n' "$VERSION" "$(xcodebuild -version | head -1)"
 if ! xcodebuild -project "$ROOT/mac/$NAME.xcodeproj" -scheme "$NAME" -configuration Release -derivedDataPath "$WORK/build" -destination 'generic/platform=macOS' ARCHS=arm64 MARKETING_VERSION="$VERSION" CURRENT_PROJECT_VERSION="$(date +%Y%m%d%H%M)" build > "$WORK/log" 2>&1; then
-  grep -E "error:|BUILD FAILED" "$WORK/log" | sort -u | head -40 >&2
+  # Not every tool says "error:", so the end of the log and the steps that failed come along.
+  { grep -E "error:" "$WORK/log" | sort -u | head -40; tail -60 "$WORK/log"; } | cut -c1-600 >&2
   stop "Xcode couldn't build the app."
 fi
 APP="$WORK/build/Build/Products/Release/$NAME.app"
