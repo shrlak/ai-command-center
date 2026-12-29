@@ -42,13 +42,17 @@ enum Folders {
     static func choose(start: String?) async -> String? {
         let p = NSOpenPanel(); p.canChooseFiles = false; p.canChooseDirectories = true; p.canCreateDirectories = true; p.allowsMultipleSelection = false; p.prompt = "Choose"; p.message = "Choose folder"
         if let start, !start.isEmpty { p.directoryURL = URL(filePath: start, directoryHint: .isDirectory) }
-        let answer = if let w = NSApp.keyWindow { await p.beginSheetModal(for: w) } else { await p.begin() }
+        let answer: NSApplication.ModalResponse
+        if let w = NSApp.keyWindow { answer = await p.beginSheetModal(for: w) } else { answer = await p.begin() }
         return answer == .OK ? p.url?.path : nil
     }
 }
 
 /// The groups that show all their projects, until the app is closed.
-@Observable private final class Unfolded { static let shared = Unfolded(); var kinds: Set<String> = [] }
+@Observable private final class Unfolded {
+    static let shared = Unfolded()
+    var kinds: Set<String> = []
+}
 private let few = 8
 
 struct ProjectsPage: View {
@@ -106,13 +110,14 @@ struct ProjectsPage: View {
 // ---- The list ----
 private struct GroupTitle: View {
     let name: String; var count = 0
-    var body: some View { HStack { Text(name).fontWeight(.semibold); Spacer(); if count > 0 { Text("\(count)").monospacedDigit() } }.font(.system(size: 12.5)).quiet().padding(.horizontal, 12).padding(.top, 14).padding(.bottom, 4).accessibilityElement(children: .ignore).accessibilityLabel(count > 0 ? "\(name), \(Words.plural(count, "project"))" : name).accessibilityAddTraits(.isHeader) }
+    var body: some View { HStack { Text(name).fontWeight(.semibold); Spacer(); if count > 0 { Text("\(count)").monospacedDigit().quiet() } }.font(.system(size: 14)).padding(.horizontal, 12).padding(.top, 16).padding(.bottom, 5).accessibilityElement(children: .ignore).accessibilityLabel(count > 0 ? "\(name), \(Words.plural(count, "project"))" : name).accessibilityAddTraits(.isHeader) }
 }
 /// One kind of project: the ones used last and those you added, and all of them on request.
 private struct ProjectGroup: View {
     let kind: String, name: String, list: [JSON], id: String?, reader: ScrollViewProxy
     var body: some View {
-        let all = Unfolded.shared.kinds.contains(kind), first = list.enumerated().filter { $0.offset < few || !$0.element.auto.isTrue || $0.element["id"].string == id }.map { $0.element }
+        let all = Unfolded.shared.kinds.contains(kind)
+        let first: [JSON] = list.enumerated().filter { $0.offset < few || !$0.element.auto.isTrue || $0.element["id"].string == id }.map { $0.element }
         let rest = list.count > first.count + 1
         GroupTitle(name: name, count: list.count).id("kind-\(kind)")
         ForEach(all || !rest ? list : first) { p in ProjectRow(p: p, on: p["id"].string == id) }
@@ -304,12 +309,10 @@ private struct ProjectView: View {
         question = Question(title: "Remove \(d.name.str)?", text: "It disappears from this app only. Its chats stay, and so \(stays).", action: "Remove project", cancel: "Keep project") {
             let back = try await API.call("project/delete", ["id": id]).back.has, store = Store.shared
             store.go(Route(.projects))
-            if back { store.toast("Project removed. You can bring it back under “Add project”.", action: "Bring back") { Projects.restore(id) { store.go(.projects, id) } } } else { store.toast("Project removed.") }
+            // What you added yourself comes back under a new id, so the way back leads through the dialog that lists it.
+            if back { store.toast("Project removed. You can bring it back under “Add project”.", action: "Add project") { store.go(.projects, nil, ["add": "1"]) } } else { store.toast("Project removed.") }
         }
     }
-}
-private extension Projects {
-    static func restore(_ id: String, _ then: @escaping () -> Void) { Task { if await Store.shared.attempt({ try await API.call("project/restore", ["id": id]) }) { Store.shared.toast("Project is back."); then() } } }
 }
 
 /// The chats of a project, with every AI: the newest few, and all of them on request.
@@ -435,7 +438,7 @@ private struct EditProject: View {
         }
     }
     private func chooseFolder() { Task { if let p = await Folders.choose(start: path) { path = p; error = nil } } }
-    private func bringBack(_ id: String) { Projects.restore(id) { dismiss(); saved(id) } }
+    private func bringBack(_ id: String) { Task { if await Store.shared.attempt({ try await API.call("project/restore", ["id": id]) }) { Store.shared.toast("Project is back."); dismiss(); saved(id) } } }
     /// GitHub or Cloudflare has to be connected first, and that's a page of its own.
     private func leave(_ pane: String) { from = nil; dismiss(); Task { try? await Task.sleep(for: .milliseconds(350)); Store.shared.go(.settings, pane) } }
     private func save() async {

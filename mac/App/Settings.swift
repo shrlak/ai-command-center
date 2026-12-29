@@ -18,8 +18,8 @@ struct SettingsPage: View {
     /// The one in the address, or the one you had open last.
     private var pane: SettingsTab { SettingsTab(rawValue: store.route.id ?? "") ?? SettingsTab(rawValue: last) ?? .general }
     var body: some View {
-        Page(title: pane.title, width: 780) { Loaded(store.state, rows: 4) { _ in content } }
-            .id(pane).transition(.opacity).safeAreaInset(edge: .top, spacing: 0) { bar }
+        ZStack { Page(title: pane.title, width: 780) { Loaded(store.state, rows: 4) { _ in content } }.id(pane).transition(.opacity) }
+            .safeAreaInset(edge: .top, spacing: 0) { bar }
             .onChange(of: store.route, initial: true) { if store.route.section == .settings, let t = SettingsTab(rawValue: store.route.id ?? "") { last = t.rawValue } }
     }
     @ViewBuilder private var content: some View {

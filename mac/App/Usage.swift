@@ -250,10 +250,11 @@ private struct MacPane: View {
     // ---- Memory ----
     private func memory(_ m: JSON) -> some View {
         let level = m.level.str, word = Words.levels[level] ?? "", all = parts(m), total = m.total.double ?? 1
+        let said: String = word.isEmpty ? "–" : String(word.prefix(1)).uppercased() + String(word.dropFirst())
         return VStack(alignment: .leading, spacing: 14) {
             VStack(alignment: .leading, spacing: 6) {
                 name("Memory pressure")
-                Text(word.isEmpty ? "–" : word.prefix(1).uppercased() + word.dropFirst()).font(.system(size: 38, weight: .light)).kerning(-1).foregroundStyle(level == "normal" || word.isEmpty ? Look.ink : Look.level(level).mix(with: .white, by: 0.4))
+                Text(said).font(.system(size: 38, weight: .light)).kerning(-1).foregroundStyle(level == "normal" || word.isEmpty ? Look.ink : Look.level(level).mix(with: .white, by: 0.4))
                 hint(MacPane.means[level] ?? "")
             }.frame(minHeight: 128, alignment: .topLeading)
             Trace(points: series("pressure"), color: Look.level(level)).frame(height: 120); ends

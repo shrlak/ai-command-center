@@ -36,7 +36,7 @@ struct SetUp: View {
     @Environment(Store.self) private var store
     private var p: JSON { let own = store.ai(ai); return own.has ? own : store.s.guests[ai] }
     var body: some View {
-        let p = p, st = p.status, state = st.state.str
+        let p: JSON = self.p, st = p.status, state = st.state.str
         if ai == "duet", ["ready", "not-connected", "checking"].contains(state) { DuetSetup(st: st, auto: auto) } else {
             ToolRow(ai: ai, name: p.tool.str, hint: standing(st)) { if state == "ready" { Tag("Ready", .good) } else { Button("Check again") { store.call("limits/check", ["provider": ai]) }.buttonStyle(.pill) } }
             if st.apiKey.isTrue { ErrorText("\(p.tool.str) is signed in with an API key, so replies are billed per use. Sign out there and sign in with your \(p.plan.str) account.").padding(.horizontal, 16).padding(.vertical, 11) }
@@ -74,7 +74,7 @@ private struct DuetSetup: View {
     private var doing: String? { DuetSetup.steps[st.step.str] }
     private var hint: String { ready ? "Connected" : doing ?? (checking ? "Checking" : failed ? "That didn’t work" : "Not connected yet") }
     var body: some View {
-        Setting("Claude Duet", hint) { HStack(spacing: 12) { ends } }.onAppear(perform: begin).onDisappear { if began { began = false; Duet.tell("cancel") } }
+        Setting("Claude Duet", hint) { HStack(spacing: 12) { ends } }.onAppear(perform: begin).onDisappear { if began { began = false; DuetCall.tell("cancel") } }
         if ["waiting", "other", "oneway"].contains(st.step.str) { SetupBox {
             SetupStep(1) { Text("Open Claude Duet and send it this:"); Command("Message my Claude Code session “AI Command Center” and say hello.") }
             SetupStep(2) { Text("Duet asks if it may do that. Turn on “Always allow messages” there first, then allow it.") }
@@ -83,20 +83,20 @@ private struct DuetSetup: View {
         DuetTrouble(st: st)
     }
     @ViewBuilder private var ends: some View {
-        if ready { Tag("Ready", .good); if !auto { Button("Disconnect") { Duet.tell("forget") }.buttonStyle(.pill) } }
-        else if doing != nil { Dots(ai: "duet"); if !auto { Button("Cancel") { Duet.tell("cancel") }.buttonStyle(.pill) } }
-        else if !checking { Button(failed ? "Try again" : "Connect") { Duet.tell("connect") }.buttonStyle(.pill) }
+        if ready { Tag("Ready", .good); if !auto { Button("Disconnect") { DuetCall.tell("forget") }.buttonStyle(.pill) } }
+        else if doing != nil { Dots(ai: "duet"); if !auto { Button("Cancel") { DuetCall.tell("cancel") }.buttonStyle(.pill) } }
+        else if !checking { Button(failed ? "Try again" : "Connect") { DuetCall.tell("connect") }.buttonStyle(.pill) }
     }
-    private func begin() { guard auto, !ready, !began else { return }; began = true; if doing == nil { Duet.tell("connect") } }
+    private func begin() { guard auto, !ready, !began else { return }; began = true; if doing == nil { DuetCall.tell("connect") } }
 }
-private enum Duet { static func tell(_ what: String) { Store.shared.call("duet", ["do": what]) } }
+private enum DuetCall { static func tell(_ what: String) { Store.shared.call("duet", ["do": what]) } }
 
 /// What can come up while Duet gets connected.
 struct DuetTrouble: View {
     let st: JSON
     init(st: JSON) { self.st = st }
     var body: some View {
-        if st.step.str == "other" { HStack(spacing: 14) { Text("A session called “\(st.other.name.str)” wrote to this app. Is that Duet?").fixedSize(horizontal: false, vertical: true); Spacer(minLength: 8); Button("Yes, that’s Duet") { Duet.tell("that") }.buttonStyle(.pill).fixedSize() }.padding(.horizontal, 16).padding(.vertical, 10) }
+        if st.step.str == "other" { HStack(spacing: 14) { Text("A session called “\(st.other.name.str)” wrote to this app. Is that Duet?").fixedSize(horizontal: false, vertical: true); Spacer(minLength: 8); Button("Yes, that’s Duet") { DuetCall.tell("that") }.buttonStyle(.pill).fixedSize() }.padding(.horizontal, 16).padding(.vertical, 10) }
         if st.step.str == "failed" { SetupBox {
             if st.trust.isTrue {
                 Text("Claude only does this on computers you trust.")

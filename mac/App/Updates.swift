@@ -29,9 +29,10 @@ struct UpdatesPane: View {
     private func busy(_ d: JSON) -> Bool { d.app.checking.isTrue || ais.contains { d.tools[$0].state.str == "updating" } }
 
     private func checkRow(_ d: JSON) -> some View {
-        let busy = busy(d), times: [Double] = [d.app.checkedAt.double ?? 0] + ais.map { d.tools[$0].at.double ?? 0 }, last = times.max() ?? 0
+        let busy: Bool = self.busy(d), times: [Double] = [d.app.checkedAt.double ?? 0] + ais.map { d.tools[$0].at.double ?? 0 }, last = times.max() ?? 0
+        func hint() -> String { busy ? "Checking this app and the AI tools" : last > 0 ? "Last checked \(Words.since(Date(timeIntervalSince1970: last / 1000)))" : "Not checked yet" }
         return TimelineView(.everyMinute) { _ in
-            Setting("Check for updates", busy ? "Checking this app and the AI tools" : last > 0 ? "Last checked \(Words.since(Date(timeIntervalSince1970: last / 1000)))" : "Not checked yet") {
+            Setting("Check for updates", hint()) {
                 Button { check() } label: { HStack(spacing: 6) { if busy { ProgressView().controlSize(.mini) }; Text(busy ? "Checking" : "Check now") } }.buttonStyle(.pill).disabled(busy)
             }
         }

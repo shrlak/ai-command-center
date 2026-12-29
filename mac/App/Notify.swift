@@ -39,7 +39,7 @@ struct NotifyPane: View {
             ForEach(Array(all.enumerated()), id: \.offset) { i, r in
                 if edit == i { QuietEdit(r, onSave: { v in var next = all.map(\.any); next[i] = v; put(next) { edit = nil } }, onClose: { edit = nil }) } else { row(i, r, all) }
             }
-            if edit == -1 { QuietEdit(nil, onSave: { v in put(all.map(\.any) + [v]) { edit = nil } }, onClose: { edit = nil }) }
+            if edit == -1 { QuietEdit(nil, onSave: { v in put(all.map(\.any) + [v as Any]) { edit = nil } }, onClose: { edit = nil }) }
             else { Button { edit = -1 } label: { Setting("Add a quiet time") { Image(systemName: "plus").font(.system(size: 14, weight: .medium)).foregroundStyle(Look.ink3) } }.buttonStyle(RowStyle(radius: 20)) }
         }
     }
