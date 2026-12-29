@@ -299,7 +299,10 @@ test('installs when the app quits and keeps the version before', async () => {
   assert.equal(pendingInstall().onQuit, false);
   await a.post('settings', { updates: { auto: true } });
   mac.clear();
+  // Somebody opens it again while the new version's signature is checked. It isn't taken away under their hands: the swap waits until it's closed.
+  const plist = path.join(installed, 'Contents', 'Info.plist'), seen = path.join(tmp(), 'seen'); mac.whileSigning(`exec -a "${installed}/Contents/MacOS/AI Command Center" bash -c 'sleep 1.4; cat "${plist}" > "${seen}"; :'`);
   assert.equal(await quit(), 0);
+  assert.ok(fs.readFileSync(seen, 'utf8').includes(HERE), 'the old one was still in place while it ran');
   assert.ok(!mac.log().includes('open '), 'nothing opens by itself after quitting');
   assert.equal(versionAt(installed), NEXT);
   assert.equal(versionAt(path.join(updates, 'previous', APP)), HERE);
