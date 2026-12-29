@@ -153,7 +153,8 @@ enum Drive {
     private static var caughtAt = ""
     /// A menu that was closed waits for one more event before it lets go.
     private static func nudge() {
-        for k in [NSEvent.EventType.keyDown, .keyUp] { if let e = NSEvent.keyEvent(with: k, location: .zero, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: 0, context: nil, characters: "\u{1b}", charactersIgnoringModifiers: "\u{1b}", isARepeat: false, keyCode: 53) { NSApp.postEvent(e, atStart: false) } }
+        // Never Escape: it would close the dialog that the menu belongs to.
+        if let e = NSEvent.keyEvent(with: .flagsChanged, location: .zero, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: 0, context: nil, characters: "", charactersIgnoringModifiers: "", isARepeat: false, keyCode: 56) { NSApp.postEvent(e, atStart: false) }
         // A button that was pressed waits for the mouse to be let go.
         for w in [0, stage?.windowNumber ?? 0] { if let e = NSEvent.mouseEvent(with: .leftMouseUp, location: .zero, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: w, context: nil, eventNumber: 0, clickCount: 1, pressure: 0) { NSApp.postEvent(e, atStart: false) } }
     }
