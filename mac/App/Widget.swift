@@ -155,9 +155,9 @@ private extension NSScreen { var number: CGDirectDisplayID { (deviceDescription[
         let r = goal(false), new = r.insetBy(dx: -Strip.gap, dy: -Strip.gap)
         guard r != rect, !still, let panel else { return }
         rect = r; stage = new
-        NSAnimationContext.runAnimationGroup { c in c.duration = 0.32; c.timingFunction = CAMediaTimingFunction(name: .easeOut); panel.animator().setFrame(new, display: true) }
-        try? await Task.sleep(for: .milliseconds(350))
+        glide(panel, new); try? await Task.sleep(for: .milliseconds(350))
     }
+    private func glide(_ p: NSWindow, _ to: NSRect) { NSAnimationContext.runAnimationGroup { c in c.duration = 0.32; c.timingFunction = CAMediaTimingFunction(name: .easeOut); p.animator().setFrame(to, display: true) } }
 }
 
 // ---- What it looks like ----
