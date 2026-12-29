@@ -180,7 +180,7 @@ If your plan runs out, your message waits and is answered by itself once the lim
 
 ### Files and pictures
 
-Drop them on a chat, paste them, or press the paperclip. Every AI gets them, in chats, groups and quick questions. One file can have up to 100 MB.
+Drop them anywhere on a chat, paste them, or press the paperclip. Every AI gets them, in chats, groups and quick questions. One file can have up to 100 MB.
 
 ### Seeing what an AI changed
 
@@ -269,7 +269,7 @@ If a plan runs out in the middle, the others carry on. When the limit resets, th
 
 The widget shows the session in progress, what is left of each plan, and how full your Mac's memory is.
 
-- **In the app** it is the black capsule in the corner of every tab. It also shows how fast your Mac is downloading.
+- **In the app** it is the black capsule in the corner of every tab. In a wide window it also shows how fast your Mac is downloading.
 - **Above your other apps** it is a tiny strip, 26 pixels wide, at the right edge of every display, on every Space. From top to bottom:
   - The icon of the AI that is working, in a white ring that fills as its steps get done. When nothing is running, you see how many new replies there are, or a check mark.
   - Claude, ChatGPT and Gemini, and Grok if you use it, each in a ring that gets shorter as you use the plan, with the percentage that's left beneath. A number on orange is running low. A number on red under a faded logo means that nothing is left until the limit resets. It's the limit of a few hours, unless less than 15% of the week is left and that's what stops you first.

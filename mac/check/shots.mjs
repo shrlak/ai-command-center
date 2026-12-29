@@ -1,6 +1,7 @@
 // node shots.mjs <folder> takes pictures of pages and windows that need a few steps first, light and dark, wide and narrow.
 import { randomUUID } from 'node:crypto';
-import { appendFileSync, mkdirSync, readFileSync, readdirSync } from 'node:fs';
+import { appendFileSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { App, wait } from './app.mjs';
 
@@ -9,6 +10,7 @@ const size = (w, h) => a.ask({ do: 'size', w, h }), dark = (on) => a.ask({ do: '
 /** window: the one with this in its title. Without it, the main one. */
 const take = async (name, window) => { try { await a.shot(path.join(to, `${name}.png`), window); console.log(`ok ${name}`); } catch (e) { console.log(`FAIL ${name}: ${e.message}`); process.exitCode = 1; } };
 const step = async (name, f) => { try { await f(); } catch (e) { console.log(`FAIL ${name}: ${e.message.slice(0, 300)}`); process.exitCode = 1; } };
+const GIF = 'R0lGODlheABQAIEAAPDw9QpPwAAAAAAAACH/C05FVFNDQVBFMi4wAwEAAAAh+QQAFAAAACwAAAAAeABQAAAI8gABCBxIsKDBgwgTKlzIsKHDhxAjSpxIsaLFixgzatzIsaPHjyBDihxJsqTJkyhTqlzJsqXLlzBjypxJs6bNmzhz6tzJs6fPn0CDCh1KtKjRo0iTKl3KtOnEAFCjBnAKUqpVqVQ1Xt2KNWtFrmChen0aNuxYiGXTnm2Ytu1ahW3jvkUY1+3cgnXl3h2Y1+5eAH3V/g3sdy5hwXcPlx2sGCzjxlsfQ7YqeXLUv4AtX8aseXPlyZgFdg4tWjPp0pBP822smqDi1ngDwzbYdzZdxLYTRs7Nu7fv38CDCx9OvLjx48iTK1/OvLnz59CjS59O/WhAACH5BAEUAAIALAoAGQA1AB8AgfDw9QpPwAAAAAAAAAjBAAUIHEhQIICDCAEUXEgwgMOHARhKXJiwYsKJEDNCnMjQoseLDTWKfMhx4MeTBweOXOmwJMqXAljKnPgSpsyZFGueVHlzZUGdO0P2FEkQ6MeCQ0eaNGqRYVKiApg2XfhUo0GpIJFW3Yg1K9WtD7sixAjWodiUEsuaPUu27FmFadW+bQt2btyyUdl+xZtXrFO1V/3uBbtUME++gbtqRZwY62HCOf2qjSiRLWCOigVCdsl08dCSP2vS9Qm68tTSUDkGBAAh+QQBFAACACwgABkANQAfAIHw8PUKT8AAAAAAAAAIwQAFCBxIUCCAgwgBFFxIMIDDhwEYSlyYsGLCiRAzQpzI0KLHiw01inzIceDHkwcHjlzpsCTKlwJYypz4EqbMmRRrnlR5c2VBnTtD9hRJEOjHgkNHmjRqkWFSogKYNl34VKNBqSCRVt2INSvVrQ+7IsQI1qHYlBLLmj1LtuxZhWnVvm0Ldm7cslHZfsWbV6xTtVf97gW7VDBPvoG7akWcGOthwjn9qo0okS1gjooFQnbJdPHQkj9r0vUJuvLU0lA5BgQAIfkEARQAAgAsNgAZADUAHwCB8PD1Ck/AAAAAAAAACMEABQgcSFAggIMIARRcSDCAw4cBGEpcmLBiwokQM0KcyNCix4sNNYp8yHHgx5MHB45c6bAkypcCWMqc+BKmzJkUa55UeXNlQZ07Q/YUSRDox4JDR5o0apFhUqICmDZd+FSjQakgkVbdiDUr1a0PuyLECNah2JQSy5o9S7bsWYVp1b5tC3Zu3LJR2X7Fm1esU7VX/e4Fu1QwT76Bu2pFnBjrYcI5/aqNKJEtYI6KBUJ2yXTx0JI/a9L1Cbry1NJQOQYEADs=';
 // Formulas aren't in the samples, so one chat gets an answer with some, the way Claude Code writes it.
 const text = String.raw`The stress is $\sigma = \frac{F}{A}$, so for a beam with a load at its end:
 
@@ -33,5 +35,13 @@ try {
   await dark(false); await size(1280, 820);
   await step('own window', async () => { await open('chats/~Add retry'); await a.menu('File', 'Open Chat in a New Window'); await wait(1800); await take('own-window', 'Add retry'); await a.ask({ do: 'close', title: 'Add retry' }); });
   await step('quick question', async () => { await a.menu('File', 'Quick Question'); await wait(900); await take('quick-question', 'Quick question'); await a.key('escape', [], 'Quick question'); });
+  // A moving picture and a still one, in the message box and then under the message. The second look at them comes half a second later.
+  await step('pictures', async () => {
+    const dir = mkdtempSync(path.join(tmpdir(), 'acc-check-')), files = [['moving.gif', GIF], ['still.png', 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==']].map(([n, b]) => { const f = path.join(dir, n); writeFileSync(f, Buffer.from(b, 'base64')); return f; }), to = await a.named('#/chats/~Compare beam');
+    await a.go(to); await a.ask({ do: 'attach', box: `chat-${decodeURIComponent(to.slice(8))}`, files }); await a.sees({ role: 'Button', label: 'Remove still.png' }); await a.type(/^Message /, 'What moves here?'); await a.press('Send'); await a.sees({ role: 'Button', label: 'Open moving.gif' }); await wait(6000); await take('pictures'); await wait(500); await take('pictures-later');
+    await a.press('Open moving.gif'); await wait(1200); await take('picture-open', 'Sheet'); await a.press('Close');
+  });
+  await step('over a chat', async () => { await open('chats/~Add retry'); await a.ask({ do: 'drag', files: [process.argv[1]], x: 900, y: 300 }); await wait(500); await take('drop-a-file'); await a.ask({ do: 'drop', away: true }); });
+  for (const w of [1181, 1440, 1700]) await step(`capsule ${w}`, async () => { await size(w, 760); await open('home'); await take(`capsule-${w}`); });
   await step('side by side', async () => { await size(1500, 900); const id = (await a.named('#/chats/~Tests for the CSV')).slice(8); await a.go(`${await a.named('#/chats/~Add retry')}?beside=${encodeURIComponent(`chats/${decodeURIComponent(id)}`)}`); await wait(1500); await take('side-by-side'); });
 } finally { await a.stop(); }

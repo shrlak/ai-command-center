@@ -80,7 +80,7 @@ struct HomePage: View {
             } tools: { ModelMenu(who: Who.seats(setup)) { ai, choice in seats = setup.map { $0.provider.str == ai ? $0.with(choice) : $0 } } }
                 .frame(maxWidth: 780).padding(.horizontal, 30).padding(.bottom, 20).padding(.top, 26).frame(maxWidth: .infinity).background { LinearGradient(colors: [Look.bg.opacity(0), Look.bg], startPoint: .top, endPoint: .bottom).ignoresSafeArea() }
         }
-        .task { await waiting.follow("chats?status=waiting&limit=4") }.task { await rooms.follow("rooms") }.task { await usage.follow("usage?days=14") }
+        .task { await waiting.follow("chats?status=waiting&limit=4") }.task { await rooms.follow("rooms") }.task { await usage.follow("usage?days=14") }.modifier(TakesFiles())
     }
     private var inbox: some View {
         Card(title: "Your turn", to: Route(.chats, nil, ["show": "waiting"])) {
@@ -96,7 +96,7 @@ struct HomePage: View {
             if all.isEmpty { Text("Nothing is running. Start something below.").quiet() }
             VStack(spacing: 2) { ForEach(all) { w in
                 Button { store.go(w.route) } label: { HStack(spacing: 12) { SessionFace(s: w); VStack(alignment: .leading, spacing: 3) { Text(w.title.str).fontWeight(.semibold).lineLimit(1)
-                    if w.tasks.has { Bar(ai: w.providers[0].string ?? "claude", left: (w.tasks.done.double ?? 0) / max(1, w.tasks.total.double ?? 1) * 100, height: 5); Text("\(w.tasks.done.int) of \(w.tasks.total.int) steps done").font(.system(size: 12)).monospacedDigit().quiet() } else { Text(w.detail.string ?? "Working").font(.system(size: 12.5)).quiet().lineLimit(1) }
+                    if w.tasks.has { Bar(ai: w.providers[0].string ?? "claude", left: (w.tasks.done.double ?? 0) / max(1, w.tasks.total.double ?? 1) * 100, height: 5); Text("\(w.tasks.done.int) of \(w.tasks.total.int) steps done").font(.system(size: 12)).monospacedDigit().quiet() } else { Text(w.detail.has ? w.detail.str : "Working").font(.system(size: 12.5)).quiet().lineLimit(1) }
                     if w.doing.has { Text(w.doing.str).font(.system(size: 12)).foregroundStyle(Look.ink3).lineLimit(1) } }; Spacer(minLength: 0); if !w.tasks.has { Dots(ai: w.providers[0].string ?? "claude") } }.padding(.vertical, 8).padding(.horizontal, 10) }.buttonStyle(RowStyle()).padding(.horizontal, -10)
             } }
         }

@@ -170,6 +170,23 @@ check('widget: there while you’re in another app, gone here and when it’s of
   await a.ask({ do: 'front', on: false }); await a.until(there, 'the widget'); await a.api('settings', { ui: { widget: false } }); await a.until(async () => !(await there()), 'no widget'); await a.api('settings', { ui: { widget: true } }); await a.until(there, 'the widget again'); await a.ask({ do: 'front', on: true }); await a.until(async () => !(await there()), 'the app in front again');
 });
 
+check('the capsule at the top fits next to the tabs, and shows more the wider the window is', async (a) => {
+  await a.go('#/usage'); const wide = {}; try { for (const w of [620, 700, 760, 900, 970, 1181, 1270, 1440, 1700]) {
+    await a.ask({ do: 'size', w, h: 820 }); await wait(500); const [s] = await a.all({ role: 'Button', label: /^Status: / }), [t] = await a.all({ role: 'Button', label: 'Settings' }), all = (await a.ask({ do: 'windows' })).windows.find((x) => Math.abs(x.w - w) < 1);
+    yes(s && t && all, `${w}: not there`); yes(s.x >= t.x + t.w && s.x + s.w <= all.x + w, `${w}: the capsule from ${s.x - all.x} to ${s.x + s.w - all.x}, the tabs end at ${t.x + t.w - all.x}`); wide[w] = s.w;
+  } yes(wide[1270] > wide[1181] + 40 && wide[1440] > wide[1270] + 60, JSON.stringify(wide)); } finally { await a.ask({ do: 'size', w: 1280, h: 820 }); }
+});
+check('widget: without titles it doesn’t name the chat or its folder, and a cut formula reads like words', async (a) => {
+  const c = await chat(a, 'Explain the ring buffer'), { file, last } = await source(a, c); await a.go('#/usage');
+  await appendFile(file, `${JSON.stringify({ ...last, type: 'user', uuid: randomUUID(), timestamp: new Date().toISOString(), message: { role: 'user', content: 'And when two write at once?' } })}\n`);
+  const s = await a.until(async () => (await a.api('live')).sessions.find((x) => x.id === c.id), 'the chat at work', 20e3); yes(s.detail && !s.tasks, JSON.stringify(s)); const open = async () => { const all = await a.all({ role: 'Button', label: /^Status: / }), nth = all.findIndex((x) => x.w < 60); yes(nth >= 0, 'no widget'); await a.ask({ do: 'press', role: 'Button', label: 'Status: ', part: true, nth }); return true; };
+  try {
+    await a.api('settings', { ui: { widget: true, widgetTitles: false } }); await a.ask({ do: 'front', on: false }); await a.until(open, 'the widget'); await a.sees({ role: 'Button', label: /^Claude chat, Working/ }); for (const w of [c.title, s.detail]) same((await a.all({ text: new RegExp(esc(w)) })).length, 0, `“${w}”`);
+    await a.api('settings', { ui: { widgetTitles: true } }); await a.sees({ role: 'Button', label: new RegExp(`^${esc(plain(c.title))}, `) }); const was = (await a.api('live')).sessions.find((x) => x.id === c.id); await a.sees({ text: new RegExp(esc(was?.doing || `In ${s.detail}`)) });
+  } finally { await a.ask({ do: 'front', on: true }); await a.api('settings', { ui: { widgetTitles: true } }); await write(file, last, 'The one that comes second waits: \\(\\frac{F}{A}'); }
+  await a.go('#/chats'); await a.sees({ text: /The one that comes second waits: F\/A/ }, 20e3); await a.misses({ text: /\\frac/ });
+});
+
 // ---- Files ----
 const files = async (...names) => { const dir = await mkdtemp(path.join(tmpdir(), 'acc-check-')); return Promise.all(names.map(async (n) => { const f = path.join(dir, n); await writeFile(f, n.endsWith('.png') ? Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64') : 'a,b\n1,2\n'); return f; })); };
 check('files: added, still there after another page, one taken away, sent, and the picture opens', async (a) => {
@@ -182,6 +199,25 @@ check('files: added, still there after another page, one taken away, sent, and t
 check('files: a folder and too many say why', async (a) => {
   const c = await open(a, 'One file for each week'), [f] = await files('x.csv'); await a.ask({ do: 'attach', box: `chat-${c.id}`, files: [path.dirname(f)] }); await a.sees({ text: /Folders can’t be attached/ }); await a.type('Message ChatGPT', 'Look.'); await a.press('Send'); await a.sees({ text: /couldn’t be added/ });
   await a.press(`Remove ${path.basename(path.dirname(f))}`); await a.type('Message ChatGPT', '');
+});
+
+check('files: dropped anywhere on a chat, and a chat dragged there still opens next to it', async (a) => {
+  await a.ask({ do: 'size', w: 1500, h: 900 }); try {
+    const c = await open(a, 'Tests for the CSV importer'), other = await chat(a, 'Add retry to the sensor upload'), [f] = await files('dropped here.csv'), over = async (what) => { const r = await a.ask({ do: 'drag', files: [f], ...what }); yes(r.takes, `nothing takes it: ${JSON.stringify(r)}`); await a.sees({ text: 'Drop to attach' }); }, there = { role: 'Button', label: 'Remove dropped here.csv' };
+    await over({ x: 1000, y: 380 }); await a.ask({ do: 'drop', away: true }); await a.misses({ text: 'Drop to attach' }); same((await a.all(there)).length, 0, 'files after it was taken away again');
+    for (const what of [{ x: 1000, y: 380 }, { role: 'TextArea', label: 'Message Claude' }]) { await over(what); const r = await a.ask({ do: 'drop' }); yes(r.took, JSON.stringify(r)); await a.sees(there); await a.misses({ text: 'Drop to attach' }); await wait(400); same((await a.all(there)).length, 1, 'files'); await a.press(there.label); await a.misses(there); }
+    const r = await a.ask({ do: 'drag', text: `#/chats/${encodeURIComponent(other.id)}`, x: 1350, y: 380 }); yes(r.takes, JSON.stringify(r)); await wait(300); same((await a.all({ text: 'Drop to attach' })).length, 0, 'the hint for files'); yes((await a.ask({ do: 'drop' })).took, 'not taken'); for (const x of [c, other]) await a.sees({ role: 'Heading', label: new RegExp(esc(plain(x.title))) });
+    await a.press('Close this side', { nth: 1 });
+  } finally { await a.ask({ do: 'size', w: 1280, h: 820 }); }
+});
+check('files: dropped on Home, on a new group and on the quick question', async (a) => {
+  const [f] = await files('dropped there.csv'), there = { role: 'Button', label: 'Remove dropped there.csv' }, drop = async (what) => { const r = await a.ask({ do: 'drag', files: [f], ...what }); yes(r.takes, JSON.stringify(r)); await a.sees({ text: 'Drop to attach' }); yes((await a.ask({ do: 'drop' })).took, 'not taken'); await a.sees(there); await wait(400); same((await a.all(there)).length, 1, 'files'); await a.press(there.label); await a.misses(there); };
+  await a.go('#/home'); await a.sees({ role: 'TextArea', label: /^Message / }); await drop({ x: 500, y: 300 }); await a.go('#/groups/new'); await a.sees({ role: 'TextArea', label: 'What should they work on?' }); await drop({ x: 800, y: 300 });
+  await a.go('#/usage'); await a.menu('File', 'Quick Question'); await a.sees({ role: 'TextArea', label: /^Ask / }); await drop({ window: 'Quick question', x: 60, y: 60 }); await a.key('escape', [], 'Quick question');
+});
+if (process.env.CI) check('files: a picture copied in a browser is pasted, also with its address next to it', async (a) => {
+  await open(a, 'Tests for the CSV importer'); const [f] = await files('copied.png'); execFileSync('osascript', ['-e', `set the clipboard to {«class PNGf»:(read (POSIX file "${f}") as «class PNGf»), string:"https://example.com/copied.png"}`]);
+  await a.type('Message Claude', ''); await a.key('v', ['command']); await a.sees({ role: 'Button', label: 'Remove Picture.png' }); await a.press('Remove Picture.png'); await a.misses({ role: 'Button', label: 'Remove Picture.png' });
 });
 
 // ---- Typing ----

@@ -110,7 +110,7 @@ struct ChatView: View {
             } else { page }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity).onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
-        .modifier(InFront(id: id, there: talk.d != nil))
+        .modifier(InFront(id: id, there: talk.d != nil)).modifier(TakesFiles())
         .task(id: id) { await talk.follow(id) }.onChange(of: talk.feed.data, initial: true) { talk.take() }
         .task(id: knows) { await extras.follow(knows ? "extras" : nil) }.onChange(of: extras.data, initial: true) { skills = Skills.of(extras.data, [ai]) }
         .task(id: id) { await changed.follow(Changes.path(id, count: true)) }

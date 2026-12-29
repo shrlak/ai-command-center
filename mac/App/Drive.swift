@@ -80,6 +80,8 @@ enum Drive {
         case "use": for _ in 0..<20 where RunLoop.main.currentMode == .eventTracking { nudge(); try? await Task.sleep(for: .milliseconds(50)) }; return use()
         case "scroll": return scroll(NSPoint(x: j.x.double ?? 0, y: j.y.double ?? 0), to: j.to.str)
         case "attach": NotificationCenter.default.post(name: .attach, object: j.box.str, userInfo: ["files": j.files.list.map { URL(filePath: $0.str) }]); return ["ok": true]
+        case "drag": if j.label.string != nil { guard let s = await find(j) else { return ["ok": false, "why": "not there"] }; return drag(j, over: s.frame) }; return drag(j)
+        case "drop": return drop(j.away.isTrue)
         case "land": NotificationCenter.default.post(name: .land, object: j.to.str, userInfo: ["right": j.right.isTrue]); return ["ok": true]
         case "close": NSApp.windows.first { $0.isVisible && $0 != stage && $0.title.contains(j.title.str) }?.performClose(nil); return ["ok": true]
         case "adjust": guard let s = await find(j) else { return ["ok": false, "why": "not there"] }; return ["ok": Eyes.move(s, up: j.up.isTrue)]
@@ -136,6 +138,24 @@ enum Drive {
         if let v = nearest(NSTextView.self, f) { v.window?.makeFirstResponder(v); v.insertText(text, replacementRange: more ? v.selectedRange() : NSRange(location: 0, length: (v.string as NSString).length)); letGo(v.window); return ["ok": true] }
         if let v = nearest(NSTextField.self, f) { v.window?.makeFirstResponder(v); if let e = v.currentEditor() as? NSTextView { e.insertText(text, replacementRange: more ? e.selectedRange() : NSRange(location: 0, length: (e.string as NSString).length)); letGo(v.window); return ["ok": true] } }
         return ["ok": false, "why": "no text box there"]
+    }
+    // Dragging something over a point of a window (from its top left corner), then letting go of it there or taking it away again. What's dragged is copied the way Finder and the lists of the app do it.
+    private static var dragged: (what: Drag, to: NSView)?
+    private static func drag(_ j: JSON, over f: CGRect? = nil) -> [String: Any] {
+        guard let w = j.window.string.map({ t in NSApp.windows.first { $0.isVisible && $0 != stage && $0.title.contains(t) } }) ?? stage, let root = w.contentView else { return ["ok": false, "why": "no window"] }
+        let b = dragged?.what.board ?? NSPasteboard(name: NSPasteboard.Name("acc-check-\(UUID().uuidString)")), files = j.files.list.map { NSURL(fileURLWithPath: $0.str) }
+        if dragged == nil { b.clearContents(); if files.isEmpty { b.setString(j.text.str, forType: .string) } else { b.writeObjects(files) } }
+        let at = f.map { w.convertPoint(fromScreen: NSPoint(x: $0.midX, y: (NSScreen.screens.first?.frame.height ?? 0) - $0.midY)) } ?? NSPoint(x: j.x.double ?? 0, y: root.bounds.height - (j.y.double ?? 0)), types = Set(b.types ?? [])
+        // The view furthest in that takes this kind of thing, as macOS looks for it.
+        func under(_ v: NSView) -> NSView? { guard !v.isHidden, v.convert(v.bounds, to: nil).contains(at) else { return nil }; for s in v.subviews.reversed() { if let t = under(s) { return t } }; return types.isDisjoint(with: v.registeredDraggedTypes) ? nil : v }
+        guard let v = under(root) else { dragged?.to.draggingExited(dragged?.what); dragged = nil; return ["ok": true, "takes": 0, "why": "nothing there takes it"] }
+        let d = Drag(w, at, b); if let was = dragged, was.to != v { was.to.draggingExited(was.what) }
+        if dragged?.to != v { _ = v.draggingEntered(d) }; dragged = (d, v); return ["ok": true, "takes": Int(v.draggingUpdated(d).rawValue), "view": "\(Swift.type(of: v))"]
+    }
+    private static func drop(_ away: Bool) -> [String: Any] {
+        guard let (d, v) = dragged else { return ["ok": false, "why": "nothing is dragged"] }; dragged = nil
+        guard !away, v.draggingUpdated(d) != [] else { v.draggingExited(d); return ["ok": true, "took": false] }
+        let took = v.prepareForDragOperation(d) && v.performDragOperation(d); if took { v.concludeDragOperation(d) }; return ["ok": true, "took": took]
     }
     private static func key(_ k: String, _ mods: [String], _ title: String?) -> [String: Any] {
         let codes: [String: (UInt16, String)] = ["return": (36, "\r"), "tab": (48, "\t"), "space": (49, " "), "escape": (53, "\u{1b}"), "left": (123, "\u{f702}"), "right": (124, "\u{f703}"), "down": (125, "\u{f701}"), "up": (126, "\u{f700}")]
@@ -201,4 +221,24 @@ private extension NSWindow {
     // A window that can't be seen at all isn't there for a screen reader either.
     func vanish() { alphaValue = 0.01; ignoresMouseEvents = true }
     @objc var drivenKey: Bool { isVisible }
+}
+
+/// Something on its way with the mouse.
+private final class Drag: NSObject, @preconcurrency NSDraggingInfo {
+    let window: NSWindow, at: NSPoint, board: NSPasteboard
+    init(_ w: NSWindow, _ p: NSPoint, _ b: NSPasteboard) { window = w; at = p; board = b }
+    var draggingDestinationWindow: NSWindow? { window }
+    var draggingSourceOperationMask: NSDragOperation { [.copy, .generic, .move] }
+    var draggingLocation: NSPoint { at }
+    var draggedImageLocation: NSPoint { at }
+    var draggedImage: NSImage? { nil }
+    var draggingPasteboard: NSPasteboard { board }
+    var draggingSource: Any? { nil }
+    var draggingSequenceNumber: Int { board.changeCount }
+    var draggingFormation = NSDraggingFormation.default, animatesToDestination = false, numberOfValidItemsForDrop = 1
+    var springLoadingHighlight: NSSpringLoadingHighlight { .none }
+    func slideDraggedImage(to p: NSPoint) {}
+    func resetSpringLoading() {}
+    override func namesOfPromisedFilesDropped(atDestination d: URL) -> [String]? { nil }
+    func enumerateDraggingItems(options: NSDraggingItemEnumerationOptions, for view: NSView?, classes: [AnyClass], searchOptions: [NSPasteboard.ReadingOptionKey: Any], using block: @escaping (NSDraggingItem, Int, UnsafeMutablePointer<ObjCBool>) -> Void) {}
 }

@@ -6,9 +6,10 @@ struct Turn<Content: View>: View {
     let sessions: [JSON]; @ViewBuilder let content: (JSON?) -> Content
     var body: some View { TimelineView(.periodic(from: .distantPast, by: sessions.count > 1 ? 6 : 3600)) { t in content(sessions.isEmpty ? nil : sessions[Int(t.date.timeIntervalSinceReferenceDate / 6) % sessions.count]) } }
 }
-struct SessionFace: View { let s: JSON; var size: CGFloat = 34; var body: some View { let who = s.providers.list.map(\.str); if s.kind.str == "group" { GroupAvatar(ais: who.isEmpty ? Store.order : who, size: size) } else { Avatar(ai: who.first ?? "claude", size: size) } } }
+struct SessionFace: View { let s: JSON; var size: CGFloat = 34; var body: some View { let who = s.providers.list.map(\.str); if s.kind.str == "group" { GroupAvatar(ais: who.isEmpty ? Store.shared.ais : who, size: size) } else { Avatar(ai: who.first ?? "claude", size: size) } } }
 extension JSON { var route: Route { self["kind"].str == "group" ? .group(self["id"].str) : .chat(self["id"].str) } }
 
+/// The narrower the window, the less stands in it: first the speed goes, then the memory, the percentages, the title and the rings.
 struct Island: View {
     let width: CGFloat
     @Environment(Store.self) private var store
@@ -21,24 +22,31 @@ struct Island: View {
                     HStack(spacing: 8) {
                         if let s {
                             SessionFace(s: s, size: 24)
-                            if width > 700 { Text(s.title.str).fontWeight(.semibold).lineLimit(1).truncationMode(.tail).frame(maxWidth: width > 1420 ? 210 : width > 1300 ? 130 : 96, alignment: .leading) }
+                            if width > 740 { Text(s.title.str).fontWeight(.semibold).lineLimit(1).truncationMode(.tail).frame(maxWidth: width > 1500 ? 210 : width > 1300 ? 130 : 96, alignment: .leading) }
                             if s.tasks.has { Text("\(s.tasks.done.int)/\(s.tasks.total.int)").monospacedDigit().quiet().fixedSize() } else { Dots(ai: s.providers[0].string ?? "claude") }
                         } else if waiting > 0 { Circle().fill(Color(0x66b2ff)).frame(width: 9, height: 9); Text(Words.plural(waiting, "new reply", "new replies")).fontWeight(.semibold).fixedSize() }
                         else { Image(systemName: "checkmark").font(.system(size: 11, weight: .bold)).quiet(); Text("All caught up").fontWeight(.medium).fixedSize() }
                     }
                 }
-                if width > 760 { HStack(spacing: 11) { ForEach(store.plans, id: \.self) { a in
+                if width > 680 { HStack(spacing: 11) { ForEach(store.plans, id: \.self) { a in
                     let left = l.limits[a].now.left.double
-                    HStack(spacing: 5) { Gauge(ai: a, left: left, size: 24, busy: store.busy.contains(a)); if width > 1220 || (width > 960 && width <= 1180) { Text(left.map { "\(Int($0))%" } ?? "–").fontWeight(.semibold).monospacedDigit().contentTransition(.numericText()).fixedSize() } }
+                    HStack(spacing: 5) { Gauge(ai: a, left: left, size: 24, busy: store.busy.contains(a)); if width > 880 { Text(left.map { "\(Int($0))%" } ?? "–").fontWeight(.semibold).monospacedDigit().contentTransition(.numericText()).fixedSize() } }
                 } } }
-                if width > 1340, l.ui.widgetMac != .bool(false) { let m = store.full; if let n = m.percent {
-                    HStack(spacing: 5) { Image(systemName: m.level == "normal" || m.level.isEmpty ? "memorychip" : "exclamationmark.triangle.fill").foregroundStyle(Look.level(m.level)); Text("\(n)%").fontWeight(.semibold).monospacedDigit().fixedSize() }
+                if width > 1260 || (width > 960 && width <= 1180), l.ui.widgetMac != .bool(false) { let m = store.full; if let n = m.percent {
+                    HStack(spacing: 5) { Image(systemName: m.level == "normal" || m.level.isEmpty ? "memorychip" : "exclamationmark.triangle.fill").foregroundStyle(Look.level(m.level)); Text("\(n)%").fontWeight(.semibold).monospacedDigit().fixedSize()
+                        if width > 1430 { Speed() } }
                 } }
             }.font(.system(size: 12.5)).padding(.leading, 8).padding(.trailing, 13).frame(height: 38).foregroundStyle(Look.ink).slab(19).contentShape(Capsule())
         }
         .buttonStyle(.plain).accessibilityLabel("Status: \(Glance.summary(store))").help("What’s running and what’s left")
         .popover(isPresented: $open, arrowEdge: .bottom) { Details { open = false; store.go($0) }.frame(width: 390) }
     }
+}
+
+/// How fast this Mac is downloading. It's a view of its own, because it changes every two seconds.
+private struct Speed: View {
+    @Environment(Store.self) private var store
+    var body: some View { HStack(spacing: 3) { Image(systemName: "arrow.down").font(.system(size: 9.5, weight: .bold)).quiet(); Text(Words.speed(store.now.network.down.double)).fontWeight(.semibold).monospacedDigit().fixedSize() }.frame(minWidth: 76, alignment: .leading).padding(.leading, 3) }
 }
 
 /// The opened card: every session, what waits for you, each plan, and this Mac.
@@ -54,7 +62,7 @@ struct Details: View {
                     SessionFace(s: s)
                     VStack(alignment: .leading, spacing: 3) { Text(titles ? s.title.str : s.kind.str == "group" ? "Group chat" : "\(Words.name(s.providers[0].str)) chat").fontWeight(.semibold).lineLimit(1)
                         if s.tasks.has { Text("\(s.tasks.done.int) of \(s.tasks.total.int) steps done").font(.system(size: 12)).quiet(); Bar(ai: s.providers[0].string ?? "claude", left: s.tasks.done.double! / max(1, s.tasks.total.double!) * 100, height: 4) }
-                        else { Text(titles && s.doing.has ? s.doing.str : s.detail.string ?? "Working").font(.system(size: 12)).quiet().lineLimit(1) } }
+                        else { Text(Words.doing(s, titles: titles)).font(.system(size: 12)).quiet().lineLimit(1) } }
                     Spacer(minLength: 0); if !s.tasks.has { Dots(ai: s.providers[0].string ?? "claude") }
                 }.padding(.horizontal, 10).padding(.vertical, 8) }.buttonStyle(RowStyle())
             }

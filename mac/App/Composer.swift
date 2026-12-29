@@ -53,6 +53,7 @@ struct Composer<Tools: View>: View {
     @State private var busy = false
     @State private var error: String?
     @State private var over = false
+    @Environment(\.area) private var area
     @State private var at: At?
     @State private var focus = 0
     @State private var loaded: String?
@@ -66,7 +67,7 @@ struct Composer<Tools: View>: View {
         return at.sign == "/" ? Skills.find(skills, at.word).map { Match(name: $0.name, about: $0.about, ais: $0.ais) } : ais.filter { Words.name($0).lowercased().hasPrefix(at.word.lowercased()) }.map { Match(name: Words.name($0), about: "answers alone", ais: [$0]) }
     }
     var body: some View {
-        let empty = text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && (tray?.files.isEmpty ?? true)
+        let empty = text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && (tray?.files.isEmpty ?? true), drop = files && (over || area?.over == true)
         VStack(alignment: .leading, spacing: 8) {
             if let error { Text(error).foregroundStyle(Look.red).padding(.horizontal, 12) }
             if !matches.isEmpty { menu }
@@ -79,10 +80,11 @@ struct Composer<Tools: View>: View {
                 if running && (hold != nil || empty) { Button(action: onStop) { Image(systemName: "stop.fill").font(.system(size: 12)) }.buttonStyle(SendStyle(on: true, stop: true)).help(stopLabel).accessibilityLabel(stopLabel) }
                 else { Button { Task { await send() } } label: { Image(systemName: "arrow.up").font(.system(size: 14, weight: .bold)) }.buttonStyle(SendStyle(on: !empty)).accessibilityLabel("Send") }
             }
-            .padding(6).frame(minHeight: 44).background { RoundedRectangle(cornerRadius: 22, style: .circular).fill(Look.face1).shadow(color: .black.opacity(0.1), radius: 10, y: 4) }.overlay { RoundedRectangle(cornerRadius: 22, style: .circular).strokeBorder(over ? Look.blue : Look.line, lineWidth: over ? 2 : 0.75) }
-            .overlay { if over { Text("Drop to attach").fontWeight(.semibold).foregroundStyle(Look.blueText).frame(maxWidth: .infinity, maxHeight: .infinity).background(Look.face1.opacity(0.94), in: RoundedRectangle(cornerRadius: 22, style: .circular)) } }
+            .padding(6).frame(minHeight: 44).background { RoundedRectangle(cornerRadius: 22, style: .circular).fill(Look.face1).shadow(color: .black.opacity(0.1), radius: 10, y: 4) }.overlay { RoundedRectangle(cornerRadius: 22, style: .circular).strokeBorder(drop ? Look.blue : Look.line, lineWidth: drop ? 2 : 0.75) }
+            .overlay { if drop { Text("Drop to attach").fontWeight(.semibold).foregroundStyle(Look.blueText).frame(maxWidth: .infinity, maxHeight: .infinity).background(Look.face1.opacity(0.94), in: RoundedRectangle(cornerRadius: 22, style: .circular)) } }
         }
-        .dropDestination(for: URL.self) { u, _ in guard files else { return false }; tray?.add(u.filter(\.isFileURL)); return true } isTargeted: { over = $0 && files }
+        .dropDestination(for: URL.self) { u, _ in guard files else { return false }; tray?.add(u.filter(\.isFileURL)); return true } isTargeted: { over = $0 }
+        .modifier(InArea(draft: files ? draft : nil))
         .onAppear { load(); if autofocus { focus += 1 } }.onChange(of: draft) { load() }
         .onReceive(NotificationCenter.default.publisher(for: .attach)) { n in if files, n.object as? String == draft, let u = n.userInfo?["files"] as? [URL] { tray?.add(u); focus += 1 } }
         .onReceive(NotificationCenter.default.publisher(for: .drafted)) { n in
@@ -214,4 +216,24 @@ struct TypeBox: NSViewRepresentable {
         override func setFrameSize(_ s: NSSize) { let w = frame.width; super.setFrameSize(s); if s.width != w { (delegate as? Boss)?.measure(self) } }
         override func layout() { super.layout() }
     }
+}
+
+// ---- Files dropped next to the box ----
+/// The page around a message box takes files, too, so you don't have to aim for the small box.
+@Observable final class DropArea { var over = false; @ObservationIgnored var draft: String? }
+extension EnvironmentValues { @Entry var area: DropArea? = nil }
+struct TakesFiles: ViewModifier {
+    @State private var area = DropArea()
+    func body(content: Content) -> some View {
+        content.environment(\.area, area).dropDestination(for: URL.self) { u, _ in
+            let files = u.filter(\.isFileURL); guard let to = area.draft, !files.isEmpty else { return false }
+            NotificationCenter.default.post(name: .attach, object: to, userInfo: ["files": files]); return true
+        } isTargeted: { area.over = $0 }
+    }
+}
+/// Which box the files of a page go to. nil: this chat takes none.
+private struct InArea: ViewModifier {
+    let draft: String?
+    @Environment(\.area) private var area
+    func body(content: Content) -> some View { content.onAppear { area?.draft = draft }.onChange(of: draft) { area?.draft = draft } }
 }

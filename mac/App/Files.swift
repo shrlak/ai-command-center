@@ -41,7 +41,9 @@ struct Added: Identifiable, Equatable { let id = UUID(); let name: String; var p
     static func pasted() -> [URL]? {
         let b = NSPasteboard.general
         if let u = b.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL], !u.isEmpty { return u }
-        guard b.string(forType: .string) == nil, let i = NSImage(pasteboard: b), let t = i.tiffRepresentation, let p = NSBitmapImageRep(data: t)?.representation(using: .png, properties: [:]) else { return nil }
+        // Cells of a table stay text. A picture from a browser often has its address next to it.
+        let said = (b.string(forType: .string) ?? "").trimmingCharacters(in: .whitespacesAndNewlines), address = said.wholeMatch(of: /(?:https?|file|data|blob):\S+/) != nil && b.availableType(from: [.png, .tiff]) != nil
+        guard said.isEmpty || address, let i = NSImage(pasteboard: b), let t = i.tiffRepresentation, let p = NSBitmapImageRep(data: t)?.representation(using: .png, properties: [:]) else { return nil }
         let to = FileManager.default.temporaryDirectory.appending(path: "Picture.png"); return (try? p.write(to: to)) != nil ? [to] : nil
     }
     static func choose() -> [URL] { let p = NSOpenPanel(); p.allowsMultipleSelection = true; p.canChooseDirectories = false; p.prompt = "Add"; return p.runModal() == .OK ? p.urls : [] }
@@ -78,10 +80,26 @@ struct AttachedView: View {
         VStack(alignment: .trailing, spacing: 6) { ForEach(files, id: \.self) { p in
             let name = (p as NSString).lastPathComponent
             if Attached.isPicture(p), let i = NSImage(contentsOfFile: p) {
-                Button { Store.shared.picture = Picture(id: p) } label: { Image(nsImage: i).resizable().scaledToFit().frame(maxWidth: 280, maxHeight: 220).clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous)) }.buttonStyle(.plain).accessibilityLabel("Open \(name)")
+                Button { Store.shared.picture = Picture(id: p) } label: { Photo(path: p, image: i).frame(maxWidth: 280, maxHeight: 220).clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous)) }.buttonStyle(.plain).accessibilityLabel("Open \(name)")
             } else { Label(name, systemImage: "doc").lineLimit(1).truncationMode(.middle).padding(.horizontal, 13).padding(.vertical, 9).background(Look.fill, in: RoundedRectangle(cornerRadius: 14, style: .continuous)).frame(maxWidth: 280, alignment: .trailing).help(name) }
         } }
     }
+}
+/// A picture from a file, as big as there's room for. A GIF moves.
+private struct Photo: View {
+    let path: String, image: NSImage
+    var body: some View {
+        if (path as NSString).pathExtension.lowercased() == "gif", image.size.width > 0, image.size.height > 0 { Moving(path: path, image: image).aspectRatio(image.size, contentMode: .fit) }
+        else { Image(nsImage: image).resizable().scaledToFit() }
+    }
+}
+private struct Moving: NSViewRepresentable {
+    let path: String, image: NSImage
+    final class Screen: NSImageView { var path = ""; override func hitTest(_ p: NSPoint) -> NSView? { nil } }
+    func makeNSView(context: Context) -> Screen { let v = Screen(); v.imageScaling = .scaleProportionallyUpOrDown; v.animates = !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion; return v }
+    /// Only for another file. Otherwise it would start over with everything that changes around it.
+    func updateNSView(_ v: Screen, context: Context) { if v.path != path { v.path = path; v.image = image } }
+    func sizeThatFits(_ p: ProposedViewSize, nsView: Screen, context: Context) -> CGSize? { let s = p.replacingUnspecifiedDimensions(by: image.size); return s.width.isFinite && s.height.isFinite ? s : image.size }
 }
 struct PictureView: View {
     let path: String
@@ -89,7 +107,7 @@ struct PictureView: View {
     var body: some View {
         VStack(spacing: 14) {
             HStack { Text((path as NSString).lastPathComponent).font(.system(size: 15, weight: .semibold)).lineLimit(1).accessibilityAddTraits(.isHeader); Spacer(); Button { close() } label: { Image(systemName: "xmark") }.buttonStyle(.round).keyboardShortcut(.cancelAction).accessibilityLabel("Close") }
-            if let i = NSImage(contentsOfFile: path) { Image(nsImage: i).resizable().scaledToFit().frame(maxWidth: 960, maxHeight: 680).clipShape(RoundedRectangle(cornerRadius: 10)) } else { Empty(icon: "photo", title: "This picture isn’t there any more") }
+            if let i = NSImage(contentsOfFile: path) { Photo(path: path, image: i).frame(maxWidth: 960, maxHeight: 680).clipShape(RoundedRectangle(cornerRadius: 10)) } else { Empty(icon: "photo", title: "This picture isn’t there any more") }
         }.padding(20).frame(minWidth: 420, minHeight: 300)
     }
 }

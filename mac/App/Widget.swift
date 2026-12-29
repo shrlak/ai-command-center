@@ -298,7 +298,7 @@ private struct Doing: View {
         let who: [String] = s.providers.list.map(\.str), group = s.kind.str == "group" && who.count != 1, steps = s.tasks.has
         let part: Double? = steps ? (s.tasks.done.double ?? 0) / max(1, s.tasks.total.double ?? 1) * 100 : nil
         return Ring(color: Color(0xf2f2f5), left: part, width: 1.75, busy: !steps) {
-            if group { dots(Array((who.isEmpty ? Store.order : who).prefix(4))) } else { Avatar(ai: who.first ?? "claude", size: 14).environment(\.colorScheme, .light) }
+            if group { dots(Array((who.isEmpty ? Store.shared.ais : who).prefix(4))) } else { Avatar(ai: who.first ?? "claude", size: 14).environment(\.colorScheme, .light) }
         }
     }
     /// A group is a white disc with a dot for each AI.

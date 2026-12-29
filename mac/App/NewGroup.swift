@@ -171,7 +171,7 @@ private struct NewDraft: View {
             }
             .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
             .task(id: query["chat"]) { if let id = query["chat"], !id.isEmpty, let d = try? await API.call(API.path("chat", ["id": id])), d.chat.has { context = [d.chat] } }
-            .task(id: skilled) { await extras.follow(skilled ? "extras" : nil) }
+            .task(id: skilled) { await extras.follow(skilled ? "extras" : nil) }.modifier(TakesFiles())
         }
     }
     private var head: some View {

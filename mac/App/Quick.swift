@@ -163,7 +163,7 @@ struct QuickView: View {
         .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { Quick.shared.fit($0) }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .background(Look.pane).clipShape(RoundedRectangle(cornerRadius: 24, style: .circular)).overlay { RoundedRectangle(cornerRadius: 24, style: .circular).strokeBorder(Look.line, lineWidth: 0.75).allowsHitTesting(false) }
-        .font(.system(size: 13.5)).foregroundStyle(Look.ink).tint(Look.blue)
+        .font(.system(size: 13.5)).foregroundStyle(Look.ink).tint(Look.blue).modifier(TakesFiles())
     }
     private func composer(_ hold: String?) -> some View {
         let hint = ask.feed != nil ? "Ask more" : ask.group ? "What should they work on?" : "Ask \(name)"

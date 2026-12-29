@@ -205,7 +205,7 @@ struct Header: View {
                     }
                 }.padding(3).glass()
                 Spacer(minLength: 8)
-                if store.ready { Island(width: g.size.width) }
+                if store.ready, store.l.has { Island(width: g.size.width) }
             }.padding(.trailing, 14).frame(height: Lights.height)
         }
         .frame(height: Lights.height)

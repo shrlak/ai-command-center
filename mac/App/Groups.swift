@@ -198,7 +198,7 @@ struct GroupView: View {
 
     var body: some View {
         HStack(spacing: 0) {
-            VStack(spacing: 0) { content }.frame(maxWidth: .infinity, maxHeight: .infinity)
+            VStack(spacing: 0) { content }.frame(maxWidth: .infinity, maxHeight: .infinity).modifier(TakesFiles())
             if info, wide, let room = feed.room { HStack(spacing: 0) { Divider(); details(room, sheet: false) }.frame(width: 310).transition(.move(edge: .trailing).combined(with: .opacity)) }
         }
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }

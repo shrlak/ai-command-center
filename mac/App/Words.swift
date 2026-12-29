@@ -46,6 +46,12 @@ enum Words {
     // ---- Limits ----
     static func gb(_ n: Double?) -> String { n.map { String(format: "%.1f", $0 / 1_073_741_824) } ?? "–" }
     static func speed(_ n: Double?) -> String { guard let n else { return "–" }; return n < 999_500 ? "\(Int((n / 1000).rounded())) KB/s" : String(format: n < 9.95e6 ? "%.1f MB/s" : "%.0f MB/s", n / 1e6) }
+    /// What a chat or a group at work is doing. Without titles it doesn't say where either, because somebody else may be looking.
+    static func doing(_ s: JSON, titles: Bool = true) -> String {
+        if titles, s.doing.has { return s.doing.str }
+        if s.kind.str == "group", s.detail.has { return s.detail.str }
+        return titles && s.detail.has ? "In \(s.detail.str)" : "Working"
+    }
     static func windowTitle(_ label: String) -> String { if let m = label.firstMatch(of: /[\w-]*(hour|minute)|[Dd]aily/) { return String(m.0) }; return label.lowercased().contains("week") ? "Weekly" : label }
     static func windows(_ limits: JSON) -> (short: JSON?, long: JSON?) {
         let now = limits.list.filter { !$0.expired.isTrue && $0.left.double != nil }
