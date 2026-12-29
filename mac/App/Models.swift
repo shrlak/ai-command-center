@@ -56,11 +56,11 @@ struct ModelMenu: View {
         let one = who.first, now = one.map { Pick.next($0.ai, list($0.ai), $0.picked, $0.noted) }
         if who.count > 1 {
             Menu { ForEach(who) { w in Menu { rows(w) } label: { Text(Words.name(w.ai)); Text(Pick.next(w.ai, list(w.ai), w.picked, w.noted).said) } } } label: {
-                HStack(spacing: 6) { HStack(spacing: -6) { ForEach(who) { Avatar(ai: $0.ai, size: 20) } }; Text("Models"); chevron }
-            }.modifier(Plain(field: field)).accessibilityLabel("Models: \(Words.list(who.map { "\(Words.name($0.ai)) with \(Pick.next($0.ai, list($0.ai), $0.picked, $0.noted).said)" }))")
+                HStack(spacing: 6) { HStack(spacing: -6) { ForEach(who) { Avatar(ai: $0.ai, size: 20) } }; Text("Models"); chevron }.accessibilityElement(children: .ignore).accessibilityLabel("Models: \(Words.list(who.map { "\(Words.name($0.ai)) with \(Pick.next($0.ai, list($0.ai), $0.picked, $0.noted).said)" }))")
+            }.modifier(Plain(field: field))
         } else if let one, let now, field || !list(one.ai).isEmpty {
-            Menu { rows(one) } label: { HStack(spacing: 5) { Text(now.name.isEmpty ? "Usual model" : now.name); if !now.levelName.isEmpty { Text(now.levelName).foregroundStyle(Look.ink3) }; chevron } }
-                .modifier(Plain(field: field)).disabled(list(one.ai).isEmpty).accessibilityLabel("Model of \(Words.name(one.ai)): \(now.said)")
+            Menu { rows(one) } label: { HStack(spacing: 5) { Text(now.name.isEmpty ? "Usual model" : now.name); if !now.levelName.isEmpty { Text(now.levelName).foregroundStyle(Look.ink3) }; chevron }.accessibilityElement(children: .ignore).accessibilityLabel("Model of \(Words.name(one.ai)): \(now.said)") }
+                .modifier(Plain(field: field)).disabled(list(one.ai).isEmpty)
         }
     }
     private var chevron: some View { Image(systemName: "chevron.down").font(.system(size: 9, weight: .bold)).foregroundStyle(Look.ink3) }
