@@ -32,6 +32,13 @@ export class App {
   async all(q) { const { seen } = await this.look(); return seen.filter((s) => fits(s, q)); }
   async sees(q, ms) { return this.until(async () => (await this.all(q))[0], `“${JSON.stringify(q)}”`, ms); }
   async misses(q, ms) { return this.until(async () => !(await this.all(q)).length, `no “${JSON.stringify(q)}”`, ms); }
+  /** "#/chats/~Compare beam" is the chat with these words in its title. The samples get new ids at every start. */
+  async named(to) {
+    const m = /^#\/(chats|groups|projects)\/~([^?]+)(.*)$/.exec(to); if (!m) return to;
+    const list = m[1] === 'chats' ? (await this.api('chats?limit=300')).chats : m[1] === 'groups' ? await this.api('rooms') : (await this.api('state')).projects;
+    const one = list.find((x) => (x.title ?? x.name).includes(m[2])); if (!one) throw new Error(`Nothing called “${m[2]}”.`);
+    return `#/${m[1]}/${encodeURIComponent(one.id)}${m[3]}`;
+  }
   async go(to) { await this.ask({ do: 'go', to }); await wait(350); }
   /** Like a click: it waits until the button is there and can be pressed. */
   async press(label, more = {}) { return this.until(async () => { const r = await this.ask({ do: 'press', label, ...more }); if (r.on === false) throw new Error('It’s off.'); return r.ok; }, `a button “${label}”`); }

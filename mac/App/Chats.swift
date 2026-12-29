@@ -319,7 +319,7 @@ private struct Row<Face: View, Below: View>: View {
     }
     @ViewBuilder private var end: some View { if let at { TimelineView(.everyMinute) { _ in Text(Words.ago(at)) } } else if !note.isEmpty { Text(note) } }
     private func spoken(_ beside: Bool) -> String {
-        let parts: [String] = [title, at == nil ? note : Words.ago(at), who + rest, beside ? "Open on the other side." : "", new ? "New." : "", linked ? "Connected both ways." : "", said]
+        let parts: [String] = [title, at == nil ? note : Words.ago(at), who + rest, beside ? "Open on the other side" : "", new ? "New" : "", linked ? "Connected both ways" : "", said]
         return parts.filter { !$0.isEmpty }.joined(separator: ", ")
     }
 }
