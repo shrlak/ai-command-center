@@ -179,7 +179,7 @@ enum Drive {
         return ["ok": false]
     }
     private static func shot(_ path: String, _ title: String?) -> [String: Any] {
-        guard let w = title.flatMap({ t in NSApp.windows.first { $0.isVisible && "\(Swift.type(of: $0))".contains(t) } }) ?? stage, let v = w.contentView, let rep = v.bitmapImageRepForCachingDisplay(in: v.bounds) else { return ["ok": false] }
+        guard let w = title.flatMap({ t in NSApp.windows.first { $0.isVisible && $0 != stage && ($0.title.contains(t) || "\(Swift.type(of: $0))".contains(t)) } }) ?? stage, let v = w.contentView, let rep = v.bitmapImageRepForCachingDisplay(in: v.bounds) else { return ["ok": false] }
         v.cacheDisplay(in: v.bounds, to: rep)
         return ["ok": (try? rep.representation(using: .png, properties: [:])?.write(to: URL(filePath: path))) != nil]
     }
