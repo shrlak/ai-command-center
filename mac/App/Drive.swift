@@ -32,7 +32,9 @@ enum Drive {
             MainActor.assumeIsolated {
                 guard let m = n.object as? NSMenu, m != NSApp.mainMenu else { return }
                 caught = m; tracking += 1; for w in NSApp.windows { w.vanish() }
-                m.cancelTrackingWithoutAnimation(); RunLoop.main.perform(inModes: [.eventTracking, .common]) { MainActor.assumeIsolated { m.cancelTrackingWithoutAnimation() } }
+                // Closed only once it waits for events: a menu that's closed before that never lets go.
+                let t = Timer(timeInterval: 0.06, repeats: true) { t in MainActor.assumeIsolated { if tracking > 0 { m.cancelTrackingWithoutAnimation(); nudge() } else { t.invalidate() } } }
+                RunLoop.main.add(t, forMode: .eventTracking); RunLoop.main.add(t, forMode: .common)
             }
         }
         _ = NotificationCenter.default.addObserver(forName: NSMenu.didEndTrackingNotification, object: nil, queue: nil) { _ in MainActor.assumeIsolated { tracking -= 1 } }
