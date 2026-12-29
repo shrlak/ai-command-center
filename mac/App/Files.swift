@@ -87,7 +87,7 @@ struct PictureView: View {
     @Environment(\.dismiss) private var close
     var body: some View {
         VStack(spacing: 14) {
-            HStack { Text((path as NSString).lastPathComponent).font(.system(size: 15, weight: .semibold)).lineLimit(1); Spacer(); Button { close() } label: { Image(systemName: "xmark") }.buttonStyle(.round).keyboardShortcut(.cancelAction).accessibilityLabel("Close") }
+            HStack { Text((path as NSString).lastPathComponent).font(.system(size: 15, weight: .semibold)).lineLimit(1).accessibilityAddTraits(.isHeader); Spacer(); Button { close() } label: { Image(systemName: "xmark") }.buttonStyle(.round).keyboardShortcut(.cancelAction).accessibilityLabel("Close") }
             if let i = NSImage(contentsOfFile: path) { Image(nsImage: i).resizable().scaledToFit().frame(maxWidth: 960, maxHeight: 680).clipShape(RoundedRectangle(cornerRadius: 10)) } else { Empty(icon: "photo", title: "This picture isn’t there any more") }
         }.padding(20).frame(minWidth: 420, minHeight: 300)
     }

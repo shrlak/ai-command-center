@@ -183,19 +183,19 @@ check('files: a folder and too many say why', async (a) => {
 // ---- Typing ----
 check('typing: “@” finishes a name and “/” a skill', async (a) => {
   const r = (await a.api('rooms')).find((x) => x.title.includes('newsletter')); await a.go(`#/groups/${encodeURIComponent(r.id)}`); await a.type('Message the group', '@gem'); await a.sees({ role: 'Button', label: /^Gemini, / }); await a.key('return'); await a.until(async () => /^@Gemini /.test((await a.all({ role: 'TextArea', label: 'Message the group' }))[0]?.value), 'the name'); await a.type('Message the group', '');
-  await open(a, 'Tests for the CSV importer'); await a.type('Message Claude', '/'); const s = await a.until(async () => { const l = await a.all({ role: 'Button', label: /./ }); const at = l.filter((x) => x.y > 200 && x.x > 380 && x.h > 30 && x.w > 300); return at.length > 1 && at; }, 'the skills'); yes(s.length > 1, 'no skills'); await a.key('escape'); await a.type('Message Claude', '');
+  await open(a, 'Tests for the CSV importer'); await a.type('Message Claude', '/'); await a.sees({ role: 'Button', label: /^Claude, docx, / }); await a.type('Message Claude', '/lab'); await a.misses({ role: 'Button', label: /^Claude, docx, / }); await a.key('return'); await a.until(async () => /^\/lab-report /.test((await a.all({ role: 'TextArea', label: 'Message Claude' }))[0]?.value), 'the skill'); await a.type('Message Claude', '');
 });
 check('chats: stop an answer, and ask again', async (a) => {
-  const c = await open(a, 'Find the calibration notes'), id = encodeURIComponent(c.id); await a.type('Message Grok', 'Write slowly about pumps.'); await a.press('Send'); await a.press('Stop'); await a.until(async () => !(await a.api(`chat?id=${id}`)).turns?.some((t) => t.status === 'running'), 'the stop');
+  const c = await open(a, 'Find the calibration notes'), id = encodeURIComponent(c.id); await a.held(async () => { await a.type('Message Grok', 'Write slowly about pumps.'); await a.press('Send'); await a.press('Stop'); await a.until(async () => !(await a.api(`chat?id=${id}`)).turns?.some((t) => t.status === 'running'), 'the stop'); });
   const n = (await a.api(`chat?id=${id}`)).messages.length; await a.press('Ask again', { part: true }); await a.until(async () => { const d = await a.api(`chat?id=${id}`); return d.messages.length >= n && !d.turns?.length && d.messages.at(-1).role === 'assistant'; }, 'the answer', 20e3);
 });
 check('chats: the same words in the search find what was said', async (a) => {
-  await a.go('#/chats'); await a.type('Search every message', 'ring buffer'); const want = (await chats(a, '&search=ring%20buffer')).map((c) => c.title); yes(want.length, 'nothing to find'); for (const t of want.slice(0, 4)) await a.sees({ role: 'Button', label: new RegExp(esc(t)) }); await a.type('Search every message', 'zzzz'); await a.sees({ text: /No chats|Nothing/ }); await a.type('Search every message', '');
+  await a.go('#/chats'); await a.type('Search every message', 'ring buffer'); const want = (await chats(a, '&search=ring%20buffer')).map((c) => c.title); yes(want.length, 'nothing to find'); for (const t of want.slice(0, 4)) await a.sees({ role: 'Button', label: new RegExp(esc(t)) }); await a.type('Search every message', 'zzzz'); await a.sees({ text: /No chat contains/ }); await a.type('Search every message', '');
 });
 
 // ---- Projects ----
 check('projects: a new one, renamed, and removed', async (a) => {
-  const dir = path.dirname((await files('x.csv'))[0]), n = (await a.api('state')).projects.length; await a.go('#/projects'); await a.press('New project', { part: true }); await a.sees({ role: 'Heading', label: /project/i }); await quiet(a);
+  const dir = path.dirname((await files('x.csv'))[0]), n = (await a.api('state')).projects.length; await a.go('#/projects'); await a.press('Add project', { nth: 0 }); await a.sees({ role: 'Button', label: 'Cancel' }); await quiet(a);
   await a.press('Cancel'); const p = await a.api('projects', { name: 'Check pump', folder: dir }); await a.until(async () => (await a.api('state')).projects.length > n, 'the project'); await a.go('#/projects'); await a.sees({ role: 'Button', label: /Check pump/ });
   const id = p.id ?? (await a.api('state')).projects.find((x) => x.name === 'Check pump').id; await a.go(`#/projects/${encodeURIComponent(id)}`); await a.sees({ role: 'Heading', label: 'Check pump' }); await a.api('project/delete', { id }); await a.go('#/projects'); await a.misses({ role: 'Button', label: /^Check pump/ });
 });
@@ -208,7 +208,7 @@ check('new: what an AI changed, line by line', async (a) => {
 check('new: a chat in its own window, and it answers there', async (a) => {
   const c = await open(a, 'One file for each week'), id = encodeURIComponent(c.id), count = async () => (await a.ask({ do: 'windows' })).windows.length, n = await count(); await a.menu('File', 'Open Chat in a New Window'); await a.until(async () => (await count()) > n, 'the window'); await a.go('#/home');
   await a.sees({ role: 'Heading', label: new RegExp(esc(c.title)) }); const k = (await a.api(`chat?id=${id}`)).messages.length; await a.type('Message ChatGPT', 'And for leap weeks?'); await a.press('Send', { nth: 1 }); await a.until(async () => { const d = await a.api(`chat?id=${id}`); return d.messages.length >= k + 2 && !d.turns?.length; }, 'the answer', 20e3); await a.sees({ role: 'StaticText', value: 'And for leap weeks?' });
-  await a.press('Keep on top'); await a.key('w', ['command'], c.title); await a.until(async () => (await count()) <= n, 'the window closes');
+  await a.press('Keep on top'); await a.ask({ do: 'close', title: c.title }); await a.until(async () => (await count()) <= n, 'the window closes');
 });
 check('new: the quick question picks an AI by itself', async (a) => {
   await a.go('#/home'); await a.menu('File', 'Quick Question'); await a.press('Automatic'); await a.sees({ role: 'TextArea', label: /^Ask / }); await a.sees({ text: /% left/ }); const n = (await chats(a)).length + (await a.api('rooms')).length; await a.type((await a.all({ role: 'TextArea', label: /^Ask / }))[0].label, 'How far is the Moon?'); await a.press('Send', { nth: 1 });
