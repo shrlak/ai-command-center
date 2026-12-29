@@ -30,7 +30,8 @@ final class Main: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuItemV
         let w = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1280, height: 820), styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView], backing: .buffered, defer: false)
         w.title = "AI Command Center"; w.titleVisibility = .hidden; w.titlebarAppearsTransparent = true; w.isReleasedWhenClosed = false; w.tabbingMode = .disallowed
         w.contentMinSize = NSSize(width: 620, height: 560); w.collectionBehavior = [.fullScreenPrimary]
-        w.contentView = NSHostingView(rootView: Root().environment(Store.shared))
+        // The window has the size you give it. What's in it follows, never the other way round.
+        let host = NSHostingView(rootView: Root().environment(Store.shared)); host.sizingOptions = []; w.contentView = host
         w.setContentSize(NSSize(width: 1280, height: 820)); w.center(); w.setFrameAutosaveName("main")
         Lights.place(w)
         return w
@@ -93,9 +94,13 @@ struct Root: View {
     }
     private var scheme: ColorScheme? { switch store.settings.ui.appearance.str { case "light": .light; case "dark": .dark; default: nil } }
 }
+extension EnvironmentValues { @Entry var room: CGFloat = 1280 }
 private struct Pages: View {
     @Environment(Store.self) private var store
     var body: some View {
+        GeometryReader { g in pages.environment(\.room, g.size.width) }
+    }
+    private var pages: some View {
         VStack(spacing: 0) {
             if store.offline { Text("The app’s background part stopped. What you see may be old. Trying to reconnect.").padding(.vertical, 8).frame(maxWidth: .infinity).background(Look.fill) }
             Group {
@@ -126,7 +131,7 @@ struct Header: View {
     @Namespace private var lens
     var body: some View {
         GeometryReader { g in
-            let names = g.size.width > 1090
+            let names = g.size.width > 1180
             HStack(spacing: 12) {
                 Spacer().frame(width: 84)
                 HStack(spacing: 2) {
@@ -135,8 +140,8 @@ struct Header: View {
                         Button { store.tab(s) } label: {
                             HStack(spacing: 6) {
                                 Image(systemName: s.symbol).symbolVariant(on ? .fill : .none).font(.system(size: 13, weight: .medium)).frame(width: 18)
-                                if names { Text(s.title).fontWeight(on ? .semibold : .medium) }
-                                if waiting > 0 { Text("\(waiting)").font(.system(size: 11, weight: .bold)).monospacedDigit().foregroundStyle(.white).padding(.horizontal, 5).frame(minWidth: 18, minHeight: 18).background(Look.blue, in: Capsule()) }
+                                if names { Text(s.title).fontWeight(on ? .semibold : .medium).fixedSize() }
+                                if waiting > 0 { Text(waiting > 999 ? "999+" : "\(waiting)").font(.system(size: 11, weight: .bold)).monospacedDigit().fixedSize().foregroundStyle(.white).padding(.horizontal, 5).frame(minWidth: 18, minHeight: 18).background(Look.blue, in: Capsule()) }
                                 if s == .settings, store.l.update.has { Circle().fill(Look.blue).frame(width: 7, height: 7).accessibilityLabel("New version") }
                             }
                             .foregroundStyle(on ? Look.ink : Look.ink2).padding(.horizontal, names ? 12 : 10).frame(height: 30)

@@ -18,9 +18,17 @@ enum Snapshot {
                 v.cacheDisplay(in: v.bounds, to: rep)
                 let name = p.replacingOccurrences(of: "/", with: "-").replacingOccurrences(of: ":", with: "-").prefix(60)
                 try? rep.representation(using: .png, properties: [:])?.write(to: URL(filePath: folder).appending(path: "\(name).png"))
-                print("ok \(name)")
+                print("ok \(name) \(Int(v.bounds.width))x\(Int(v.bounds.height))")
+                if CommandLine.arguments.contains("--tree") { tree(v, 0) }
             }
             NSApp.terminate(nil)
         }
+    }
+    /// What a screen reader finds in the window.
+    static func tree(_ e: Any, _ depth: Int) {
+        guard let a = e as? NSAccessibilityProtocol, depth < 60 else { return }
+        let role = a.accessibilityRole()?.rawValue ?? "?", label = a.accessibilityLabel() ?? "", title = a.accessibilityTitle() ?? "", value = (a.accessibilityValue() as? String) ?? ""
+        print(String(repeating: " ", count: depth) + "\(role) “\(label)” “\(title)” “\(value.prefix(60))”")
+        for c in a.accessibilityChildren() ?? [] { tree(c, depth + 1) }
     }
 }

@@ -78,7 +78,7 @@ struct HomePage: View {
                 var body = from.any as? [String: Any] ?? [:]; if let seats { body["seats"] = seats.map(\.any) }; body["text"] = text; body["files"] = files
                 store.go(.group(try await API.call("rooms", body)["id"].str))
             } tools: { ModelMenu(who: Who.seats(setup)) { ai, choice in seats = setup.map { $0.provider.str == ai ? $0.with(choice) : $0 } } }
-                .frame(maxWidth: 780).padding(.horizontal, 30).padding(.bottom, 20).padding(.top, 26).background { LinearGradient(colors: [Look.bg.opacity(0), Look.bg], startPoint: .top, endPoint: .bottom).ignoresSafeArea() }
+                .frame(maxWidth: 780).padding(.horizontal, 30).padding(.bottom, 20).padding(.top, 26).frame(maxWidth: .infinity).background { LinearGradient(colors: [Look.bg.opacity(0), Look.bg], startPoint: .top, endPoint: .bottom).ignoresSafeArea() }
         }
         .task { await waiting.follow("chats?status=waiting&limit=4") }.task { await rooms.follow("rooms") }.task { await usage.follow("usage?days=14") }
     }
@@ -189,6 +189,7 @@ private struct Dial: View {
 /// Since yesterday: what waits for you, what got done, and what comes next.
 struct TodayPage: View {
     @Environment(Store.self) private var store
+    @Environment(\.room) private var room
     @State private var feed = Feed("chats", "rooms", "room", "schedule", "limits")
     var body: some View {
         let d = feed.data, done = (d?.done.list.count ?? 0) + (d?.groups.list.count ?? 0), n = d?.waiting.list.count ?? 0, w = d?.working.int ?? 0, b = d?.builds.list.count ?? 0
@@ -196,7 +197,7 @@ struct TodayPage: View {
         Page(title: "Since yesterday", text: d == nil ? "" : parts.isEmpty ? "Nothing has happened yet." : all.prefix(1).uppercased() + all.dropFirst() + ".", up: ("Home", Route(.home))) {
             if let e = feed.error { Failed(error: e, retry: feed.load) } else if let d {
                 if parts.isEmpty && d.tasks.list.isEmpty { Empty(icon: "checkmark", title: "A quiet day", text: "As soon as an AI answers or a group finishes, it shows up here.") { Button("New group") { store.go(.groups, "new") }.buttonStyle(.pill) } }
-                else { ViewThatFits(in: .horizontal) { HStack(alignment: .top, spacing: 20) { left(d).frame(minWidth: 430); right(d).frame(minWidth: 330) }; VStack(spacing: 20) { left(d); right(d) } } }
+                else if room > 900 { HStack(alignment: .top, spacing: 20) { left(d); right(d).frame(width: max(330, (min(1180, room) - 80) * 0.4)) } } else { VStack(spacing: 20) { left(d); right(d) } }
             } else { Waiting(rows: 6) }
         }.task { await feed.follow("today") }
     }

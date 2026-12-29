@@ -20,18 +20,19 @@ struct Island: View {
                 Turn(sessions: l.sessions.list) { s in
                     HStack(spacing: 8) {
                         if let s {
-                            SessionFace(s: s, size: 24); Text(s.title.str).fontWeight(.semibold).lineLimit(1).frame(maxWidth: width > 1240 ? 190 : 110, alignment: .leading).fixedSize(horizontal: width > 900, vertical: false)
-                            if s.tasks.has { Text("\(s.tasks.done.int)/\(s.tasks.total.int)").monospacedDigit().quiet() } else { Dots(ai: s.providers[0].string ?? "claude") }
-                        } else if waiting > 0 { Circle().fill(Color(0x66b2ff)).frame(width: 9, height: 9); Text(Words.plural(waiting, "new reply", "new replies")).fontWeight(.semibold) }
-                        else { Image(systemName: "checkmark").font(.system(size: 11, weight: .bold)).quiet(); Text("All caught up").fontWeight(.medium) }
+                            SessionFace(s: s, size: 24)
+                            if width > 700 { Text(s.title.str).fontWeight(.semibold).lineLimit(1).truncationMode(.tail).frame(maxWidth: width > 1420 ? 210 : width > 1300 ? 130 : 96, alignment: .leading) }
+                            if s.tasks.has { Text("\(s.tasks.done.int)/\(s.tasks.total.int)").monospacedDigit().quiet().fixedSize() } else { Dots(ai: s.providers[0].string ?? "claude") }
+                        } else if waiting > 0 { Circle().fill(Color(0x66b2ff)).frame(width: 9, height: 9); Text(Words.plural(waiting, "new reply", "new replies")).fontWeight(.semibold).fixedSize() }
+                        else { Image(systemName: "checkmark").font(.system(size: 11, weight: .bold)).quiet(); Text("All caught up").fontWeight(.medium).fixedSize() }
                     }
                 }
                 if width > 760 { HStack(spacing: 11) { ForEach(store.plans, id: \.self) { a in
                     let left = l.limits[a].now.left.double
-                    HStack(spacing: 5) { Gauge(ai: a, left: left, size: 24, busy: store.busy.contains(a)); if width > 1160 { Text(left.map { "\(Int($0))%" } ?? "–").fontWeight(.semibold).monospacedDigit().contentTransition(.numericText()) } }
+                    HStack(spacing: 5) { Gauge(ai: a, left: left, size: 24, busy: store.busy.contains(a)); if width > 1220 || (width > 960 && width <= 1180) { Text(left.map { "\(Int($0))%" } ?? "–").fontWeight(.semibold).monospacedDigit().contentTransition(.numericText()).fixedSize() } }
                 } } }
-                if width > 1240, l.ui.widgetMac != .bool(false), m.used.has {
-                    HStack(spacing: 5) { Image(systemName: level == "normal" || level.isEmpty ? "memorychip" : "exclamationmark.triangle.fill").foregroundStyle(Look.level(level)); Text("\(Int((m.used.double! / max(1, m.total.double ?? 1) * 100).rounded()))%").fontWeight(.semibold).monospacedDigit() }
+                if width > 1340, l.ui.widgetMac != .bool(false), m.used.has {
+                    HStack(spacing: 5) { Image(systemName: level == "normal" || level.isEmpty ? "memorychip" : "exclamationmark.triangle.fill").foregroundStyle(Look.level(level)); Text("\(Int((m.used.double! / max(1, m.total.double ?? 1) * 100).rounded()))%").fontWeight(.semibold).monospacedDigit().fixedSize() }
                 }
             }.font(.system(size: 12.5)).padding(.leading, 8).padding(.trailing, 13).frame(height: 38).foregroundStyle(Look.ink).slab(19).contentShape(Capsule())
         }
