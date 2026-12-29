@@ -104,6 +104,11 @@ check('home: a message starts a group', async (a) => {
   await a.until(async () => (await a.api('rooms')).length > n && (await a.look()).route.startsWith('#/groups/'), 'the group'); await a.sees({ role: 'StaticText', value: text });
 });
 check('home: since yesterday', async (a) => { await a.go('#/home'); await a.press('Since yesterday'); await a.sees({ role: 'Heading', label: /Since yesterday/ }); same((await a.look()).route, '#/home/today', 'the page'); await quiet(a); await a.go('#/home'); await a.misses({ role: 'Heading', label: /^Since yesterday/ }); });
+check('chats: what you started to write stands in the list, and is there again', async (a) => {
+  const one = await chat(a, 'Compare beam cross-sections'), text = `And in aluminium, ${Date.now() % 1e5}`; await a.go(`#/chats/${encodeURIComponent(one.id)}`); await a.type('Message ChatGPT', text); await open(a, 'One file for each week');
+  await a.sees({ role: 'Button', label: new RegExp(`Compare beam cross-sections.*Draft: ${esc(text)}`) }); await a.go(`#/chats/${encodeURIComponent(one.id)}`); await a.sees({ role: 'TextArea', value: text }); await a.misses({ role: 'Button', label: /Draft: / });
+  await a.type('Message ChatGPT', ''); await open(a, 'One file for each week'); await a.misses({ role: 'Button', label: /Draft: / });
+});
 check('chats: hand over to another AI', async (a) => {
   await open(a, 'Rename the calibration constants'); const n = (await chats(a)).length; await a.press('Hand to another AI or a group'); await a.press((await a.sees({ role: 'Button', label: /^ChatGPT, .*(left|Ready)$/ })).label);
   await a.press('Hand to ChatGPT'); await a.until(async () => (await chats(a)).length > n, 'a new chat', 20e3); await a.sees({ role: 'Heading', label: /^ChatGPT/ }); await quiet(a);

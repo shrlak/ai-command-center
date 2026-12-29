@@ -17,6 +17,24 @@ enum Skills {
     }
 }
 
+/// What you started to write and haven't sent, for each message box. The lists show it.
+@Observable final class Drafts {
+    static let shared = Drafts()
+    /// Only which boxes have something: the lists needn't follow every letter.
+    private var some: Set<String> = []
+    @ObservationIgnored private var words: [String: String] = [:]
+    private init() { for (k, v) in UserDefaults.standard.dictionaryRepresentation() { if k.hasPrefix("draft-"), let t = v as? String, !Drafts.bare(t).isEmpty { words[String(k.dropFirst(6))] = t } }; some = Set(words.keys) }
+    private static func bare(_ t: String) -> String { t.split(whereSeparator: \.isWhitespace).joined(separator: " ") }
+    func keep(_ text: String, _ box: String) {
+        UserDefaults.standard.set(text.isEmpty ? nil : text, forKey: "draft-\(box)")
+        let has = text.contains { !$0.isWhitespace }; words[box] = has ? text : nil
+        if some.contains(box) != has { if has { some.insert(box) } else { some.remove(box) } }
+    }
+    /// In one line, for a row of a list.
+    func line(_ box: String) -> String? { some.contains(box) ? words[box].map { String(Drafts.bare($0).prefix(200)) } : nil }
+}
+struct DraftLine: View { let text: String; var body: some View { Text("Draft: ").fontWeight(.semibold).foregroundStyle(Look.blueText) + Text(verbatim: text) } }
+
 struct Composer<Tools: View>: View {
     let placeholder: String, draft: String
     /// What VoiceOver calls the box, if that's more than what stands in it.
@@ -62,7 +80,7 @@ struct Composer<Tools: View>: View {
         .dropDestination(for: URL.self) { u, _ in guard files else { return false }; tray?.add(u.filter(\.isFileURL)); return true } isTargeted: { over = $0 && files }
         .onAppear { load(); if autofocus { focus += 1 } }.onChange(of: draft) { load() }
         .onReceive(NotificationCenter.default.publisher(for: .attach)) { n in if files, n.object as? String == draft, let u = n.userInfo?["files"] as? [URL] { tray?.add(u); focus += 1 } }
-        .onChange(of: text) { UserDefaults.standard.set(text.isEmpty ? nil : text, forKey: "draft-\(draft)") }.onChange(of: hold == nil) { error = nil }
+        .onChange(of: text) { Drafts.shared.keep(text, draft) }.onChange(of: hold == nil) { error = nil }
     }
     private func load() { guard loaded != draft else { return }; loaded = draft; text = UserDefaults.standard.string(forKey: "draft-\(draft)") ?? ""; tray = Tray.of(draft); error = nil; at = nil }
 

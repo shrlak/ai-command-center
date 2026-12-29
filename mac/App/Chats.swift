@@ -286,10 +286,12 @@ private struct ChatRow: View {
         let said = Short.of(c.lastText.str); return c.lastRole.str == "user" ? "You: \(said)" : said
     }
     var body: some View {
-        let face = Words.face(c), home = Words.home(c), working = c.status.str == "working", done = c.status.str == "done", text = self.text
-        Row(s: s, route: .chat(c["id"].str), title: c.title.str, who: Words.sources[c.source.str] ?? Words.name(c.provider.str), rest: home.isEmpty ? "" : ", \(home)", said: done ? "Done. \(text)" : text, at: c.updatedAt.date, new: c.unread.isTrue, linked: c.linked.isTrue, glow: Look.ai(face)) { Avatar(ai: face, size: 38) } below: { on in
+        let face = Words.face(c), home = Words.home(c), working = c.status.str == "working", done = c.status.str == "done", text = self.text, route = Route.chat(c["id"].str)
+        let draft: String? = s.isCurrent(route) || s.isBeside(route) ? nil : Drafts.shared.line("chat-\(c["id"].str)")
+        Row(s: s, route: route, title: c.title.str, who: Words.sources[c.source.str] ?? Words.name(c.provider.str), rest: home.isEmpty ? "" : ", \(home)", said: (draft.map { "Draft: \($0). " } ?? "") + (done ? "Done. \(text)" : text), at: c.updatedAt.date, new: c.unread.isTrue, linked: c.linked.isTrue, glow: Look.ai(face)) { Avatar(ai: face, size: 38) } below: { on in
             // Every row is two lines high, so the list doesn't jump while you scroll through thousands of them.
-            if working { HStack(alignment: .top, spacing: 6) { Dots(ai: on ? "mac" : face).padding(.top, 2); Text(text) }.lineLimit(2, reservesSpace: true) }
+            if let draft, !working { DraftLine(text: draft).lineLimit(2, reservesSpace: true) }
+            else if working { HStack(alignment: .top, spacing: 6) { Dots(ai: on ? "mac" : face).padding(.top, 2); Text(text) }.lineLimit(2, reservesSpace: true) }
             else { (done ? Text(Image(systemName: "checkmark")).fontWeight(.semibold) + Text(verbatim: " " + text) : Text(verbatim: text)).lineLimit(2, reservesSpace: true) }
         }
     }

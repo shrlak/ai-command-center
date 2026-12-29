@@ -91,6 +91,7 @@ private struct GroupRow: View {
     }
     @ViewBuilder private func text(_ ais: [String]) -> some View {
         if r.status.str == "running" { HStack(spacing: 7) { Dots(ais: ais); Text(r.stage.string ?? "Starting").lineLimit(1) }.font(.system(size: 12.5)).foregroundStyle(chosen ? .white : Look.ink2) }
+        else if !chosen, !beside, let draft = Drafts.shared.line("group-\(r["id"].str)") { DraftLine(text: draft).font(.system(size: 12.5)).foregroundStyle(Look.ink2).lineLimit(2).multilineTextAlignment(.leading) }
         else { let line = Rooms.line(r); Text(line.isEmpty ? "No messages" : line).font(.system(size: 12.5)).foregroundStyle(chosen ? .white : Look.ink2).lineLimit(2).multilineTextAlignment(.leading) }
     }
 }
