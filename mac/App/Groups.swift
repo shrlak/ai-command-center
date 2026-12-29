@@ -266,8 +266,11 @@ private struct RoomTalk: View {
                     if b.id == mine?.id { Receipt(read: read) }
                 }
             } } }
-        }.animation(.spring(duration: 0.5, bounce: 0.25), value: beats.map(\.id))
+        }.animation(.spring(duration: 0.5, bounce: 0.25), value: beats.map(\.id)).onChange(of: aloud) { old, new in if let old, let new, old.id != new.id { Store.shared.speak(new.words) } }
     }
+    private struct Said: Equatable { let id: String, words: String }
+    /// The last message that's complete, for a screen reader: "Claude: …"
+    private var aloud: Said? { messages.last { $0.author.str != "you" && $0.status.str == "done" && $0.text.has }.map { Said(id: $0["id"].str, words: "\(Words.name($0.author.str)): \(Mark.plain($0.text.str))") } }
 }
 private struct RoomSpeech: View {
     let b: Beat, role: String, facts: Facts, keep: Bool; let onApply: (() -> Void)?

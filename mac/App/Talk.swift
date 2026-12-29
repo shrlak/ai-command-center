@@ -17,7 +17,7 @@ struct BubbleShape: Shape {
 struct Bubble<Content: View>: View {
     var you = false, tail = true; @ViewBuilder let content: Content
     var body: some View {
-        content.font(.system(size: 14.5)).foregroundStyle(you ? .white : Look.ink).tint(you ? .white : Look.blue).padding(.horizontal, 14).padding(.vertical, 8.5).frame(minWidth: 36, minHeight: 36)
+        content.font(.system(size: 14.5 * TextSize.shared.scale)).foregroundStyle(you ? .white : Look.ink).tint(you ? .white : Look.blue).padding(.horizontal, 14).padding(.vertical, 8.5).frame(minWidth: 36, minHeight: 36)
             .background { BubbleShape(you: you, tail: tail).fill(LinearGradient(colors: you ? [Look.blue, Look.blue2] : [Look.bubble, Look.bubbleLow], startPoint: .top, endPoint: .bottom)) }
     }
 }
@@ -92,6 +92,7 @@ struct Stretch<Content: View>: View {
                 if near || fresh { let first = size == .zero; size = s; if first { settle() } } else if abs(s.width - size.width) > 0.5 { fresh = true; settle() }
             }
             .onGeometryChange(for: Bool.self) { p in p.bounds(of: .scrollView).map { $0.maxY > -Self.margin && $0.minY < p.size.height + Self.margin } ?? true } action: { n in if near != n { near = n } }
+            .onChange(of: TextSize.shared.scale) { fresh = true; settle() }
     }
     private func settle() { Task { try? await Task.sleep(for: .milliseconds(600)); fresh = false } }
 }

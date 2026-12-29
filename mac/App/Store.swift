@@ -83,9 +83,11 @@ struct Picture: Identifiable { let id: String }
     func toast(_ text: String, action: String? = nil, _ run: @escaping () -> Void = {}) {
         let t = Toast(text: text, action: action, run: run)
         withAnimation(.spring(duration: 0.4)) { toasts = [t] }
-        NSAccessibility.post(element: NSApp.mainWindow ?? NSApp!, notification: .announcementRequested, userInfo: [.announcement: text, .priority: NSAccessibilityPriorityLevel.medium.rawValue])
+        speak(text)
         Task { try? await Task.sleep(for: .seconds(action == nil ? 5 : 10)); withAnimation { toasts.removeAll { $0.id == t.id } } }
     }
+    /// For a screen reader.
+    func speak(_ text: String) { NSAccessibility.post(element: NSApp.mainWindow ?? NSApp!, notification: .announcementRequested, userInfo: [.announcement: text, .priority: NSAccessibilityPriorityLevel.medium.rawValue]) }
     /// Does something and says so if it didn't work.
     @discardableResult func attempt(_ work: () async throws -> Void) async -> Bool { do { try await work(); return true } catch { toast(error.localizedDescription); return false } }
     func call(_ path: String, _ body: [String: Any] = [:]) { Task { await attempt { try await API.call(path, body) } } }

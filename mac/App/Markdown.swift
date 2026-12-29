@@ -90,12 +90,24 @@ nonisolated enum Mark {
     static func plain(_ s: String?) -> String { neat(String((s ?? "").prefix(2000))).replacing(/```[\s\S]*?(```|$)/, with: " ").replacing(inline) { written(tex($0)) }.replacing(/[#*`>_]/, with: "").replacing(/\s+/, with: " ").trimmingCharacters(in: .whitespaces) }
 }
 
+/// How big the words in chats are. ⌘+ and ⌘− change it, as in Messages.
+@Observable final class TextSize {
+    static let shared = TextSize()
+    static let steps: [CGFloat] = [0.85, 0.92, 1, 1.1, 1.22, 1.35, 1.5]
+    @ObservationIgnored private let test = Drive.on || Snapshot.folder != nil
+    private(set) var at = 2
+    var scale: CGFloat { TextSize.steps[at] }
+    var most: Bool { at == TextSize.steps.count - 1 }
+    private init() { if !test, let n = UserDefaults.standard.object(forKey: "textSize") as? Int, TextSize.steps.indices.contains(n) { at = n } }
+    func set(_ n: Int) { at = min(max(n, 0), TextSize.steps.count - 1); if !test { UserDefaults.standard.set(at, forKey: "textSize") } }
+}
+
 struct Markdown: View {
     let text: String; var size: CGFloat = 14
     private final class Kept { let b: [Block]; init(_ b: [Block]) { self.b = b } }
     private static let cache: NSCache<NSString, Kept> = { let c = NSCache<NSString, Kept>(); c.countLimit = 600; return c }()
     static func parsed(_ s: String) -> [Block] { if let k = cache.object(forKey: s as NSString) { return k.b }; let b = Mark.parse(s); cache.setObject(Kept(b), forKey: s as NSString); return b }
-    var body: some View { Blocks(blocks: Markdown.parsed(text), size: size).textSelection(.enabled) }
+    var body: some View { Blocks(blocks: Markdown.parsed(text), size: size * TextSize.shared.scale).textSelection(.enabled) }
 }
 private struct Blocks: View {
     let blocks: [Block], size: CGFloat

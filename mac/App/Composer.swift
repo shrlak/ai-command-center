@@ -148,13 +148,14 @@ struct TypeBox: NSViewRepresentable {
     func makeNSView(context c: Context) -> NSScrollView {
         let s = NSScrollView(), v = Field(frame: .zero)
         s.drawsBackground = false; s.hasVerticalScroller = true; s.autohidesScrollers = true; s.scrollerStyle = .overlay; s.documentView = v
-        v.delegate = c.coordinator; v.drawsBackground = false; v.isRichText = false; v.allowsUndo = true; v.font = .systemFont(ofSize: 14); v.textColor = .labelColor; v.textContainerInset = NSSize(width: 0, height: 3)
+        v.delegate = c.coordinator; v.drawsBackground = false; v.isRichText = false; v.allowsUndo = true; v.font = .systemFont(ofSize: 14 * TextSize.shared.scale); v.textColor = .labelColor; v.textContainerInset = NSSize(width: 0, height: 3)
         v.isVerticallyResizable = true; v.autoresizingMask = [.width]; v.textContainer?.widthTracksTextView = true; v.textContainer?.lineFragmentPadding = 3; v.maxSize = NSSize(width: CGFloat.greatestFiniteMagnitude, height: .greatestFiniteMagnitude)
         v.isAutomaticQuoteSubstitutionEnabled = false; v.isAutomaticDashSubstitutionEnabled = false; v.string = text; box.view = v
         return s
     }
     func updateNSView(_ s: NSScrollView, context c: Context) {
         guard let v = s.documentView as? Field else { return }
+        let f = NSFont.systemFont(ofSize: 14 * TextSize.shared.scale); if v.font != f { v.font = f; v.needsDisplay = true }
         c.coordinator.box = self; v.hint = placeholder; v.setAccessibilityLabel(label); v.onFiles = onFiles; box.view = v
         if v.string != text, !v.hasMarkedText() { v.string = text; v.setSelectedRange(NSRange(location: (text as NSString).length, length: 0)); v.needsDisplay = true }
         c.coordinator.measure(v)

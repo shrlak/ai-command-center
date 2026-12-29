@@ -272,6 +272,11 @@ check('projects: one that was found by itself is removed, and comes back', async
   await a.press('Add project', { nth: 0 }); await a.press('Bring back csv-tools'); await a.until(there, 'back again'); await quiet(a); if ((await a.all({ role: 'Button', label: 'Cancel' })).length) await a.press('Cancel');
 });
 
+check('view: bigger and smaller text in chats', async (a) => {
+  const c = await open(a, 'Tests for the CSV importer'), box = async () => (await a.all({ role: 'TextArea', label: /^Message / }))[0], words = async () => Math.max(...(await a.look()).seen.filter((s) => s.role === 'StaticText' && s.value.length > 60).map((s) => s.h)); yes(c && await box(), 'the box');
+  const before = await words(); for (let i = 0; i < 4; i++) await a.menu('View', 'Make Text Bigger'); await a.until(async () => (await words()) > before * 1.2, 'bigger text'); await quiet(a); await a.menu('View', 'Make Text Normal Size'); await a.until(async () => Math.abs((await words()) - before) < 1, 'the usual size');
+  await a.menu('View', 'Make Text Smaller'); await a.until(async () => (await words()) < before, 'smaller text'); await a.menu('View', 'Make Text Normal Size');
+});
 // ---- New in 3.0 ----
 check('new: what an AI changed, line by line', async (a) => {
   await a.go(`#/chats/${encodeURIComponent((await chats(a, '&provider=claude')).find((x) => x.title === 'Rename the calibration constants').id)}`); await a.press('See what changed', { part: true }); for (const f of ['calibration.h', 'logger.c', 'README.md', 'test_calibration.c']) await a.sees({ role: 'Button', label: new RegExp(esc(f)) });

@@ -15,6 +15,7 @@ The app shows the part for its next version under "What's new". Every version ne
 - ChatGPT chats connected both ways: what you write here goes into the real chat, and its answer comes back. A small mark in the list shows which ones
 - What you started to write and didn't send stands in the chat list
 - Files you added to a message are still there when you change pages quickly
+- ⌘+ and ⌘− make the words in chats and groups bigger or smaller
 
 ## 2.0.2
 

@@ -181,7 +181,7 @@ struct ChatView: View {
             if mine == nil, !working, let n = stopped(d) { Again(kind: "chat", id: id, note: n) { handing = true } }
             Color.clear.frame(height: 1).id("end")
         }
-        .animation(still ? nil : .spring(duration: 0.45, bounce: 0.22), value: lines.last?.id).onChange(of: aloud) { old, new in if old != nil, let new, !new.isEmpty { speak(new) } }
+        .animation(still ? nil : .spring(duration: 0.45, bounce: 0.22), value: lines.last?.id).onChange(of: aloud) { old, new in if old != nil, let new, !new.isEmpty { Store.shared.speak(new) } }
     }
     private struct Part: Identifiable { let id: Int; var rows: [Row] }
     private func parts(_ rows: [Row]) -> [Part] {
@@ -264,7 +264,6 @@ struct ChatView: View {
         if i.turn.state.str == "failed" { return "\(Ended.title(ai, i)) \(i.turn.error.str)" }
         return i.role == "assistant" ? Mark.plain(i.text) : ""
     }
-    private func speak(_ text: String) { NSAccessibility.post(element: NSApp.mainWindow ?? NSApp!, notification: .announcementRequested, userInfo: [.announcement: text, .priority: NSAccessibilityPriorityLevel.medium.rawValue]) }
 
     // ---- Below ----
     private func foot(_ d: JSON, _ reader: ScrollViewProxy) -> some View {
