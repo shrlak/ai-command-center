@@ -58,6 +58,12 @@ enum Words {
     static func ending(_ l: JSON) -> JSON? { [l.short, l.long].filter { pace($0) != nil }.min { $0.runsOutAt.double! < $1.runsOutAt.double! } }
     /// The plan with the most left, if it's worth changing over to. Of its two limits the lower one counts.
     static func roomiest(_ limits: JSON, not: String? = nil) -> (ai: String, left: Int)? {
-        limits.fields.filter { $0.key != not && $0.value.now.has }.map { a, l in (ai: a, left: [l.short, l.long].filter(\.has).map(\.left.int).min() ?? 0) }.sorted { $0.left == $1.left ? $0.ai < $1.ai : $0.left > $1.left }.first.flatMap { $0.left >= 30 ? $0 : nil }
+        var best: (ai: String, left: Int)?
+        for ai in Store.order where ai != not {
+            let l = limits[ai]; guard l.now.has else { continue }
+            let left = [l.short, l.long].filter { $0.has }.map { $0.left.int }.min() ?? 0
+            if left >= 30, left > best?.left ?? 0 { best = (ai, left) }
+        }
+        return best
     }
 }
