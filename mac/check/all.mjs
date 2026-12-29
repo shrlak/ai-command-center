@@ -186,7 +186,7 @@ check('typing: “@” finishes a name and “/” a skill', async (a) => {
   await open(a, 'Tests for the CSV importer'); await a.type('Message Claude', '/'); await a.sees({ role: 'Button', label: /^Claude, docx, / }); await a.type('Message Claude', '/lab'); await a.misses({ role: 'Button', label: /^Claude, docx, / }); await a.key('return'); await a.until(async () => /^\/lab-report /.test((await a.all({ role: 'TextArea', label: 'Message Claude' }))[0]?.value), 'the skill'); await a.type('Message Claude', '');
 });
 check('chats: stop an answer, and ask again', async (a) => {
-  const c = await open(a, 'Find the calibration notes'), id = encodeURIComponent(c.id); await a.held(async () => { await a.type('Message Grok', 'Write slowly about pumps.'); await a.press('Send'); await a.press('Stop'); await a.until(async () => !(await a.api(`chat?id=${id}`)).turns?.some((t) => t.status === 'running'), 'the stop'); });
+  const c = await open(a, 'Find the calibration notes'), id = encodeURIComponent(c.id); await a.held(async () => { await a.type('Message Grok', 'Write slowly about pumps.'); await a.press('Send'); await a.press('Stop Grok'); await a.until(async () => !(await a.api(`chat?id=${id}`)).turns?.some((t) => t.status === 'running'), 'the stop'); });
   const n = (await a.api(`chat?id=${id}`)).messages.length; await a.press('Ask again', { part: true }); await a.until(async () => { const d = await a.api(`chat?id=${id}`); return d.messages.length >= n && !d.turns?.length && d.messages.at(-1).role === 'assistant'; }, 'the answer', 20e3);
 });
 check('chats: the same words in the search find what was said', async (a) => {
@@ -196,7 +196,7 @@ check('chats: the same words in the search find what was said', async (a) => {
 // ---- Projects ----
 check('projects: a new one, renamed, and removed', async (a) => {
   const dir = path.dirname((await files('x.csv'))[0]), n = (await a.api('state')).projects.length; await a.go('#/projects'); await a.press('Add project', { nth: 0 }); await a.sees({ role: 'Button', label: 'Cancel' }); await quiet(a);
-  await a.press('Cancel'); const p = await a.api('projects', { name: 'Check pump', folder: dir }); await a.until(async () => (await a.api('state')).projects.length > n, 'the project'); await a.go('#/projects'); await a.sees({ role: 'Button', label: /Check pump/ });
+  await a.press('Cancel'); const p = await a.api('projects', { name: 'Check pump', path: dir }); await a.until(async () => (await a.api('state')).projects.length > n, 'the project'); await a.go('#/projects'); await a.sees({ role: 'Button', label: /Check pump/ });
   const id = p.id ?? (await a.api('state')).projects.find((x) => x.name === 'Check pump').id; await a.go(`#/projects/${encodeURIComponent(id)}`); await a.sees({ role: 'Heading', label: 'Check pump' }); await a.api('project/delete', { id }); await a.go('#/projects'); await a.misses({ role: 'Button', label: /^Check pump/ });
 });
 
