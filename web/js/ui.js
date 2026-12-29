@@ -153,7 +153,7 @@ export const attempt = async (fn, done) => { try { const r = await fn(); if (don
 
 export function Sheet({ title, onClose, children, wide, footer }) {
   const ref = useRef();
-  useEffect(() => { const d = ref.current; d.showModal(); return () => d.close(); }, []);
+  useLayoutEffect(() => { const d = ref.current; d.showModal(); return () => d.close(); }, []);
   return html`<dialog ref=${ref} class=${`sheet${wide ? ' wide' : ''}`} aria-labelledby="sheet-title" onCancel=${(e) => { e.preventDefault(); onClose(); }}>
     <header><h2 id="sheet-title">${title}</h2><button type="button" class="icon-button" aria-label="Close" onClick=${onClose}><${Icon} name="close" size=${18} /></button></header>
     <div class="sheet-body">${children}</div>${footer && html`<footer>${footer}</footer>`}</dialog>`;
@@ -162,7 +162,7 @@ export function Confirm({ title, text, action, cancel = 'Cancel', onConfirm, onC
   const ref = useRef();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(null);
-  useEffect(() => { const d = ref.current; d.showModal(); return () => d.close(); }, []);
+  useLayoutEffect(() => { const d = ref.current; d.showModal(); return () => d.close(); }, []);
   return html`<dialog ref=${ref} class="alert" role="alertdialog" aria-labelledby="alert-title" aria-describedby="alert-text" onCancel=${(e) => { e.preventDefault(); if (!busy) onClose(); }}>
     <h2 id="alert-title">${title}</h2><p id="alert-text">${text}</p>${error && html`<p class="error-text" role="alert">${error}</p>`}
     <div class="alert-buttons"><button type="button" class="button" autofocus disabled=${busy} onClick=${onClose}>${cancel}</button>

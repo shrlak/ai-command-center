@@ -64,7 +64,8 @@ export async function app() {
   const server = createServer(port); await new Promise((r) => server.listen(port, '127.0.0.1', r));
   after(() => { server.closeAllConnections(); server.close(); close(); });
   const raw = (method, url, { body, headers = {} } = {}) => new Promise((resolve, reject) => {
-    const req = http.request({ host: '127.0.0.1', port, path: url, method, headers: { host: `localhost:${port}`, ...headers } }, (res) => { let s = ''; res.setEncoding('utf8').on('data', (d) => (s += d)).on('end', () => { let json; try { json = JSON.parse(s); } catch { /* a page */ } resolve({ status: res.statusCode, headers: res.headers, text: s, json }); }); });
+    // A connection of its own: one that waited while a test kept this process busy may be closed by now.
+    const req = http.request({ agent: false, host: '127.0.0.1', port, path: url, method, headers: { host: `localhost:${port}`, ...headers } }, (res) => { let s = ''; res.setEncoding('utf8').on('data', (d) => (s += d)).on('end', () => { let json; try { json = JSON.parse(s); } catch { /* a page */ } resolve({ status: res.statusCode, headers: res.headers, text: s, json }); }); });
     req.on('error', reject); req.end(body);
   });
   const get = async (p) => { const r = await raw('GET', `/api/${p}`); if (r.status !== 200) throw new Error(r.json?.error || r.status); return r.json; };

@@ -44,6 +44,12 @@ test('files: chosen, dropped or pasted, taken away again, and sent to the AI wit
   assert.notEqual(await p.run(() => getComputedStyle(document.querySelector('dialog h2')).color), 'rgb(255, 255, 255)', 'the title can be read'); await p.key('Escape'); await p.gone('wiring plan.png', 'body'); await fine(p);
 });
 
+test('files: a picture you opened stays open while the answer comes in', NEEDS, async () => {
+  const c = await chat('Turn the minutes into tasks'), p = await open(at(c)); await p.see(c.title, '.thread-head'); await give(p, 'pick', PLAN); await p.until(async () => (await tray(p)).length === 1 && !(await p.run(() => !!document.querySelector('.tray small'))));
+  await held(async () => { await p.type('Message Claude', 'And this?'); await p.key('Enter'); await p.click('Open wiring plan.png'); await p.see('wiring plan.png', 'dialog h2'); });
+  await until(async () => (await a.get(`chat?id=${encodeURIComponent(c.id)}`)).turns.length === 0); await p.until(() => p.run(() => document.querySelector('.messages .msg:last-of-type')?.dataset.you !== 'true')); await p.see('wiring plan.png', 'dialog h2'); await p.key('Escape'); await p.until(() => p.run(() => !document.querySelector('dialog'))); await fine(p);
+});
+
 test('files: what can’t be added says why, and nothing is lost when a message doesn’t go out', NEEDS, async () => {
   const p = await open('#/groups/new?with=claude'); await p.see('New chat with Claude', 'h1');
   await p.run(() => { const real = window.fetch; window.fetch = (u, o) => (String(u).includes('/api/attach') && !window.ok ? Promise.resolve(new Response(JSON.stringify({ error: 'The disk is full.' }), { status: 400, headers: { 'content-type': 'application/json' } })) : String(u).endsWith('/api/rooms') && o?.method === 'POST' && !window.sent ? Promise.resolve(new Response(JSON.stringify({ error: 'Not now.' }), { status: 400, headers: { 'content-type': 'application/json' } })) : real(u, o)); });
@@ -69,7 +75,7 @@ test('side by side: one question, three answers next to each other, and you go o
   await p.type('What should they work on?', 'Which sensor fits the pump?'); await held(async () => { await p.key('Enter'); beside = await started(p); await p.see(/side by side/i, '.thread-head'); await p.until(() => p.run(() => document.querySelectorAll('.beside').length === 3), 'three columns while they write'); });
   await a.idle(beside); await p.see('Go on with Gemini'); const tops = await p.run(() => [...document.querySelectorAll('.beside')].map((e) => Math.round(e.getBoundingClientRect().top))); assert.equal(new Set(tops).size, 1, 'they stand in one row');
   assert.deepEqual(asked(n).map((c) => c.id).sort(), ['claude', 'codex', 'agy'].map((x) => ({ claude: 'claude', codex: 'chatgpt', agy: 'gemini' })[x]).sort()); await p.type('Message the group', 'And the cheapest?'); await p.key('Enter'); await p.until(() => p.run(() => document.querySelectorAll('.round').length === 2)); await a.idle(beside);
-  await p.until(() => p.run(() => document.querySelectorAll('.beside').length === 6)); assert.equal(await p.run(() => [...document.querySelectorAll('.beside')].filter((e) => /Go on with/.test(e.innerText)).length), 3, 'only under the newest answers');
+  await p.until(() => p.run(() => document.querySelectorAll('.beside').length === 6)); await p.until(() => p.run(() => [...document.querySelectorAll('.beside')].filter((e) => /Go on with/.test(e.innerText)).length === 3), 'only under the newest answers');
   await p.click('Go on with ChatGPT'); await p.until(async () => !(await p.run(() => location.hash)).includes(beside)); const id = await started(p), r = await a.get(`room?id=${id}`); assert.deepEqual(r.seats.map((s) => s.provider), ['chatgpt']); assert.deepEqual(r.messages.map((m) => m.author), ['you', 'chatgpt', 'you', 'chatgpt']);
   await p.type('Message', 'Go on.'); await p.key('Enter'); await until(async () => (await a.get(`room?id=${id}`)).messages.length === 6); await a.idle(id); await fine(p);
   const s = await open(`#/groups/${beside}`, { width: 375, height: 760 }); await s.until(() => s.run(() => document.querySelectorAll('.beside').length === 6)); assert.equal(await s.run(() => new Set([...document.querySelectorAll('.beside')].map((e) => Math.round(e.getBoundingClientRect().left))).size), 1, 'one below the other in a narrow window'); assert.ok(await s.run(() => document.documentElement.scrollWidth <= innerWidth)); await fine(s);
@@ -92,7 +98,7 @@ test('scheduled work: planned, moved, paused, started and deleted', NEEDS, async
 
 test('since yesterday: what waits, what is done and what comes next, one click from Home', NEEDS, async () => {
   const tomorrow = new Date(Date.now() + 20 * 3600_000), two = (n) => String(n).padStart(2, '0'); await a.post('schedule', { seats: [{ provider: 'claude' }], lead: 'claude', places: [], text: 'Plan the week.', when: { date: `${tomorrow.getFullYear()}-${two(tomorrow.getMonth() + 1)}-${two(tomorrow.getDate())}`, time: `${two(tomorrow.getHours())}:${two(tomorrow.getMinutes())}` } });
-  const p = await open('#/home'); await p.see('Tokens per day'); await p.see('Your turn'); await p.click('Since yesterday'); await p.see('Since yesterday', 'h1'); const d = await a.get('today'); for (const x of ['Waits for you', 'Groups', 'Coming up', 'Your plans', 'Plan the week.', d.waiting[0].title]) await p.see(x, 'main');
+  const p = await open('#/home'); await p.see('Grok', '.cluster'); await p.see('Tokens per day'); await p.see('Your turn'); await p.click('Since yesterday'); await p.see('Since yesterday', 'h1'); const d = await a.get('today'); for (const x of ['Waits for you', 'Groups', 'Coming up', 'Your plans', 'Plan the week.', d.waiting[0].title]) await p.see(x, 'main');
   await p.see(new RegExp(`${d.waiting.length} chats? waits? for you`), '.page-head'); await p.click(d.waiting[0].title, 'main'); await p.see(d.waiting[0].title, '.thread-head'); await p.run(() => history.back()); await p.see('Coming up', 'main'); await p.click('Home', '.page-head'); await p.see('Your turn', 'main');
   for (const t of await a.get('schedule')) await a.post('schedule/delete', { id: t.id }); await fine(p);
 });

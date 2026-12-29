@@ -1,5 +1,6 @@
 import { render, useEffect, useLayoutEffect, useRef, useState } from '/lib/preact.js';
 import { connect, desktop, go, on, useApi } from './data.js';
+import { Viewer } from './files.js';
 import { Groups } from './groups.js';
 import { Chats } from './chats.js';
 import { Home } from './home.js';
@@ -69,7 +70,7 @@ function App() {
     <header class="top"><${TabBar} tab=${tab} waiting=${live?.waiting} update=${live?.update} /><${Safe} quiet when=${[live]}><${Island} live=${live} onOpen=${go} /><//></header>
     ${offline && html`<div class="offline" role="status">The app’s background part stopped. What you see may be old. Trying to reconnect.</div>`}
     <main id="main" ref=${main} tabindex="-1" data-tab=${tab} key=${tab}><${Safe} when=${[id, state.data, live]}><${View} state=${state.data} reloadState=${state.reload} id=${id} query=${route.query} live=${live} /><//></main>
-    <${Toasts} />`;
+    <${Viewer} /><${Toasts} />`;
 }
 
 // A file that misses a message box must not replace the page.

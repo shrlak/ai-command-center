@@ -16,10 +16,16 @@ export function apart(text) {
 const src = (p) => `/api/attachment?path=${encodeURIComponent(p)}`;
 
 function Picture({ path }) {
-  const [open, setOpen] = useState(false), [gone, setGone] = useState(false);
+  const [gone, setGone] = useState(false);
   if (gone) return html`<${Name} name=${nameOf(path)} />`;
-  return html`<button type="button" class="shot pressable" aria-label=${`Open ${nameOf(path)}`} onClick=${() => setOpen(true)}><img src=${src(path)} alt="" loading="lazy" onError=${() => setGone(true)} /></button>
-    ${open && html`<${Sheet} wide title=${nameOf(path)} onClose=${() => setOpen(false)}><img class="shot-large" src=${src(path)} alt=${nameOf(path)} /><//>`}`;
+  return html`<button type="button" class="shot pressable" aria-label=${`Open ${nameOf(path)}`} onClick=${() => look?.(path)}><img src=${src(path)} alt="" loading="lazy" onError=${() => setGone(true)} /></button>`;
+}
+let look = null;
+/** The picture you opened. It's drawn once for the whole app, so it stays open when the chat behind it changes. */
+export function Viewer() {
+  const [path, set] = useState(null), close = () => set(null);
+  useEffect(() => { look = set; addEventListener('hashchange', close); return () => { look = null; removeEventListener('hashchange', close); }; }, []);
+  return path && html`<${Sheet} wide title=${nameOf(path)} onClose=${close}><img class="shot-large" src=${src(path)} alt=${nameOf(path)} /><//>`;
 }
 const Name = ({ name, children }) => html`<span class="file" title=${name}><${Icon} name="file" size=${18} /><span class="cut">${name}</span>${children}</span>`;
 /** Under your message. */
