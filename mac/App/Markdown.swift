@@ -121,7 +121,7 @@ struct Inline: View {
     let text: String, size: CGFloat
     init(_ t: String, size: CGFloat) { text = t; self.size = size }
     var body: some View {
-        let f = Formulas.shared; _ = f.drawn
+        let f = Formulas.shared; let _ = f.drawn
         Inline.make(text, size).font(.system(size: size)).lineSpacing(size * 0.22).fixedSize(horizontal: false, vertical: true)
     }
     static func make(_ s: String, _ size: CGFloat) -> Text {

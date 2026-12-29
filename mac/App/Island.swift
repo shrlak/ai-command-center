@@ -7,7 +7,7 @@ struct Turn<Content: View>: View {
     var body: some View { TimelineView(.periodic(from: .distantPast, by: sessions.count > 1 ? 6 : 3600)) { t in content(sessions.isEmpty ? nil : sessions[Int(t.date.timeIntervalSinceReferenceDate / 6) % sessions.count]) } }
 }
 struct SessionFace: View { let s: JSON; var size: CGFloat = 34; var body: some View { let who = s.providers.list.map(\.str); if s.kind.str == "group" { GroupAvatar(ais: who.isEmpty ? Store.order : who, size: size) } else { Avatar(ai: who.first ?? "claude", size: size) } } }
-extension JSON { var route: Route { kind.str == "group" ? .group(self["id"].str) : .chat(self["id"].str) } }
+extension JSON { var route: Route { self["kind"].str == "group" ? .group(self["id"].str) : .chat(self["id"].str) } }
 
 struct Island: View {
     let width: CGFloat

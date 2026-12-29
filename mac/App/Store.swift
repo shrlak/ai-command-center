@@ -38,9 +38,14 @@ struct Picture: Identifiable { let id: String }
 
     let state = Feed("settings", "limits", "projects", "chats", "rooms"), live = Feed("live", "chats", "limits", "rooms", "room", "room-message", "settings"), updates = Feed("updates", "settings")
     /// The last minutes of this Mac's memory and network, and the newest reading.
-    private(set) var readings: [JSON] = [], now = JSON.null, macName = "This Mac"
-    var toasts: [Toast] = [], picture: Picture?
-    var problem: String?, ready = false, offline = false
+    private(set) var readings: [JSON] = []
+    private(set) var now = JSON.null
+    private(set) var macName = "This Mac"
+    var toasts: [Toast] = []
+    var picture: Picture?
+    var problem: String?
+    var ready = false
+    var offline = false
 
     var s: JSON { state.data ?? .null }
     var l: JSON { live.data ?? .null }

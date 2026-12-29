@@ -23,7 +23,15 @@ struct Composer<Tools: View>: View {
     var onStop: () -> Void = {}
     let onSend: (String, [String]) async throws -> Void
     @ViewBuilder var tools: Tools
-    @State private var text = "", height: CGFloat = 22, tray: Tray?, busy = false, error: String?, over = false, at: At?, focus = 0, loaded: String?
+    @State private var text = ""
+    @State private var height: CGFloat = 22
+    @State private var tray: Tray?
+    @State private var busy = false
+    @State private var error: String?
+    @State private var over = false
+    @State private var at: At?
+    @State private var focus = 0
+    @State private var loaded: String?
     private struct At { let sign: Character, word: String, range: NSRange; var pick = 0 }
     private struct Match: Identifiable { let name: String, about: String, ais: [String]; var id: String { name } }
     @State private var box = Box()

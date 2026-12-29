@@ -7,7 +7,11 @@ import WebKit
     /// Goes up when new formulas are drawn, so that the texts with them are drawn again.
     private(set) var drawn = 0
     struct Shape { let image: NSImage, below: CGFloat }
-    @ObservationIgnored private var shapes: [String: Shape?] = [:], line: [(key: String, tex: String, block: Bool)] = [], web: WKWebView?, ready = false, busy = false
+    @ObservationIgnored private var shapes: [String: Shape?] = [:]
+    @ObservationIgnored private var line: [(key: String, tex: String, block: Bool)] = []
+    @ObservationIgnored private var web: WKWebView?
+    @ObservationIgnored private var ready = false
+    @ObservationIgnored private var busy = false
 
     func shape(_ tex: String, _ block: Bool) -> Shape? {
         let k = (block ? "b" : "i") + tex
@@ -44,7 +48,7 @@ import WebKit
 struct FormulaView: View {
     let tex: String, size: CGFloat
     var body: some View {
-        let f = Formulas.shared; _ = f.drawn
+        let f = Formulas.shared; let _ = f.drawn
         if let s = f.shape(tex, true) { let k = size / 15; ScrollView(.horizontal, showsIndicators: false) { Image(nsImage: s.image).resizable().renderingMode(.template).frame(width: s.image.size.width * k, height: s.image.size.height * k) }.accessibilityLabel(Mark.written(tex)) }
         else { Text(Mark.written(tex)).italic().font(.system(size: size)) }
     }

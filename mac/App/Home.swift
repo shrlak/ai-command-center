@@ -50,7 +50,10 @@ struct ChatLine: View { let c: JSON; var body: some View { Line(title: c.title.s
 
 struct HomePage: View {
     @Environment(Store.self) private var store
-    @State private var waiting = Feed("chats"), rooms = Feed("rooms", "room", "room-message"), usage = Feed("chats", "room-message"), seats: [JSON]?
+    @State private var waiting = Feed("chats")
+    @State private var rooms = Feed("rooms", "room", "room-message")
+    @State private var usage = Feed("chats", "room-message")
+    @State private var seats: [JSON]?
     private static let count = ["", "One", "Two", "Three", "Four", "Five", "Six", "Seven", "Eight", "Nine"]
     private func word(_ n: Int) -> String { n < 10 ? HomePage.count[n] : String(n) }
 
