@@ -29,7 +29,7 @@ enum Eyes {
             var deeper = depth
             // A screen reader doesn't stop at things that are only there to hold others.
             if yes(o, "isAccessibilityElement") != false || o is NSWindow {
-                let about = ask(o, "accessibilityLabel") as? String ?? "", title = ask(o, "accessibilityTitle") as? String ?? "", v = ask(o, "accessibilityValue")
+                let about = ask(o, "accessibilityLabel") as? String ?? "", name = ask(o, "accessibilityTitle"), title = name as? String ?? (name as? NSAttributedString)?.string ?? "", v = ask(o, "accessibilityValue")
                 let role = (ask(o, "accessibilityRole") as? String ?? "").replacingOccurrences(of: "AX", with: "")
                 let value = (v as? String) ?? (v as? NSAttributedString)?.string ?? (v as? NSNumber).map { "\($0)" } ?? ""
                 out.append(Seen(role: role, label: about.isEmpty ? title : about, value: value, frame: frame(o), depth: depth, on: yes(o, "isAccessibilityEnabled") ?? true, chosen: yes(o, "isAccessibilitySelected") ?? false, element: o)); deeper += 1
