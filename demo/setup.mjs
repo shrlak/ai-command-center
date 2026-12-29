@@ -309,6 +309,8 @@ export async function prepare({ dir = ownFolder(), live = true } = {}) {
   const past = Array.from({ length: 149 }, (_, i) => now - (149 - i) * 2000);
   remember(past.map((t) => { const a = numbers(t - 2000), b = numbers(t); return { at: t, used: (b.app + b.wired + b.compressed) / b.total, pressure: 100 - available(b), level: 'normal', down: (b.down - a.down) / 2, up: (b.up - a.up) / 2 }; }));
 
+  if (process.env.ACC_DEMO_MANY) await (await import('./many.mjs')).default(Number(process.env.ACC_DEMO_MANY), now);
+
   if (live) {
     // A chat from a phone, arriving through the connector of each website.
     mail.note({ ai: 'claude', chat: 'samplenote1', title: 'Questions for the thermodynamics exam', you: 'Make 10 practice questions on entropy, from easy to hard.', reply: 'Here are 10 questions with short answers. The last three combine entropy with the second law, like last year’s exam.\n\nWant me to quiz you one at a time?', at: now - 95 * MIN });

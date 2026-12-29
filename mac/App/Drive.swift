@@ -74,6 +74,7 @@ enum Drive {
         case "pick": guard let s = await find(j) else { return ["ok": false, "why": "not there"] }; return await pick(j.item.list.map(\.str), s)
         case "items": guard let s = await find(j) else { return ["ok": false, "why": "not there"] }; return await items(s)
         case "use": return use()
+        case "scroll": return scroll(NSPoint(x: j.x.double ?? 0, y: j.y.double ?? 0), to: j.to.str)
         case "attach": NotificationCenter.default.post(name: .attach, object: j.box.str, userInfo: ["files": j.files.list.map { URL(filePath: $0.str) }]); return ["ok": true]
         case "close": NSApp.windows.first { $0.isVisible && $0 != stage && $0.title.contains(j.title.str) }?.performClose(nil); return ["ok": true]
         case "front": front = j.on.isTrue; System.shared.arrange(); return ["ok": true]
@@ -86,6 +87,16 @@ enum Drive {
         }
     }
     private static func row(_ s: Seen) -> [String: Any] { ["role": s.role, "label": s.label, "value": s.value, "on": s.on, "chosen": s.chosen, "x": s.frame.minX, "y": s.frame.minY, "w": s.frame.width, "h": s.frame.height, "depth": s.depth] }
+    /// Scrolls what lies at a point of the window (from its top left corner) to its start or end, and says how far down it is and how tall.
+    private static func scroll(_ at: NSPoint, to: String) -> [String: Any] {
+        guard let root = stage?.contentView else { return ["ok": false] }
+        func all(_ v: NSView) -> [NSScrollView] { ((v as? NSScrollView).map { [$0] } ?? []) + v.subviews.flatMap(all) }
+        let p = NSPoint(x: at.x, y: root.bounds.height - at.y)
+        guard let v = all(root).filter({ $0.convert($0.bounds, to: root).contains(root.isFlipped ? at : p) }).max(by: { $0.bounds.width > $1.bounds.width }), let d = v.documentView else { return ["ok": false] }
+        let most = max(0, d.bounds.height - v.contentView.bounds.height), y = to == "end" ? (d.isFlipped ? most : 0) : to == "start" ? (d.isFlipped ? 0 : most) : v.contentView.bounds.origin.y
+        if !to.isEmpty { v.contentView.scroll(to: NSPoint(x: 0, y: y)); v.reflectScrolledClipView(v.contentView) }
+        return ["ok": true, "y": v.contentView.bounds.origin.y, "tall": d.bounds.height, "shows": v.contentView.bounds.height]
+    }
     /// Seconds of processor time so far, and the memory in MB as Activity Monitor counts it.
     private static func use() -> [String: Any] {
         var r = rusage(); getrusage(RUSAGE_SELF, &r)
