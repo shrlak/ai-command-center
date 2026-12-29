@@ -5,6 +5,8 @@ import SwiftUI
 enum Drive {
     static let on = Engine.demo && CommandLine.arguments.contains("--drive")
     private static var stage: NSWindow?
+    /// Whether the app counts as the one you're using.
+    static var front = on
 
     static func start() {
         guard on else { return }
@@ -71,6 +73,7 @@ enum Drive {
         case "key": return key(j.key.str, j.mods.list.map(\.str), j.window.string)
         case "pick": guard let s = await find(j) else { return ["ok": false, "why": "not there"] }; return await pick(j.item.list.map(\.str), s)
         case "items": guard let s = await find(j) else { return ["ok": false, "why": "not there"] }; return await items(s)
+        case "front": front = j.on.isTrue; System.shared.arrange(); return ["ok": true]
         case "windows": return ["windows": NSApp.windows.filter(\.isVisible).map { ["title": $0.title, "kind": "\(Swift.type(of: $0))", "x": $0.frame.minX, "y": $0.frame.minY, "w": $0.frame.width, "h": $0.frame.height, "alpha": $0.alphaValue] as [String: Any] }]
         case "about": return ["about": Eyes.look().filter { $0.role == j.role.str && $0.label.isEmpty }.prefix(6).map { s in
             let names = ["Label", "Title", "Value", "Help", "ValueDescription", "RoleDescription", "Identifier", "TitleUIElement", "AttributedLabel", "Children", "ChildrenInNavigationOrder", "CustomContent", "Subrole", "Parent", "LinkedUIElements"]
@@ -129,7 +132,7 @@ enum Drive {
         var m = nearest(NSPopUpButton.self, s.frame)?.menu
         if m == nil, RunLoop.main.currentMode == .eventTracking, caughtAt == s.label { m = caught }
         caughtAt = s.label
-        if m == nil { caught = nil; if s.role == "MenuButton" { Eyes.press(s) } else { _ = Eyes.menu(s) }; for _ in 0..<10 where caught == nil || tracking > 0 || RunLoop.main.currentMode == .eventTracking { nudge(); try? await Task.sleep(for: .milliseconds(50)) }; m = caught }
+        if m == nil { caught = nil; if ["MenuButton", "PopUpButton"].contains(s.role) { Eyes.press(s) } else { _ = Eyes.menu(s) }; for _ in 0..<10 where caught == nil || tracking > 0 || RunLoop.main.currentMode == .eventTracking { nudge(); try? await Task.sleep(for: .milliseconds(50)) }; m = caught }
         if let m { m.delegate?.menuNeedsUpdate?(m); m.delegate?.menuWillOpen?(m); m.update() }
         return m
     }

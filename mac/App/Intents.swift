@@ -116,7 +116,9 @@ struct PlansLeft: AppIntent {
 nonisolated struct ChatEntity: AppEntity {
     static let typeDisplayRepresentation: TypeDisplayRepresentation = "Chat"
     static let defaultQuery = ChatSearch()
-    let id: String, title: String, about: String
+    let id: String
+    let title: String
+    let about: String
     var displayRepresentation: DisplayRepresentation { DisplayRepresentation(title: "\(title)", subtitle: "\(about)") }
 }
 nonisolated struct ChatSearch: EntityStringQuery {

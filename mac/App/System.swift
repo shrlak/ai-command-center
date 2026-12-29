@@ -72,7 +72,7 @@ import UserNotifications
     /// A chat that has a window of its own opens there.
     func open(_ to: Route?) { if let to, Windows.shared.forward(to) { return }; Main.shared?.open(to) }
     /// The main window is what you're looking at.
-    var inFront: Bool { guard NSApp.isActive || Drive.on, !Quick.shared.isKey, Windows.shared.front == nil, let w = Main.shared?.window else { return false }; return w.isVisible && !w.isMiniaturized }
+    var inFront: Bool { guard NSApp.isActive || Drive.front, !Quick.shared.isKey, Windows.shared.front == nil, let w = Main.shared?.window else { return false }; return w.isVisible && !w.isMiniaturized }
     /// After anything about the windows, the displays or the settings has changed. Several changes in a row count once.
     func arrange() {
         guard started, !arranging else { return }

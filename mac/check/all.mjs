@@ -109,7 +109,7 @@ check('chats: hand over to another AI', async (a) => {
   await a.press('Hand to ChatGPT'); await a.until(async () => (await chats(a)).length > n, 'a new chat', 20e3); await a.sees({ role: 'Heading', label: /^ChatGPT/ }); await quiet(a);
 });
 check('chats: a second one next to it, and both answer', async (a) => {
-  const one = await chat(a, 'Rename the calibration constants'), two = await chat(a, 'One file for each week'); await a.go(`#/chats/${encodeURIComponent(one.id)}?beside=${encodeURIComponent(two.id)}`);
+  const one = await chat(a, 'Rename the calibration constants'), two = await chat(a, 'One file for each week'); await a.go(`#/chats/${encodeURIComponent(one.id)}?beside=${encodeURIComponent(`chats/${two.id}`)}`);
   await a.sees({ role: 'Heading', label: new RegExp(esc(one.title)) }); await a.sees({ role: 'Heading', label: new RegExp(esc(two.title)) }); const n = [one, two].map(async (c) => (await a.api(`chat?id=${encodeURIComponent(c.id)}`)).messages.length), [x, y] = await Promise.all(n);
   await a.type('Message Claude', 'First side?'); await a.press('Send', { nth: 0 }); await a.type('Message ChatGPT', 'Second side?'); await a.press('Send', { nth: 1 });
   for (const [c, k] of [[one, x], [two, y]]) await a.until(async () => { const d = await a.api(`chat?id=${encodeURIComponent(c.id)}`); return d.messages.length >= k + 2 && !d.turns?.length; }, `the answer in “${c.title}”`, 20e3);
@@ -140,7 +140,7 @@ check('usage: days, table and one AI', async (a) => {
   await a.press('Show table'); await a.sees({ role: 'StaticText', value: 'Total' }); await a.press('Show chart'); await a.press('Grok'); await a.until(async () => (await a.look()).route === '#/usage/grok', 'Grok'); await a.press('All AIs');
 });
 check('settings: a quiet time comes and goes', async (a) => {
-  await a.go('#/settings/notifications'); const n = (await settings(a)).notify.quiet?.length ?? 0; await a.press('Add a quiet time'); await a.press('Save quiet time'); await a.until(async () => (await settings(a)).notify.quiet.length > n, 'the quiet time');
+  await a.go('#/settings/notifications'); const n = (await settings(a)).notify.quiet?.length ?? 0; await a.press('Add a quiet time'); await a.press('Monday'); await a.press('Save quiet time'); await a.until(async () => (await settings(a)).notify.quiet.length > n, 'the quiet time');
   await a.press('Remove', { part: true, role: 'Button' }); await a.until(async () => (await settings(a)).notify.quiet.length === n, 'gone');
 });
 check('settings: light, dark and like the Mac', async (a) => {
@@ -153,8 +153,9 @@ check('quick question: asked and answered in the small window', async (a) => {
   await a.go('#/home'); const n = (await chats(a)).length + (await a.api('rooms')).length; await a.menu('File', 'Quick Question'); await a.sees({ role: 'TextArea', label: /^Ask / }); await a.press('Claude', { role: 'Button' }); await a.type('Ask Claude', 'How long is one Mars day?'); await a.press('Send', { nth: 1 });
   await a.until(async () => (await chats(a)).length + (await a.api('rooms')).length > n, 'the new chat', 20e3); await a.sees({ role: 'StaticText', value: 'How long is one Mars day?' }); await a.key('escape', [], 'Floating');
 });
-check('widget: a ring for every AI', async (a) => {
-  await a.api('settings', { ui: { widget: true } }); await a.until(async () => (await a.ask({ do: 'windows' })).windows.some((w) => /widget/.test(w.title)), 'the widget'); await a.api('settings', { ui: { widget: false } }); await a.until(async () => !(await a.ask({ do: 'windows' })).windows.some((w) => /widget/.test(w.title)), 'no widget'); await a.api('settings', { ui: { widget: true } });
+check('widget: there while you’re in another app, gone here and when it’s off', async (a) => {
+  const there = async () => (await a.ask({ do: 'windows' })).windows.some((w) => /widget/.test(w.title)); await a.api('settings', { ui: { widget: true } }); yes(!(await there()), 'it covers the app itself');
+  await a.ask({ do: 'front', on: false }); await a.until(there, 'the widget'); await a.api('settings', { ui: { widget: false } }); await a.until(async () => !(await there()), 'no widget'); await a.api('settings', { ui: { widget: true } }); await a.until(there, 'the widget again'); await a.ask({ do: 'front', on: true }); await a.until(async () => !(await there()), 'the app in front again');
 });
 
 // ---- Settings ----
