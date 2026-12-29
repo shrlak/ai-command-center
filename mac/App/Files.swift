@@ -9,7 +9,10 @@ struct Added: Identifiable, Equatable { let id = UUID(); let name: String; var p
 @Observable final class Tray {
     private(set) var files: [Added] = []
     private let key: String
-    init(_ draft: String) { key = "files-\(draft)"; files = (UserDefaults.standard.string(forKey: key).flatMap { JSON(data: Data($0.utf8)) }?.list ?? []).compactMap { f in f.path.string.map { Added(name: f.name.str, path: $0, image: f.image.isTrue) } } }
+    @ObservationIgnored private static var open: [String: Tray] = [:]
+    /// One box for each chat, also while you're on another page: what's still being added goes on there.
+    static func of(_ draft: String) -> Tray { if let t = open[draft] { return t }; let t = Tray(draft); open[draft] = t; return t }
+    private init(_ draft: String) { key = "files-\(draft)"; files = (UserDefaults.standard.string(forKey: key).flatMap { JSON(data: Data($0.utf8)) }?.list ?? []).compactMap { f in f.path.string.map { Added(name: f.name.str, path: $0, image: f.image.isTrue) } } }
     var busy: Bool { files.contains { $0.path == nil && $0.error == nil } }
     func add(_ urls: [URL]) {
         for u in urls.prefix(20 - files.count) {

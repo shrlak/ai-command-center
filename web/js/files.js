@@ -36,9 +36,10 @@ let count = 0;
 export function useFiles(kept) {
   const [files, set] = useState(() => { try { return (JSON.parse((kept && localStorage[kept]) || '[]')).map((f) => ({ ...f, key: ++count })); } catch { return []; } });
   const now = useRef(files); now.current = files;
-  const put = (list) => { now.current = list; set(list); };
+  // Kept at once, not after the next drawing: you may already be on another page then.
+  const keep = (list) => { if (!kept) return; const done = list.filter((f) => f.path).map(({ name, path, image }) => ({ name, path, image })); if (done.length) localStorage[kept] = JSON.stringify(done); else delete localStorage[kept]; };
+  const put = (list) => { now.current = list; keep(list); set(list); };
   const patch = (key, p) => put(now.current.map((f) => (f.key === key ? { ...f, ...p } : f)));
-  useEffect(() => { if (!kept) return; const done = files.filter((f) => f.path).map(({ name, path, image }) => ({ name, path, image })); if (done.length) localStorage[kept] = JSON.stringify(done); else delete localStorage[kept]; }, [files]);
   return {
     files, busy: files.some((f) => !f.path && !f.error),
     add: (list) => {
