@@ -194,6 +194,8 @@ Long chats and groups have a button that sums them up in a few points. Apple's o
 
 ⇧⌘N, or a right click on a chat, opens it in a window of its own. The pin keeps that window above all others. When you open the app again, the windows are back where they were.
 
+**⌘+** and **⌘−** make the words in chats and groups bigger or smaller, and ⌥⌘0 brings back the usual size.
+
 ### Handing a chat to another AI
 
 The arrow at the top of a chat gives it to another AI, or to a group. The other one reads the whole chat and goes on in a new one, in the same folder. The first chat stays as it is. The AI with the most left on its plan is suggested, and if a plan runs out, the button is right there.

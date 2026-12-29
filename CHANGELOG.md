@@ -12,7 +12,7 @@ The app shows the part for its next version under "What's new". Every version ne
 - Your chats in Spotlight, and Siri and Shortcuts can ask an AI, start a group or say what's left on your plans
 - The quick question picks the AI with the most left by itself, and takes a part of the screen or words you selected in another app
 - Quiet during calendar events, such as classes
-- ChatGPT chats connected both ways: what you write here goes into the real chat, and its answer comes back. A small mark in the list shows which ones
+- ChatGPT chats can go both ways: what you write here goes into the real chat, and its answer comes back. Settings, Sync shows how to turn it on, and a small mark in the list shows which chats have it
 - What you started to write and didn't send stands in the chat list
 - Files you added to a message are still there when you change pages quickly
 - ⌘+ and ⌘− make the words in chats and groups bigger or smaller
