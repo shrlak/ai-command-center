@@ -286,7 +286,7 @@ private struct OptionRow<End: View>: View {
     var body: some View {
         let layout = wide ? AnyLayout(HStackLayout(alignment: top ? .top : .center, spacing: 16)) : AnyLayout(VStackLayout(alignment: .leading, spacing: 9))
         layout {
-            AtMost(250) { VStack(alignment: .leading, spacing: 2) { Text(name); if !text.isEmpty { Text(text).font(.system(size: 12.5)).quiet().fixedSize(horizontal: false, vertical: true) } } }.accessibilityElement(children: .combine)
+            AtMost(300) { VStack(alignment: .leading, spacing: 2) { Text(name); if !text.isEmpty { Text(text).font(.system(size: 12.5)).quiet().fixedSize(horizontal: false, vertical: true) } } }.accessibilityElement(children: .combine)
             end.frame(maxWidth: .infinity, alignment: wide ? .trailing : .leading)
         }.padding(.vertical, 11).frame(minHeight: 58).overlay(alignment: .bottom) { Divider() }
     }
