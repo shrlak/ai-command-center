@@ -1,6 +1,7 @@
 // For checking the app: "--demo --drive" runs it out of sight, and a test tells it line by line what to press and type. It only works with the sample data.
 import AppKit
 import SwiftUI
+import UniformTypeIdentifiers
 
 enum Drive {
     static let on = Engine.demo && CommandLine.arguments.contains("--drive")
@@ -82,6 +83,7 @@ enum Drive {
         case "attach": NotificationCenter.default.post(name: .attach, object: j.box.str, userInfo: ["files": j.files.list.map { URL(filePath: $0.str) }]); return ["ok": true]
         case "drag": if j.label.string != nil { guard let s = await find(j) else { return ["ok": false, "why": "not there"] }; return drag(j, over: s.frame) }; return drag(j)
         case "drop": return drop(j.away.isTrue)
+        case "paste": guard let s = await find(j), let v = nearest(NSTextView.self, s.frame) else { return ["ok": false, "why": "no text box there"] }; v.window?.makeFirstResponder(v); v.paste(nil); return ["ok": true]
         case "land": NotificationCenter.default.post(name: .land, object: j.to.str, userInfo: ["right": j.right.isTrue]); return ["ok": true]
         case "close": NSApp.windows.first { $0.isVisible && $0 != stage && $0.title.contains(j.title.str) }?.performClose(nil); return ["ok": true]
         case "adjust": guard let s = await find(j) else { return ["ok": false, "why": "not there"] }; return ["ok": Eyes.move(s, up: j.up.isTrue)]
@@ -147,8 +149,10 @@ enum Drive {
         if dragged == nil { b.clearContents(); if files.isEmpty { b.setString(j.text.str, forType: .string) } else { b.writeObjects(files) } }
         let at = f.map { w.convertPoint(fromScreen: NSPoint(x: $0.midX, y: (NSScreen.screens.first?.frame.height ?? 0) - $0.midY)) } ?? NSPoint(x: j.x.double ?? 0, y: root.bounds.height - (j.y.double ?? 0)), types = Set(b.types ?? [])
         // The view furthest in that takes this kind of thing, as macOS looks for it.
-        func under(_ v: NSView) -> NSView? { guard !v.isHidden, v.convert(v.bounds, to: nil).contains(at) else { return nil }; for s in v.subviews.reversed() { if let t = under(s) { return t } }; return types.isDisjoint(with: v.registeredDraggedTypes) ? nil : v }
-        guard let v = under(root) else { dragged?.to.draggingExited(dragged?.what); dragged = nil; return ["ok": true, "takes": 0, "why": "nothing there takes it"] }
+        let kinds = types.compactMap { UTType($0.rawValue) }; var asked: [String] = []
+        func takes(_ v: NSView) -> Bool { let l = v.registeredDraggedTypes; if !l.isEmpty { asked.append("\(Swift.type(of: v)): \(l.map(\.rawValue).joined(separator: " "))") }; return l.contains { t in types.contains(t) || UTType(t.rawValue).map { u in kinds.contains { $0.conforms(to: u) } } == true } }
+        func under(_ v: NSView) -> NSView? { guard !v.isHidden, v.convert(v.bounds, to: nil).contains(at) else { return nil }; for s in v.subviews.reversed() { if let t = under(s) { return t } }; return takes(v) ? v : nil }
+        guard let v = under(root.superview ?? root) else { dragged?.to.draggingExited(dragged?.what); dragged = nil; return ["ok": true, "takes": 0, "why": "nothing there takes it", "dragged": types.map(\.rawValue), "asked": asked] }
         let d = Drag(w, at, b); if let was = dragged, was.to != v { was.to.draggingExited(was.what) }
         if dragged?.to != v { _ = v.draggingEntered(d) }; dragged = (d, v); return ["ok": true, "takes": Int(v.draggingUpdated(d).rawValue), "view": "\(Swift.type(of: v))"]
     }

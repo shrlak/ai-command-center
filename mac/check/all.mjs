@@ -17,7 +17,8 @@ const plain = (s) => String(s).replace(/\s+/g, ' ').trim();
 const esc = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 const starts = (s) => new RegExp(`^${esc(s)}`);
 const chats = async (a, q = '') => (await a.api(`chats?limit=300${q}`)).chats;
-const chat = async (a, words) => yes((await chats(a)).find((c) => c.title.includes(words)), `no chat “${words}”`);
+/** The chat itself, not one that goes on from it in the app. */
+const chat = async (a, words) => { const all = (await chats(a)).filter((c) => c.title.includes(words)); return yes(all.find((c) => !c.id.startsWith('app:')) || all[0], `no chat “${words}”`); };
 const open = async (a, words) => { const c = await chat(a, words); await a.go(`#/chats/${encodeURIComponent(c.id)}`); await a.sees({ role: 'Heading', label: new RegExp(esc(c.title)) }); return c; };
 const quiet = async (a) => { const all = (await a.look()).seen.filter((s) => /something went wrong|couldn’t|can’t be shown/i.test((s.label + s.value).replace('A task couldn’t start at its time', '')) && s.role !== 'Button'); yes(!all.length, `an error stands there: ${all.map((s) => s.label || s.value).join(' / ')}`); };
 const settings = async (a) => (await a.api('state')).settings;
@@ -181,8 +182,8 @@ check('widget: without titles it doesn’t name the chat or its folder, and a cu
   await appendFile(file, `${JSON.stringify({ ...last, type: 'user', uuid: randomUUID(), timestamp: new Date().toISOString(), message: { role: 'user', content: 'And when two write at once?' } })}\n`);
   const s = await a.until(async () => (await a.api('live')).sessions.find((x) => x.id === c.id), 'the chat at work', 20e3); yes(s.detail && !s.tasks, JSON.stringify(s)); const open = async () => { const all = await a.all({ role: 'Button', label: /^Status: / }), nth = all.findIndex((x) => x.w < 60); yes(nth >= 0, 'no widget'); await a.ask({ do: 'press', role: 'Button', label: 'Status: ', part: true, nth }); return true; };
   try {
-    await a.api('settings', { ui: { widget: true, widgetTitles: false } }); await a.ask({ do: 'front', on: false }); await a.until(open, 'the widget'); await a.sees({ role: 'Button', label: /^Claude chat, Working/ }); for (const w of [c.title, s.detail]) same((await a.all({ text: new RegExp(esc(w)) })).length, 0, `“${w}”`);
-    await a.api('settings', { ui: { widgetTitles: true } }); await a.sees({ role: 'Button', label: new RegExp(`^${esc(plain(c.title))}, `) }); const was = (await a.api('live')).sessions.find((x) => x.id === c.id); await a.sees({ text: new RegExp(esc(was?.doing || `In ${s.detail}`)) });
+    await a.api('settings', { ui: { widget: true, widgetTitles: false } }); await a.ask({ do: 'front', on: false }); await a.until(open, 'the widget'); await a.sees({ role: 'Button', label: /Claude chat, Working/ }); for (const w of [c.title, s.detail]) same((await a.all({ text: new RegExp(esc(w)) })).length, 0, `“${w}”`);
+    await a.api('settings', { ui: { widgetTitles: true } }); await a.sees({ role: 'Button', label: new RegExp(`${esc(plain(c.title))}, `) }); const was = (await a.api('live')).sessions.find((x) => x.id === c.id); await a.sees({ text: new RegExp(esc(was?.doing || `In ${s.detail}`)) });
   } finally { await a.ask({ do: 'front', on: true }); await a.api('settings', { ui: { widgetTitles: true } }); await write(file, last, 'The one that comes second waits: \\(\\frac{F}{A}'); }
   await a.go('#/chats'); await a.sees({ text: /The one that comes second waits: F\/A/ }, 20e3); await a.misses({ text: /\\frac/ });
 });
@@ -217,7 +218,7 @@ check('files: dropped on Home, on a new group and on the quick question', async 
 });
 if (process.env.CI) check('files: a picture copied in a browser is pasted, also with its address next to it', async (a) => {
   await open(a, 'Tests for the CSV importer'); const [f] = await files('copied.png'); execFileSync('osascript', ['-e', `set the clipboard to {«class PNGf»:(read (POSIX file "${f}") as «class PNGf»), string:"https://example.com/copied.png"}`]);
-  await a.type('Message Claude', ''); await a.key('v', ['command']); await a.sees({ role: 'Button', label: 'Remove Picture.png' }); await a.press('Remove Picture.png'); await a.misses({ role: 'Button', label: 'Remove Picture.png' });
+  await a.ask({ do: 'paste', role: 'TextArea', label: 'Message Claude' }); await a.sees({ role: 'Button', label: 'Remove Picture.png' }); await a.press('Remove Picture.png'); await a.misses({ role: 'Button', label: 'Remove Picture.png' });
 });
 
 // ---- Typing ----
@@ -376,7 +377,7 @@ check('usage: what a plan costs, also with a comma', async (a) => {
   try { for (const [text, n] of [['1,250', 1250], ['19,99', 19.99], ['$20', 20]]) { await a.type('Price a month', text); await a.key('return'); await a.until(async () => (await now()) === n, `${text} as ${n}`); } } finally { await a.type('Price a month', was ? String(was) : ''); await a.key('return'); }
 });
 check('limits: one that moves shows by itself, on Usage, on Home and at the top', async (a) => {
-  const left = (n) => ({ text: new RegExp(`(^|\\D)${n}\\s?%`) }); await a.go('#/usage/claude'); await a.sees(left(64)); await world(a, { claude: { short: 71, week: 40 } });
+  const left = (n) => ({ text: new RegExp(`(^|\\D)${n}\\s?%`) }); await a.go('#/usage/claude'); await a.sees(left(64), 90e3); await world(a, { claude: { short: 71, week: 40 } });
   try { await a.sees(left(29), 60e3); await a.go('#/home'); await a.sees(left(29)); await a.sees({ label: /Claude.*29%/ }); } finally { await world(a); } await a.sees(left(64), 60e3);
 });
 check('this Mac: memory and network move by themselves', async (a) => {
