@@ -13,14 +13,14 @@ final class Floating: NSPanel {
         self.init(contentRect: NSRect(x: 0, y: 0, width: 40, height: 40), styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
         self.title = title; self.level = level; collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .ignoresCycle]
         isOpaque = false; backgroundColor = .clear; hasShadow = false; hidesOnDeactivate = false; isReleasedWhenClosed = false; isExcludedFromWindowsMenu = true; animationBehavior = .none
-        let host = FloatingHost(rootView: view); host.sizingOptions = []; contentView = host
+        let host = FloatingHost(rootView: AnyView(view)); host.sizingOptions = []; contentView = host
     }
     override func constrainFrameRect(_ r: NSRect, to s: NSScreen?) -> NSRect { r }
     override func sendEvent(_ e: NSEvent) { if e.type == .keyDown, onKey(e) { return }; super.sendEvent(e) }
     override func performKeyEquivalent(with e: NSEvent) -> Bool { if isKeyWindow, onKey(e) { return true }; return super.performKeyEquivalent(with: e) }
 }
-/// The first click counts, although another app is in front.
-private final class FloatingHost<Content: View>: NSHostingView<Content> { override func acceptsFirstMouse(for e: NSEvent?) -> Bool { true } }
+/// The first click counts, although another app is in front. Not generic: Swift 6.3 crashes while optimizing one that is.
+private final class FloatingHost: NSHostingView<AnyView> { override func acceptsFirstMouse(for e: NSEvent?) -> Bool { true } }
 
 /// One strip for each display.
 final class Widgets {
