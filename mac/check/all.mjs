@@ -105,9 +105,9 @@ check('home: a message starts a group', async (a) => {
 });
 check('home: since yesterday', async (a) => { await a.go('#/home'); await a.press('Since yesterday'); await a.sees({ role: 'Heading', label: /Since yesterday/ }); same((await a.look()).route, '#/home/today', 'the page'); await quiet(a); await a.go('#/home'); await a.misses({ role: 'Heading', label: /^Since yesterday/ }); });
 check('chats: what you started to write stands in the list, and is there again', async (a) => {
-  const one = await chat(a, 'Compare beam cross-sections'), text = `And in aluminium, ${Date.now() % 1e5}`; await a.go(`#/chats/${encodeURIComponent(one.id)}`); await a.type('Message ChatGPT', text); await open(a, 'One file for each week');
-  await a.sees({ role: 'Button', label: new RegExp(`Compare beam cross-sections.*Draft: ${esc(text)}`) }); await a.go(`#/chats/${encodeURIComponent(one.id)}`); await a.sees({ role: 'TextArea', value: text }); await a.misses({ role: 'Button', label: /Draft: / });
-  await a.type('Message ChatGPT', ''); await open(a, 'One file for each week'); await a.misses({ role: 'Button', label: /Draft: / });
+  const one = await chat(a, 'One file for each week'), text = `And for the holidays, ${Date.now() % 1e5}`; await a.go(`#/chats/${encodeURIComponent(one.id)}`); await a.type('Message ChatGPT', text); await open(a, 'Rename the calibration constants');
+  await a.sees({ role: 'Button', label: new RegExp(`One file for each week.*Draft: ${esc(text)}`) }); await a.go(`#/chats/${encodeURIComponent(one.id)}`); await a.sees({ role: 'TextArea', value: text }); await a.misses({ role: 'Button', label: /Draft: / });
+  await a.type('Message ChatGPT', ''); await open(a, 'Rename the calibration constants'); await a.misses({ role: 'Button', label: /Draft: / });
 });
 check('chats: hand over to another AI', async (a) => {
   await open(a, 'Rename the calibration constants'); const n = (await chats(a)).length; await a.press('Hand to another AI or a group'); await a.press((await a.sees({ role: 'Button', label: /^ChatGPT, .*(left|Ready)$/ })).label);
