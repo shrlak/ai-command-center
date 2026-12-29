@@ -165,7 +165,7 @@ export async function checkClaudeNow() {
 
 /** Whether an AI has a place in the app. */
 export const here = (id) => !PROVIDERS[id].optional || !!providerBin(id) || !!q('SELECT 1 FROM chats WHERE provider = ? LIMIT 1').get(id);
-/** The widget and the menu bar stay small: Grok gets its ring once there's something to show in it. */
+/** The widget stays small: Grok gets its ring once there's something to show in it. */
 export const ringed = (id) => !PROVIDERS[id].optional || (limitsFor(id).length > 0 && status[id]?.state !== 'missing');
 const view = (id) => ({ ...MEMBERS[id], status: statusOf(id) || { state: 'checking', models: modelsOf(id) }, limits: limitsFor(id) });
 export const overview = () => Object.fromEntries(Object.keys(PROVIDERS).map((id) => [id, { ...view(id), here: here(id) }]));

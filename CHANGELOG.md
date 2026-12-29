@@ -2,6 +2,10 @@
 
 The app shows the part for its next version under "What's new". Every version needs one.
 
+## 2.0.2
+
+- Nothing of the app stands in the menu bar at the top right any more, neither the icon nor the percentages. What it had is in the app, in the widget and in the menus: Quick Question is under File
+
 ## 2.0.1
 
 - Every chat stands in the list once. What's being worked on is at the top under Working now, and no longer a second time below

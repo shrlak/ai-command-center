@@ -84,7 +84,7 @@ function applySettings(b) {
   if (b.ui) {
     need(b.ui.appearance === undefined || ['auto', 'light', 'dark'].includes(b.ui.appearance), 'Unknown appearance.');
     need(b.ui.quick === undefined || QUICK.includes(b.ui.quick), 'Pick one of the shortcuts.');
-    patch.ui = Object.fromEntries(['appearance', 'widget', 'widgetTitles', 'widgetMac', 'menuBar', 'quick'].filter((k) => b.ui[k] !== undefined).map((k) => [k, k === 'appearance' || k === 'quick' ? b.ui[k] : !!b.ui[k]]));
+    patch.ui = Object.fromEntries(['appearance', 'widget', 'widgetTitles', 'widgetMac', 'quick'].filter((k) => b.ui[k] !== undefined).map((k) => [k, k === 'appearance' || k === 'quick' ? b.ui[k] : !!b.ui[k]]));
   }
   if (b.may !== undefined) { need(Object.hasOwn(MAY, b.may), 'Pick what the AIs may do.'); patch.may = b.may; }
   if (b.extras !== undefined) patch.extras = !!b.extras;
@@ -109,7 +109,7 @@ function applySettings(b) {
   if ('autoContinue' in patch) again.showAll();
 }
 
-/** Everything the always-visible widget and the menu bar show, in one small answer. */
+/** Everything the always-visible widget shows, in one small answer. */
 export function live() {
   const chats = listChats({ status: 'working', limit: 40 });
   const groups = rooms.listRooms().filter((r) => r.status === 'running').map((r) => ({ kind: 'group', id: r.id, title: r.title, detail: r.stage || 'Starting', doing: rooms.doing(r.id), providers: rooms.writing(r.id), tasks: null }));

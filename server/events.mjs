@@ -7,7 +7,7 @@ export function subscribe(res, kind = 'main') {
   res.on('close', () => clients.delete(res));
 }
 const listeners = new Set(), arrivals = new Set();
-/** For the parts of the app that aren't a page, such as the menu bar. */
+/** For the parts of the app that aren't a page, such as the Dock. */
 export const listen = (fn) => listeners.add(fn);
 export const onArrival = (fn) => arrivals.add(fn);
 /** Who is looking right now: 'main', 'widget' or null. */

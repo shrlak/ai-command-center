@@ -6,7 +6,7 @@ A Mac app that shows your Claude, ChatGPT, Gemini and Grok work in one place: ev
 
 You need macOS 13 or newer.
 
-1. Download `AI-Command-Center-2.0.1.dmg` from the newest release of this repository and open it.
+1. Download `AI-Command-Center-2.0.2.dmg` from the newest release of this repository and open it.
 2. Drag **AI Command Center** to Applications and open it there.
 
 You can also just open the app in the disk image's window. It then offers to move itself to Applications, and replaces an older version that is there, even one that is open. Your chats and settings stay. The app can only update itself from Applications.
@@ -19,10 +19,10 @@ gh release download --repo YOUR-NAME/ai-command-center --pattern '*.dmg' --dir ~
 
 ### With Terminal instead
 
-This builds the app on your own Mac. Download `ai-command-center-2.0.1.zip`, double-click it in Downloads to unpack it, then run this:
+This builds the app on your own Mac. Download `ai-command-center-2.0.2.zip`, double-click it in Downloads to unpack it, then run this:
 
 ```bash
-bash ~/Downloads/ai-command-center-2.0.1/install.sh
+bash ~/Downloads/ai-command-center-2.0.2/install.sh
 ```
 
 If macOS asks whether Terminal may open your Downloads folder, choose Allow.
@@ -39,7 +39,7 @@ open -n -a "AI Command Center" --args --demo
 
 ## Updates
 
-**Check for Updates…** in the app's menu and under the menu bar icon looks for new versions right away and says what it found. **Settings → Updates** has the same button, shows every version and has the switch. By itself, the app
+**Check for Updates…** in the app's menu looks for new versions right away and says what it found. **Settings → Updates** has the same button, shows every version and has the switch. By itself, the app
 
 - keeps Claude Code, Codex, Antigravity CLI and Grok Build current with each company's own update command, about once a day and never while one of them is writing a reply here. Tools that Homebrew installed show the command to run instead.
 - looks every few hours for a new version of itself, downloads it and builds it next to the running one. That's a few MB, because the app frame is taken from the installed app as long as it's the same.
@@ -176,7 +176,7 @@ Every chat has a message box. What happens when you write in it:
 
 **Stop** ends a reply at once. If a reply fails, your message stays, and you can send it again. While a chat is being worked on in another window, the app waits with yours, so the two don't get in each other's way.
 
-A blue dot in the list marks a reply you haven't read, and opening the chat takes it away. The number on the Chats tab, on the widget, in the menu bar and on the app's icon in the Dock counts the same replies. Under your newest message it says **Delivered**, then **Read** once the AI has picked it up.
+A blue dot in the list marks a reply you haven't read, and opening the chat takes it away. The number on the Chats tab, on the widget and on the app's icon in the Dock counts the same replies. Under your newest message it says **Delivered**, then **Read** once the AI has picked it up.
 
 If your plan runs out, your message waits and is answered by itself once the limit has reset. A chat from Terminal that stopped at the limit gets a button for this, **Continue at the reset**. Both work like in the groups, described below.
 
@@ -263,7 +263,7 @@ The widget shows the session in progress, what is left of each plan, and how ful
   - Claude, ChatGPT and Gemini, and Grok if you use it, each in a ring that gets shorter as you use the plan, with the percentage that's left beneath. A number on orange is running low. A number on red under a faded logo means that nothing is left until the limit resets. It's the limit of a few hours, unless less than 15% of the week is left and that's what stops you first.
   - Memory, with a ring and the percentage in use.
 
-Click it to see the details. Drag the strip anywhere: it settles at the edge when you let go near one, and each display remembers its place. **Settings → Widget** turns the strip off, hides chat titles, hides memory and network, or hides the percentages in the menu bar.
+Click it to see the details. Drag the strip anywhere: it settles at the edge when you let go near one, and each display remembers its place. **Settings → Widget** turns the strip off, hides chat titles, or hides memory and network.
 
 ## Quick question
 
@@ -277,7 +277,7 @@ Your Mac tells you when an AI has answered or needs your OK, when a limit is alm
 
 ## How long the limits last
 
-If a limit won't last until its reset at the pace of the last hours, **Home**, **Usage**, the widget's card and the menu bar say about when it runs out, and which AI has the most left.
+If a limit won't last until its reset at the pace of the last hours, **Home**, **Usage** and the widget's card say about when it runs out, and which AI has the most left.
 
 ## GitHub and Cloudflare
 
