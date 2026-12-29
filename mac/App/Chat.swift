@@ -433,7 +433,7 @@ private struct Listen: View {
     }
     private func step<V: View>(_ n: Int, _ title: String, @ViewBuilder _ more: () -> V) -> some View {
         HStack(alignment: .top, spacing: 12) {
-            Text("\(n)").font(.system(size: 12.5, weight: .semibold)).frame(width: 24, height: 24).background(Look.hush, in: Circle())
+            Text("\(n)").font(.system(size: 12.5, weight: .semibold)).frame(width: 24, height: 24).background(Look.fill, in: Circle())
             VStack(alignment: .leading, spacing: 6) { Text(title).fontWeight(.semibold); more() }
         }
     }
