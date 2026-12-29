@@ -103,10 +103,10 @@ check('home: a message starts a group', async (a) => {
   await a.go('#/home'); const n = (await a.api('rooms')).length, text = `Compare two pump sizes, round ${Date.now() % 1e5}`; await a.type('Message Claude, ChatGPT and Gemini', text); await a.press('Send');
   await a.until(async () => (await a.api('rooms')).length > n && (await a.look()).route.startsWith('#/groups/'), 'the group'); await a.sees({ role: 'StaticText', value: text });
 });
-check('home: since yesterday', async (a) => { await a.go('#/home'); await a.press('Since yesterday'); await a.sees({ role: 'Heading', label: /Since yesterday/ }); await quiet(a); await a.press('Close'); await a.misses({ role: 'Heading', label: /^Since yesterday/ }); });
+check('home: since yesterday', async (a) => { await a.go('#/home'); await a.press('Since yesterday'); await a.sees({ role: 'Heading', label: /Since yesterday/ }); same((await a.look()).route, '#/home/today', 'the page'); await quiet(a); await a.go('#/home'); await a.misses({ role: 'Heading', label: /^Since yesterday/ }); });
 check('chats: hand over to another AI', async (a) => {
-  await open(a, 'Rename the calibration constants'); const n = (await chats(a)).length; await a.press('Hand to another AI or a group'); await a.press('ChatGPT', { role: 'Button', nth: 0, sheet: true });
-  await a.press('Hand over'); await a.until(async () => (await chats(a)).length > n, 'a new chat', 20e3); await a.sees({ role: 'Heading', label: /^ChatGPT/ }); await quiet(a);
+  await open(a, 'Rename the calibration constants'); const n = (await chats(a)).length; await a.press('Hand to another AI or a group'); await a.press('ChatGPT, ', { role: 'Button', part: true, nth: (await a.all({ role: 'Button', label: /ChatGPT, / })).findIndex((x) => /^ChatGPT, .*(left|Ready)$/.test(x.label)) });
+  await a.press('Hand to ChatGPT'); await a.until(async () => (await chats(a)).length > n, 'a new chat', 20e3); await a.sees({ role: 'Heading', label: /^ChatGPT/ }); await quiet(a);
 });
 check('chats: a second one next to it, and both answer', async (a) => {
   const one = await chat(a, 'Rename the calibration constants'), two = await chat(a, 'One file for each week'); await a.go(`#/chats/${encodeURIComponent(one.id)}?beside=${encodeURIComponent(two.id)}`);
@@ -123,7 +123,7 @@ check('groups: only the one you name answers', async (a) => {
 check('groups: side by side, and you go on with one', async (a) => {
   await a.go('#/groups/new'); const n = (await a.api('rooms')).length; await a.press('Side by side'); await a.type('What should they work on?', `Name one risk, round ${Date.now() % 1e5}`); await a.press('Send');
   const r = await a.until(async () => { const all = await a.api('rooms'); return all.length > n && all[0]; }, 'the group'); await a.until(async () => { const d = await a.api(`room?id=${encodeURIComponent(r.id)}`); return !d.live && d.messages.filter((m) => m.author !== 'you' && m.text).length >= 3; }, 'three answers', 30e3);
-  const c = (await chats(a)).length; await a.press('Go on with ChatGPT'); await a.until(async () => (await a.look()).route.startsWith('#/chats/') || (await chats(a)).length > c, 'the chat with one'); await quiet(a);
+  const all = (await a.api('rooms')).length; await a.press('Go on with ChatGPT'); await a.until(async () => (await a.api('rooms')).length > all && !(await a.look()).route.endsWith(r.id), 'the chat with one'); await a.sees({ role: 'TextArea', label: 'Message ChatGPT' }); await quiet(a);
 });
 check('groups: stop them, and delete the group', async (a) => {
   await a.go('#/groups/new'); const n = (await a.api('rooms')).length; await a.type('What should they work on?', `Talk for a while, round ${Date.now() % 1e5}`); await a.press('Send');
@@ -131,7 +131,7 @@ check('groups: stop them, and delete the group', async (a) => {
   await a.press('Group details'); await a.press('Delete group'); await a.press('Delete group', { nth: 1 }); await a.until(async () => !(await a.api('rooms')).some((x) => x.id === r.id), 'gone'); await quiet(a);
 });
 check('schedule: planned, paused, started again and deleted', async (a) => {
-  await a.go('#/groups/new'); await a.press('Later'); await a.type('What should they work on?', 'Look through the notes'); await a.press('Send'); await a.until(async () => (await a.api('schedule')).length, 'the plan');
+  await a.go('#/groups/new'); await a.press('Later'); await a.pick('How often', 'Every day'); await a.type('What should they work on?', 'Look through the notes'); await a.press('Send'); await a.until(async () => (await a.api('schedule')).length, 'the plan');
   await a.go('#/groups/scheduled'); await a.sees({ text: /Look through the notes/ }); await a.press('Pause'); await a.until(async () => (await a.api('schedule'))[0].paused, 'the pause'); await a.press('Resume'); await a.until(async () => !(await a.api('schedule'))[0].paused, 'not paused');
   await a.press('Delete'); await a.until(async () => { if ((await a.api('schedule')).length) { await a.ask({ do: 'press', label: 'Delete task' }); return false; } return true; }, 'gone');
 });
@@ -140,7 +140,7 @@ check('usage: days, table and one AI', async (a) => {
   await a.press('Show table'); await a.sees({ role: 'StaticText', value: 'Total' }); await a.press('Show chart'); await a.press('Grok'); await a.until(async () => (await a.look()).route === '#/usage/grok', 'Grok'); await a.press('All AIs');
 });
 check('settings: a quiet time comes and goes', async (a) => {
-  await a.go('#/settings/notifications'); const n = (await settings(a)).notify.quiet?.length ?? 0; await a.press('Add a quiet time'); await a.until(async () => { if ((await settings(a)).notify.quiet.length > n) return true; await a.ask({ do: 'press', label: 'Add' }); await a.ask({ do: 'press', label: 'Save' }); return false; }, 'the quiet time');
+  await a.go('#/settings/notifications'); const n = (await settings(a)).notify.quiet?.length ?? 0; await a.press('Add a quiet time'); await a.press('Save quiet time'); await a.until(async () => (await settings(a)).notify.quiet.length > n, 'the quiet time');
   await a.press('Remove', { part: true, role: 'Button' }); await a.until(async () => (await settings(a)).notify.quiet.length === n, 'gone');
 });
 check('settings: light, dark and like the Mac', async (a) => {
@@ -154,7 +154,7 @@ check('quick question: asked and answered in the small window', async (a) => {
   await a.until(async () => (await chats(a)).length + (await a.api('rooms')).length > n, 'the new chat', 20e3); await a.sees({ role: 'StaticText', value: 'How long is one Mars day?' }); await a.key('escape', [], 'Floating');
 });
 check('widget: a ring for every AI', async (a) => {
-  await a.api('settings', { ui: { widget: true } }); await a.until(async () => (await a.ask({ do: 'windows' })).windows.some((w) => w.title === 'Widget'), 'the widget'); await a.api('settings', { ui: { widget: false } }); await a.until(async () => !(await a.ask({ do: 'windows' })).windows.some((w) => w.title === 'Widget'), 'no widget'); await a.api('settings', { ui: { widget: true } });
+  await a.api('settings', { ui: { widget: true } }); await a.until(async () => (await a.ask({ do: 'windows' })).windows.some((w) => /widget/.test(w.title)), 'the widget'); await a.api('settings', { ui: { widget: false } }); await a.until(async () => !(await a.ask({ do: 'windows' })).windows.some((w) => /widget/.test(w.title)), 'no widget'); await a.api('settings', { ui: { widget: true } });
 });
 
 // ---- Settings ----
