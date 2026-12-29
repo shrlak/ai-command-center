@@ -75,7 +75,7 @@ check('chats: two side by side, and closing one', async (a) => {
   await a.press('Close this side'); await a.misses({ role: 'Button', label: 'Close this side' });
 });
 check('chats: which model answers next', async (a) => {
-  const c = await open(a, 'Tests for the CSV'), m = await a.sees({ role: 'MenuButton', label: /^Model of Claude/ }), all = (await a.ask({ do: 'items', label: m.label })).items; yes(all?.length > 1, 'the menu is empty');
+  const c = await open(a, 'Tests for the CSV'), m = await a.sees({ role: 'MenuButton', label: /^Model of Claude/ }), r = await a.ask({ do: 'items', label: m.label }), all = r.items; yes(all?.length > 1, `the menu is empty: ${r.why} ${r.near}`);
   const other = all.find((x) => x.on && !x.chosen && !x.more.length); await a.pick(m.label, other.title);
   await a.sees({ role: 'MenuButton', label: new RegExp(`^Model of Claude: ${esc(other.title)}`) }); same((await a.api(`chat?id=${encodeURIComponent(c.id)}`)).chat.id, c.id, 'the chat');
 });
@@ -92,6 +92,69 @@ check('groups: a new one talks it over and one gives the final answer', async (a
 check('groups: details open and close', async (a) => {
   const r = (await a.api('rooms')).find((x) => x.title.includes('pressure logger')); await a.go(`#/groups/${encodeURIComponent(r.id)}`);
   await a.press('Group details'); await a.sees({ role: 'Heading', label: /Models|In this group|What they can open|Roles/ }); await a.press('Group details');
+});
+
+// ---- More of what you do every day ----
+check('home: your turn opens the chat', async (a) => {
+  await a.go('#/home'); const c = yes((await chats(a, '&status=waiting')).find((x) => x.unread) ?? (await chats(a, '&status=waiting'))[0], 'nobody waits'); await a.press(c.title, { role: 'Button', part: true });
+  await a.until(async () => (await a.look()).route.startsWith('#/chats/'), 'a chat'); await a.sees({ role: 'Heading', label: new RegExp(esc(plain(c.title))) });
+});
+check('home: a message starts a group', async (a) => {
+  await a.go('#/home'); const n = (await a.api('rooms')).length, text = `Compare two pump sizes, round ${Date.now() % 1e5}`; await a.type('Message Claude, ChatGPT and Gemini', text); await a.press('Send');
+  await a.until(async () => (await a.api('rooms')).length > n && (await a.look()).route.startsWith('#/groups/'), 'the group'); await a.sees({ role: 'StaticText', value: text });
+});
+check('home: since yesterday', async (a) => { await a.go('#/home'); await a.press('Since yesterday'); await a.sees({ role: 'Heading', label: /Since yesterday/ }); same((await a.look()).route, '#/home/today', 'the page'); await quiet(a); await a.go('#/home'); await a.misses({ role: 'Heading', label: /^Since yesterday/ }); });
+check('chats: hand over to another AI', async (a) => {
+  await open(a, 'Rename the calibration constants'); const n = (await chats(a)).length; await a.press('Hand to another AI or a group'); await a.press((await a.sees({ role: 'Button', label: /^ChatGPT, .*(left|Ready)$/ })).label);
+  await a.press('Hand to ChatGPT'); await a.until(async () => (await chats(a)).length > n, 'a new chat', 20e3); await a.sees({ role: 'Heading', label: /^ChatGPT/ }); await quiet(a);
+});
+check('chats: a second one next to it, and both answer', async (a) => {
+  const one = await chat(a, 'Rename the calibration constants'), two = await chat(a, 'One file for each week'); await a.go(`#/chats/${encodeURIComponent(one.id)}?beside=${encodeURIComponent(two.id)}`);
+  await a.sees({ role: 'Heading', label: new RegExp(esc(one.title)) }); await a.sees({ role: 'Heading', label: new RegExp(esc(two.title)) }); const n = [one, two].map(async (c) => (await a.api(`chat?id=${encodeURIComponent(c.id)}`)).messages.length), [x, y] = await Promise.all(n);
+  await a.type('Message Claude', 'First side?'); await a.press('Send', { nth: 0 }); await a.type('Message ChatGPT', 'Second side?'); await a.press('Send', { nth: 1 });
+  for (const [c, k] of [[one, x], [two, y]]) await a.until(async () => { const d = await a.api(`chat?id=${encodeURIComponent(c.id)}`); return d.messages.length >= k + 2 && !d.turns?.length; }, `the answer in “${c.title}”`, 20e3);
+  await a.press('Close this side', { nth: 0 });
+});
+check('groups: only the one you name answers', async (a) => {
+  const r = (await a.api('rooms')).find((x) => x.title.includes('pressure logger')), id = encodeURIComponent(r.id); await a.go(`#/groups/${id}`); const n = (await a.api(`room?id=${id}`)).messages.length;
+  await a.type('Message the group', '@Gemini is 250 ms still right?'); await a.press('Send');
+  const d = await a.until(async () => { const d = await a.api(`room?id=${id}`); return d.messages.length >= n + 2 && !d.live && d; }, 'the answer', 20e3); same([...new Set(d.messages.slice(n).map((m) => m.author))], ['you', 'gemini'], 'who wrote');
+});
+check('groups: side by side, and you go on with one', async (a) => {
+  await a.go('#/groups/new'); const n = (await a.api('rooms')).length; await a.press('Side by side'); await a.type('What should they work on?', `Name one risk, round ${Date.now() % 1e5}`); await a.press('Send');
+  const r = await a.until(async () => { const all = await a.api('rooms'); return all.length > n && all[0]; }, 'the group'); await a.until(async () => { const d = await a.api(`room?id=${encodeURIComponent(r.id)}`); return !d.live && d.messages.filter((m) => m.author !== 'you' && m.text).length >= 3; }, 'three answers', 30e3);
+  const all = (await a.api('rooms')).length; await a.press('Go on with ChatGPT'); await a.until(async () => (await a.api('rooms')).length > all && !(await a.look()).route.endsWith(r.id), 'the chat with one'); await a.sees({ role: 'TextArea', label: 'Message ChatGPT' }); await quiet(a);
+});
+check('groups: stop them, and delete the group', async (a) => {
+  await a.go('#/groups/new'); const n = (await a.api('rooms')).length; await a.type('What should they work on?', `Talk for a while, round ${Date.now() % 1e5}`); await a.press('Send');
+  const r = await a.until(async () => { const all = await a.api('rooms'); return all.length > n && all[0]; }, 'the group'); await a.press('Stop the group'); await a.until(async () => !(await a.api(`room?id=${encodeURIComponent(r.id)}`)).live, 'the stop');
+  await a.press('Group details'); await a.press('Delete group'); await a.press('Delete group', { nth: 1 }); await a.until(async () => !(await a.api('rooms')).some((x) => x.id === r.id), 'gone'); await quiet(a);
+});
+check('schedule: planned, paused, started again and deleted', async (a) => {
+  await a.go('#/groups/new'); await a.press('Later'); await a.pick('How often', 'Every day'); await a.type('What should they work on?', 'Look through the notes'); await a.press('Send'); await a.until(async () => (await a.api('schedule')).length, 'the plan');
+  await a.go('#/groups/scheduled'); await a.sees({ text: /Look through the notes/ }); await a.press('Pause'); await a.until(async () => (await a.api('schedule'))[0].paused, 'the pause'); await a.press('Resume'); await a.until(async () => !(await a.api('schedule'))[0].paused, 'not paused');
+  await a.press('Delete'); await a.until(async () => { if ((await a.api('schedule')).length) { await a.ask({ do: 'press', label: 'Delete task' }); return false; } return true; }, 'gone');
+});
+check('usage: days, table and one AI', async (a) => {
+  await a.go('#/usage'); for (const d of ['7 days', '30 days', '14 days']) { await a.press(d); await a.sees({ text: new RegExp(`in ${d}`) }); }
+  await a.press('Show table'); await a.sees({ role: 'StaticText', value: 'Total' }); await a.press('Show chart'); await a.press('Grok'); await a.until(async () => (await a.look()).route === '#/usage/grok', 'Grok'); await a.press('All AIs');
+});
+check('settings: a quiet time comes and goes', async (a) => {
+  await a.go('#/settings/notifications'); const n = (await settings(a)).notify.quiet?.length ?? 0; await a.press('Add a quiet time'); await a.press('Save quiet time'); await a.until(async () => (await settings(a)).notify.quiet.length > n, 'the quiet time');
+  await a.press('Remove', { part: true, role: 'Button' }); await a.until(async () => (await settings(a)).notify.quiet.length === n, 'gone');
+});
+check('settings: light, dark and like the Mac', async (a) => {
+  await a.go('#/settings/general'); const was = (await settings(a)).ui.appearance; for (const [name, v] of [['Dark', 'dark'], ['Light', 'light'], ['Auto', 'auto']]) { await a.press(name, { role: 'Button' }); await a.until(async () => ((await settings(a)).ui.appearance || 'auto') === v, name); } await a.api('settings', { ui: { appearance: was } });
+});
+check('projects: every one opens with its chats', async (a) => {
+  for (const p of (await a.api('state')).projects) { await a.go(`#/projects/${encodeURIComponent(p.id)}`); await a.sees({ role: 'Heading', label: p.name }); await quiet(a); }
+});
+check('quick question: asked and answered in the small window', async (a) => {
+  await a.go('#/home'); const n = (await chats(a)).length + (await a.api('rooms')).length; await a.menu('File', 'Quick Question'); await a.sees({ role: 'TextArea', label: /^Ask / }); await a.press('Claude', { role: 'Button' }); await a.type('Ask Claude', 'How long is one Mars day?'); await a.press('Send', { nth: 1 });
+  await a.until(async () => (await chats(a)).length + (await a.api('rooms')).length > n, 'the new chat', 20e3); await a.sees({ role: 'StaticText', value: 'How long is one Mars day?' }); await a.key('escape', [], 'Floating');
+});
+check('widget: a ring for every AI', async (a) => {
+  await a.api('settings', { ui: { widget: true } }); await a.until(async () => (await a.ask({ do: 'windows' })).windows.some((w) => /widget/.test(w.title)), 'the widget'); await a.api('settings', { ui: { widget: false } }); await a.until(async () => !(await a.ask({ do: 'windows' })).windows.some((w) => /widget/.test(w.title)), 'no widget'); await a.api('settings', { ui: { widget: true } });
 });
 
 // ---- Settings ----
@@ -120,7 +183,7 @@ for (let n = 1; n <= Number(rounds); n++) {
   for (const c of list) {
     const t = Date.now();
     try { await c.run(a); ok++; if (rounds === '1') console.log(`ok   ${c.name} (${((Date.now() - t) / 1000).toFixed(1)} s)`); }
-    catch (e) { bad++; console.log(`FAIL ${c.name}, round ${n}: ${e.message.slice(0, 700)}`); if (a.gone) a = await new App(port).start(); }
+    catch (e) { bad++; console.log(`FAIL ${c.name}, round ${n}: ${e.message.slice(0, 700)}`); if (process.env.SEE && !a.gone) { const { route, seen, toasts } = await a.look(); console.log(`     at ${route} ${toasts} | ${seen.filter((x) => /Button|Text|Heading|Check/.test(x.role) && (x.label || x.value)).slice(7).map((x) => (x.label || x.value).slice(0, 40)).join(' | ').slice(0, 1500)}`); } if (a.gone) a = await new App(port).start(); }
   }
   await a.stop(); await wait(300); if (rounds !== '1') console.log(`round ${n}: ${((Date.now() - from) / 1000).toFixed(0)} s, ${ok} ok, ${bad} failed so far`);
 }

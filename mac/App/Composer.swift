@@ -64,7 +64,7 @@ struct Composer<Tools: View>: View {
         .onReceive(NotificationCenter.default.publisher(for: .attach)) { n in if files, n.object as? String == draft, let u = n.userInfo?["files"] as? [URL] { tray?.add(u); focus += 1 } }
         .onChange(of: text) { UserDefaults.standard.set(text.isEmpty ? nil : text, forKey: "draft-\(draft)") }.onChange(of: hold == nil) { error = nil }
     }
-    private func load() { guard loaded != draft else { return }; loaded = draft; text = UserDefaults.standard.string(forKey: "draft-\(draft)") ?? ""; tray = Tray(draft); error = nil; at = nil }
+    private func load() { guard loaded != draft else { return }; loaded = draft; text = UserDefaults.standard.string(forKey: "draft-\(draft)") ?? ""; tray = Tray.of(draft); error = nil; at = nil }
 
     private var menu: some View {
         ScrollViewReader { s in ScrollView { VStack(spacing: 0) { ForEach(Array(matches.enumerated()), id: \.element.id) { i, m in

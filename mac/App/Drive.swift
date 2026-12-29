@@ -26,6 +26,14 @@ enum Drive {
     static func hide() {
         let none: @convention(block) (NSApplication, Bool) -> Void = { _, _ in }
         if let m = class_getInstanceMethod(NSApplication.self, #selector(NSApplication.activate(ignoringOtherApps:))) { method_setImplementation(m, imp_implementationWithBlock(none)) }
+        _ = NotificationCenter.default.addObserver(forName: NSMenu.didBeginTrackingNotification, object: nil, queue: nil) { n in
+            MainActor.assumeIsolated {
+                guard let m = n.object as? NSMenu, m != NSApp.mainMenu else { return }
+                caught = m; tracking += 1; for w in NSApp.windows { w.vanish() }
+                m.cancelTrackingWithoutAnimation(); RunLoop.main.perform(inModes: [.eventTracking, .common]) { MainActor.assumeIsolated { m.cancelTrackingWithoutAnimation() } }
+            }
+        }
+        _ = NotificationCenter.default.addObserver(forName: NSMenu.didEndTrackingNotification, object: nil, queue: nil) { _ in MainActor.assumeIsolated { tracking -= 1 } }
         for s in [#selector(NSWindow.order(_:relativeTo:)), #selector(NSWindow.orderFront(_:)), #selector(NSWindow.orderFrontRegardless), #selector(NSWindow.makeKeyAndOrderFront(_:))] { swap(NSWindow.self, s) }
         for (a, b) in [(#selector(getter: NSWindow.isKeyWindow), #selector(getter: NSWindow.drivenKey)), (#selector(getter: NSWindow.isMainWindow), #selector(getter: NSWindow.drivenKey))] {
             if let m = class_getInstanceMethod(NSWindow.self, a), let n = class_getInstanceMethod(NSWindow.self, b) { method_setImplementation(m, method_getImplementation(n)) }
@@ -61,8 +69,8 @@ enum Drive {
         case "press": guard let s = await find(j) else { return ["ok": false, "why": "not there"] }; return ["ok": j.action.str == "menu" ? Eyes.menu(s) : Eyes.press(s), "on": s.on]
         case "type": guard let s = await find(j) else { return ["ok": false, "why": "not there"] }; return type(j.text.str, at: s.frame, more: j.more.isTrue)
         case "key": return key(j.key.str, j.mods.list.map(\.str), j.window.string)
-        case "pick": guard let s = await find(j) else { return ["ok": false, "why": "not there"] }; return pick(j.item.list.map(\.str), at: s.frame)
-        case "items": guard let s = await find(j) else { return ["ok": false, "why": "not there"] }; return items(at: s.frame)
+        case "pick": guard let s = await find(j) else { return ["ok": false, "why": "not there"] }; return await pick(j.item.list.map(\.str), s)
+        case "items": guard let s = await find(j) else { return ["ok": false, "why": "not there"] }; return await items(s)
         case "windows": return ["windows": NSApp.windows.filter(\.isVisible).map { ["title": $0.title, "kind": "\(Swift.type(of: $0))", "x": $0.frame.minX, "y": $0.frame.minY, "w": $0.frame.width, "h": $0.frame.height, "alpha": $0.alphaValue] as [String: Any] }]
         case "about": return ["about": Eyes.look().filter { $0.role == j.role.str && $0.label.isEmpty }.prefix(6).map { s in
             let names = ["Label", "Title", "Value", "Help", "ValueDescription", "RoleDescription", "Identifier", "TitleUIElement", "AttributedLabel", "Children", "ChildrenInNavigationOrder", "CustomContent", "Subrole", "Parent", "LinkedUIElements"]
@@ -109,18 +117,29 @@ enum Drive {
         let was = m.items[i]; if was.isEnabled { m.performActionForItem(at: i) }
         return ["ok": was.isEnabled, "state": was.state.rawValue]
     }
-    private static func opened(_ f: CGRect) -> NSMenu? {
-        let m = nearest(NSPopUpButton.self, f)?.menu ?? nearest(NSButton.self, f)?.menu
+    /// A menu that would open on the screen is only noted here.
+    private static var caught: NSMenu?
+    private static var tracking = 0
+    private static var caughtAt = ""
+    /// A menu that was closed waits for one more event before it lets go.
+    private static func nudge() {
+        for k in [NSEvent.EventType.keyDown, .keyUp] { if let e = NSEvent.keyEvent(with: k, location: .zero, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: 0, context: nil, characters: "\u{1b}", charactersIgnoringModifiers: "\u{1b}", isARepeat: false, keyCode: 53) { NSApp.postEvent(e, atStart: false) } }
+    }
+    private static func opened(_ s: Seen) async -> NSMenu? {
+        var m = nearest(NSPopUpButton.self, s.frame)?.menu
+        if m == nil, RunLoop.main.currentMode == .eventTracking, caughtAt == s.label { m = caught }
+        caughtAt = s.label
+        if m == nil { caught = nil; if s.role == "MenuButton" { Eyes.press(s) } else { _ = Eyes.menu(s) }; for _ in 0..<10 where caught == nil || tracking > 0 || RunLoop.main.currentMode == .eventTracking { nudge(); try? await Task.sleep(for: .milliseconds(50)) }; m = caught }
         if let m { m.delegate?.menuNeedsUpdate?(m); m.delegate?.menuWillOpen?(m); m.update() }
         return m
     }
     private static func list(_ m: NSMenu) -> [[String: Any]] { m.items.filter { !$0.isSeparatorItem && !$0.isHidden }.map { ["title": $0.title, "on": $0.isEnabled, "chosen": $0.state == .on, "more": $0.submenu.map { s in s.delegate?.menuNeedsUpdate?(s); return list(s) } ?? []] } }
-    private static func items(at f: CGRect) -> [String: Any] { opened(f).map { ["ok": true, "items": list($0)] } ?? ["ok": false, "why": "no menu there"] }
-    private static func pick(_ path: [String], at f: CGRect) -> [String: Any] {
-        guard var m = opened(f) else { return ["ok": false, "why": "no menu there"] }
+    private static func items(_ s: Seen) async -> [String: Any] { let m = await opened(s); return m.map { ["ok": true, "items": list($0)] } ?? ["ok": false, "why": "no menu there", "near": views(NSControl.self).map { "\(Swift.type(of: $0))" }.joined(separator: " ")] }
+    private static func pick(_ path: [String], _ s: Seen) async -> [String: Any] {
+        guard var m = await opened(s) else { return ["ok": false, "why": "no menu there, \(tracking) open, in \(RunLoop.main.currentMode?.rawValue ?? "none"), \(s.role) on \(s.on)"] }
         for (n, t) in path.enumerated() {
             guard let i = m.items.firstIndex(where: { $0.title == t }) ?? m.items.firstIndex(where: { $0.title.hasPrefix(t) }) else { return ["ok": false, "why": "no item “\(t)”", "items": m.items.map(\.title)] }
-            if n == path.count - 1 { if let b = nearest(NSPopUpButton.self, f), !b.pullsDown, path.count == 1 { b.selectItem(at: i) }; m.performActionForItem(at: i); m.delegate?.menuDidClose?(m); return ["ok": true] }
+            if n == path.count - 1 { if let b = nearest(NSPopUpButton.self, s.frame), !b.pullsDown, path.count == 1 { b.selectItem(at: i) }; m.performActionForItem(at: i); m.delegate?.menuDidClose?(m); return ["ok": true] }
             guard let s = m.items[i].submenu else { return ["ok": false, "why": "no more under “\(t)”"] }
             s.delegate?.menuNeedsUpdate?(s); m = s
         }
