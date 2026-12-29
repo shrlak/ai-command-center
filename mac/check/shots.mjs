@@ -17,7 +17,7 @@ $$\delta = \frac{F L^3}{3 E I}, \qquad I = \frac{b h^3}{12}$$
 - With $L$ twice as long, it bends **eight times** as far
 - With $h$ twice as high, only $\tfrac{1}{8}$ as far`;
 {
-  const root = path.join(path.dirname(path.dirname((await a.api('state')).projects.find((p) => p.path?.endsWith('robotics-site')).path)), 'claude', 'projects'), c = (await a.api('chats?limit=300')).chats.find((x) => x.title.includes('Explain the ring buffer'));
+  const root = path.join(path.dirname(path.dirname((await a.api('state')).projects.find((p) => p.path?.endsWith('robotics-site')).path)), 'claude', 'projects'), c = await a.until(async () => (await a.api('chats?limit=300')).chats.find((x) => x.title.includes('Explain the ring buffer')), 'the chat');
   const file = path.join(root, readdirSync(root, { recursive: true }).find((f) => f.endsWith(`${c.id.split(':')[1]}.jsonl`))), last = JSON.parse(readFileSync(file, 'utf8').trim().split('\n').findLast((l) => JSON.parse(l).type === 'assistant'));
   appendFileSync(file, `${JSON.stringify({ ...last, uuid: randomUUID(), timestamp: new Date().toISOString(), message: { ...last.message, id: randomUUID(), content: [{ type: 'text', text }] } })}\n`);
 }
