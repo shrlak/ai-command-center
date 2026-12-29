@@ -72,7 +72,7 @@ private extension NSScreen { var number: CGDirectDisplayID { (deviceDescription[
     var still: Bool { NSWorkspace.shared.accessibilityDisplayShouldReduceMotion }
     var most: CGFloat { max(120, area.height - Strip.gap * 2) }
     var wide: CGFloat { Store.shared.plans.count > 3 ? 392 : 360 }
-    static var showsMac: Bool { Store.shared.l.ui.widgetMac != .bool(false) && Store.shared.now.memory.used.has }
+    static var showsMac: Bool { Store.shared.l.ui.widgetMac != .bool(false) && Store.shared.full.percent != nil }
     /// One ring on top, then a ring with its number for each plan and for this Mac.
     private var small: CGSize { CGSize(width: 26, height: 34 + 35 * CGFloat(Store.shared.plans.count + (Strip.showsMac ? 1 : 0))) }
     /// How far the middle of the closed strip can go.
