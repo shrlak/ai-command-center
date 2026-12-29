@@ -3,7 +3,8 @@ import SwiftUI
 
 /// When something starts: once on a day, or on certain days of the week. Sunday is day 0, as the engine counts them.
 struct When: Equatable {
-    var date: String, time: String, days: [Int]?
+    var date: String, time: String
+    var days: [Int]?
     private static var calendar: Calendar { Calendar(identifier: .gregorian) }
     static func day(_ t: Date) -> String { let c = calendar.dateComponents([.year, .month, .day], from: t); return String(format: "%04d-%02d-%02d", c.year ?? 2026, c.month ?? 1, c.day ?? 1) }
     static func clock(_ t: Date) -> String { let c = calendar.dateComponents([.hour, .minute], from: t); return String(format: "%02d:%02d", c.hour ?? 0, c.minute ?? 0) }
