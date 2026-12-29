@@ -112,6 +112,7 @@ struct Sides<List: View>: View {
         .padding(.horizontal, 12).padding(.bottom, 12)
         .onChange(of: narrow, initial: true) { if s.wide == narrow { s.wide = !narrow } }
         .onReceive(NotificationCenter.default.publisher(for: .split)) { _ in s.split() }.onReceive(NotificationCenter.default.publisher(for: .apart)) { _ in s.apart() }
+        .onReceive(NotificationCenter.default.publisher(for: .land)) { n in if let r = (n.object as? String).flatMap({ Route($0) }) { s.drop(r, on: n.userInfo?["right"] as? Bool == true ? .right : .left) } }
     }
 }
 

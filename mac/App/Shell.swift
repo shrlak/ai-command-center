@@ -117,7 +117,7 @@ final class Main: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuItemV
         NSApp.mainMenu = main; NSApp.windowsMenu = main.items.last?.submenu; refreshMenu()
     }
 }
-extension Notification.Name { static let split = Notification.Name("split"), find = Notification.Name("find") }
+extension Notification.Name { static let split = Notification.Name("split"), find = Notification.Name("find"), land = Notification.Name("land") }
 private extension NSAppleEventDescriptor { var isLoginItem: Bool { eventID == kAEOpenApplication && paramDescriptor(forKeyword: keyAEPropData)?.enumCodeValue == keyAELaunchedAsLogInItem } }
 
 enum Lights {
