@@ -6,6 +6,7 @@ import { createHash, randomBytes } from 'node:crypto';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { saveSettings, settings } from './config.mjs';
 import { q } from './db.mjs';
+import { forgetEars, hear, onLost, takeLost } from './ears.mjs';
 import { emit, onArrival } from './events.mjs';
 import { takeNotes } from './mailbox.mjs';
 
@@ -28,28 +29,29 @@ async function ask(m, body, signal) {
   if (r.status === 404) throw bad('The mailbox isn’t there any more. If you deleted it in ChatGPT, set it up again.', true);
   if (r.status === 401 || r.status === 403 || (r.status >= 300 && r.status < 400)) throw bad('The mailbox doesn’t accept this app any more. Set it up again.', true);
   if (d?.mailbox !== 'ai-command-center' || !Array.isArray(d.notes)) throw bad(r.ok ? 'This address isn’t the mailbox. Check what ChatGPT wrote.' : `The mailbox answered with error ${r.status}. The app keeps trying.`, r.ok);
-  return d.notes;
+  return d;
 }
 
 export function connectSite() {
   stop?.abort(); stop = null;
   const m = settings().chatgptSite;
-  if (!m?.token) return set('off');
+  if (!m?.token) { forgetEars(); return set('off'); }
   if (now.state !== 'error') set('connecting');
   stop = new AbortController();
   listen(m, stop.signal);
 }
 async function listen(m, signal) {
   // cuts: how often in a row an open request broke. If ChatGPT doesn't allow long ones, the app asks every 10 seconds instead.
-  for (let got, first = true, tries = 0, cuts = 0; !signal.aborted;) {
-    const wait = first || tries || cuts > 2 ? 0 : HOLD;
+  for (let got, ears = {}, first = true, tries = 0, cuts = 0; !signal.aborted;) {
+    const wait = first || tries || cuts > 2 ? 0 : HOLD, deaf = [...(ears.deaf || []), ...takeLost()];
     try {
-      const notes = await ask(m, { wait, ...(got && { got }) }, signal);
+      const { notes, ears: list, version, heard: known } = await ask(m, { wait: deaf.length ? 0 : wait, heard: ears.known || '', ...(got && { got }), ...(ears.sure?.length && { sure: ears.sure }), ...(deaf.length && { deaf }) }, signal);
       if (signal.aborted) return;
       if (notes.length) takeNotes(notes.map((n) => ({ ...n, ai: 'chatgpt' }))); // only now they count as here, and the next request says so
+      ears = { known, ...await hear(list, version || '1') }; if (signal.aborted) return;
       got = notes.at(-1)?.n; heard = Date.now(); tries = 0; if (wait) cuts = 0;
       set('live');
-      if (!wait && !first && !notes.length) await sleep(10 * SEC, null, { signal });
+      if (!wait && !first && !notes.length && !ears.sure.length && !ears.deaf.length) await sleep(10 * SEC, null, { signal });
       first = false;
     } catch (e) {
       if (signal.aborted) return;
@@ -62,7 +64,7 @@ async function listen(m, signal) {
 }
 /** After sleep the open request is dead without saying so. */
 export function wakeSite() { if (settings().chatgptSite?.token && (now.state !== 'live' || Date.now() - heard > (HOLD + 10) * SEC)) connectSite(); }
-export function startSite() { connectSite(); onArrival((kind) => { if (kind === 'main') wakeSite(); }); }
+export function startSite() { connectSite(); onLost(connectSite); onArrival((kind) => { if (kind === 'main') wakeSite(); }); }
 
 // ---- Setting it up ----
 /** What the user sends to ChatGPT, which then makes the Site. It holds a fingerprint of the app's key, not the key. */
@@ -105,7 +107,7 @@ export function turnOffSite() {
   const m = settings().chatgptSite;
   stop?.abort(); stop = null;
   if (m?.token) ask(m, { empty: true }).catch(() => {});
-  saveSettings({ chatgptSite: null }); set('off');
+  forgetEars(); saveSettings({ chatgptSite: null }); set('off');
 }
 
 /** For Settings. The text is the same until it's turned off, so a copy from yesterday still works. */

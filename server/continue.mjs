@@ -1,4 +1,5 @@
 // Goes on with a chat from here. Claude Code, Codex, Antigravity and Grok Build chats continue as the same chat, in their own folder.
+// A chat at chatgpt.com that listens to this app takes your message as well (ears.mjs).
 // No other chat can be written back to, so it carries on as a new chat that this app keeps and that starts from the synced text.
 import { execFile } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
@@ -10,6 +11,7 @@ import { askAgent, refusedModel } from './agents.mjs';
 import { CliError } from './cli.mjs';
 import { MAY, PROVIDERS, SCRATCH_DIR, settings } from './config.mjs';
 import { kvGet, kvSet, q, tx } from './db.mjs';
+import { answerTo, earOf, listens, tell } from './ears.mjs';
 import { emit } from './events.mjs';
 import { readyExtras } from './extras.mjs';
 import { readyOrWhy } from './limits.mjs';
@@ -32,7 +34,7 @@ const mayOf = (id) => kvGet(`may:${id}`) || settings().may;
  * A chat that can't go on itself hands its model on to the new one, if that's still there.
  */
 const modelOf = (c) => ({ picked: kvGet(`pick:${c.id}`), noted: goesOn(c) || known(c.provider, c.model) ? { model: c.model, level: c.level } : null });
-const fixed = (c) => c.source === CLOUD && goesOn(c);
+const fixed = (c) => (c.source === CLOUD || listens(c.id)) && goesOn(c);
 /** A choice has done its job once the chat itself says the same. From then on the chat leads, also when you change the model in another window. */
 const settle = (c) => { const { picked, noted } = modelOf(c); if (picked && noted) kvSet(`pick:${c.id}`, choice(c.provider, picked, noted)); };
 
@@ -54,7 +56,7 @@ const forget = (turnId) => q('DELETE FROM turns WHERE id = ?').run(turnId);
 function view(r) {
   const now = live.get(r.chat_id), t = now?.id === r.id ? now : null;
   const ask = t?.asks[0];
-  return { id: r.id, state: r.state, text: r.text, afterSeq: r.after_seq, at: r.created_at, error: r.error, gone: !!r.gone, exact: r.chat_id.startsWith(`${CLOUD}:`), parts: t ? t.parts : JSON.parse(r.parts), read: t ? t.read : r.parts !== '[]', activity: t?.activity || null, ask: ask ? { id: ask.id, verb: ask.verb, what: ask.what, why: ask.why } : null };
+  return { id: r.id, state: r.state, text: r.text, afterSeq: r.after_seq, at: r.created_at, error: r.error, gone: !!r.gone, exact: /^(claude-cloud|chatgpt-live|chatgpt-export):/.test(r.chat_id), parts: t ? t.parts : JSON.parse(r.parts), read: t ? t.read : r.parts !== '[]', activity: t?.activity || null, ask: ask ? { id: ask.id, verb: ask.verb, what: ask.what, why: ask.why } : null };
 }
 const show = (id, turnId) => { const r = q('SELECT * FROM turns WHERE id = ?').get(turnId); if (r) emit('chat-delta', { id, turn: view(r) }); };
 
@@ -77,7 +79,7 @@ export function continued(id) {
     same: goesOn(c), cloud: c.source === CLOUD ? cloudView(id) : null, archived: c.source === 'codex' && walk(path.join(codexRoot(), 'archived_sessions'), 0, (n) => n.includes(c.native_id)).length > 0, turns, may: mayOf(id), model: fixed(c) ? null : modelOf(c), elsewhere: live.has(id) ? null : openElsewhere(c),
     next: next && q('SELECT 1 FROM chats WHERE id = ?').get(next.id) ? next.id : null,
     from: from && { ...from, gone: !q('SELECT 1 FROM chats WHERE id = ?').get(from.id), clipped: tooLong(id) },
-    again, stopped: again || turns.length ? null : stoppedAtLimit(c.source, c.native_id),
+    ear: earOf(c), again, stopped: again || turns.length ? null : stoppedAtLimit(c.source, c.native_id),
   };
 }
 
@@ -104,7 +106,7 @@ function claudeWindow(sid) {
 /** 'busy' while it's working somewhere else, 'open' if a window has it open, otherwise null. */
 function openElsewhere(c) {
   // A chat in the cloud takes your message at any time.
-  if (!SAME[c.source] || c.source === CLOUD) return null;
+  if (!SAME[c.source] || c.source === CLOUD || listens(c.id)) return null;
   const w = c.source === 'claude-code' ? claudeWindow(c.native_id) : null;
   if (w) return w.status && w.status !== 'idle' ? 'busy' : 'open';
   // A window that was closed in the middle leaves its chat “working”, so only a recent sign counts.
@@ -125,7 +127,7 @@ async function refuseIfBusy(c) {
 // ---- Your message ----
 /** Sends your message. Returns the chat it went to, which is a new one if the old one can't be written back to. */
 /** Can the chat itself go on? Otherwise your message starts a new one that knows everything in it. */
-const goesOn = (c) => !!SAME[c.source] && !(c.source === CLOUD && cloudView(c.id)?.gone);
+const goesOn = (c) => listens(c.id) || !!SAME[c.source] && !(c.source === CLOUD && cloudView(c.id)?.gone);
 export async function say(id, text, { may, fresh } = {}) {
   const c = chatOf(id), t = String(text || '').trim();
   if (!t) throw new Error('Write a message first.');
@@ -148,7 +150,7 @@ export function allow(id, may) {
 /** The model and the level, from the next reply on. */
 export function pick(id, { model, level }) {
   const c = chatOf(id);
-  if (fixed(c)) throw new Error('Claude’s model can’t be changed from here while the chat is in the cloud.');
+  if (fixed(c)) throw new Error(listens(id) ? 'This chat is at chatgpt.com. Change its model there.' : 'Claude’s model can’t be changed from here while the chat is in the cloud.');
   kvSet(`pick:${id}`, choice(c.provider, { model, level }, modelOf(c).noted));
 }
 export const stop = (id) => live.get(id)?.ctl.abort();
@@ -245,7 +247,7 @@ function begin(c, text, afterSeq = lastSeq(c.id), self = false) {
   const t = { id, text, afterSeq, parts: [], read: false, activity: null, asks: [], ctl: new AbortController(), self };
   live.set(c.id, t);
   setTurn(c.id, 'working');
-  t.over = (c.source === CLOUD ? pass : work)(c, t).catch((e) => console.error('Chat:', e));
+  t.over = (c.source === CLOUD ? pass : listens(c.id) ? wire : work)(c, t).catch((e) => console.error('Chat:', e));
 }
 
 async function work(c, t) {
@@ -307,6 +309,22 @@ async function pass(c, t) {
     wantCloud(c.id, { sent: true });
   } catch (e) { end = t.ctl.signal.aborted ? { state: 'stopped' } : { state: 'failed', ...explain(c, e) }; }
   finish(c, t, end, end.state === 'done' ? 'working' : c.turn || 'waiting');
+}
+const LONG = 15 * 60_000;
+/** Into the real chat at chatgpt.com. ChatGPT wakes up there, answers in the chat, and its answer comes back as a note. */
+async function wire(c, t) {
+  let end = { state: 'done' }, timer;
+  const answer = answerTo(t.id);
+  try {
+    await tell(c.id, `m${t.id}`, t.text);
+    t.read = true; t.activity = 'Has your message in the chat at chatgpt.com. The answer can take a few minutes'; show(c.id, t.id);
+    await new Promise((ok, no) => {
+      answer.p.then(ok); t.ctl.signal.addEventListener('abort', () => no(new CliError('Stopped', { code: 'stopped' })), { once: true });
+      timer = setTimeout(() => no(new Error('ChatGPT has your message, but its answer hasn’t come back yet. Look in the chat at chatgpt.com. If it answers later, that still shows up here.')), +process.env.ACC_LONG || LONG);
+    });
+  } catch (e) { end = t.ctl.signal.aborted ? { state: 'stopped' } : { state: 'failed', error: e.message }; }
+  clearTimeout(timer); answer.end();
+  finish(c, t, end, 'waiting');
 }
 function finish(c, t, end, turn, wait) {
   for (const a of t.asks) a.done(false);

@@ -1,6 +1,7 @@
 // Chats from chatgpt.com through a private ChatGPT Site: the text the app gives you, the Site's code in it, and the app's side.
 // The code runs here on Node's own SQLite, and also on Cloudflare's local runtime if that is there: Sites run on the same kind of server.
 import assert from 'node:assert/strict';
+import { createHmac, randomBytes } from 'node:crypto';
 import fs from 'node:fs';
 import http from 'node:http';
 import path from 'node:path';
@@ -60,7 +61,8 @@ test('the text for ChatGPT holds the whole Site and no secret, and stays the sam
   assert.ok(!JSON.stringify(await a.get('state')).includes(key), 'the page never gets the key');
   // Cloudflare's mailbox and this one ask the AIs for the same thing.
   const read = (f) => fs.readFileSync(new URL(`../connector/${f}`, import.meta.url), 'utf8'), tool = (s) => s.match(/const TOOL = \{[\s\S]+?\n\};/)[0];
-  assert.equal(tool(read('site.mjs')), tool(read('worker.mjs')));
+  // Only the Site can also bring answers to what you write in the app.
+  assert.equal(tool(read('site.mjs')).replace(/\n +message: \{.*/, '').replace(/ If `message` is set:[^']*/, ''), tool(read('worker.mjs')));
 });
 
 test('finds the address and the key in whatever was copied', () => {
@@ -138,4 +140,58 @@ test('Settings, Sync, ChatGPT: the four steps lead to a connected mailbox', NEED
   await p.click('Shown on the page', '.way'); await p.see('Yes.', '.thread'); await p.run(() => { location.hash = '#/settings/sync'; }); await p.see('A private website in your ChatGPT account', 'main');
   await p.click('Turn off', '.way'); await p.see('Turn off new ChatGPT chats?'); await p.click('Turn off', 'dialog'); await p.see('New ChatGPT chats are off.'); assert.equal((await a.get('site')).address, null);
   assert.equal(p.errors.length, 2, p.errors.join('\n')); assert.ok(p.errors.every((e) => /400 .*site\/setup/.test(e)), 'only the two wrong answers were refused'); await p.close();
+});
+
+for (const real of [false, true]) test(`what you write here goes into the real chat at chatgpt.com, and its answer comes back${real ? ', on Cloudflare’s local runtime' : ''}`, { skip: real && !Miniflare && 'Cloudflare’s local runtime isn’t installed' }, async () => {
+  const box = await host(codeIn((await a.get('site')).text), real), secret = `whsec_${randomBytes(32).toString('base64')}`, got = [], chat = (id) => a.get(`chat?id=${encodeURIComponent(id)}`);
+  // A stand-in for the address where OpenAI takes events: it checks the signature, and says the word back.
+  let answers = () => 200, honest = true;
+  const receiver = http.createServer(async (req, res) => {
+    const parts = []; for await (const c of req) parts.push(c); const text = Buffer.concat(parts).toString(), m = JSON.parse(text), h = req.headers;
+    const want = `v1,${createHmac('sha256', Buffer.from(secret.slice(6), 'base64')).update(`${h['webhook-id']}.${h['webhook-timestamp']}.${text}`).digest('base64')}`;
+    if (h['webhook-signature'] !== want || Math.abs(Date.now() / 1000 - h['webhook-timestamp']) > 60) { res.writeHead(401); return res.end(); }
+    if (m.type === 'verification') { res.writeHead(200, { 'content-type': 'application/json' }); return res.end(JSON.stringify({ challenge: honest ? m.challenge : 'something else' })); }
+    assert.equal(h['webhook-id'], m.eventId); got.push({ path: req.url, ear: h['x-mcp-subscription-id'], ...m }); res.writeHead(answers(m)); res.end();
+  });
+  await new Promise((ok) => receiver.listen(0, '127.0.0.1', ok)); process.env.ACC_RECEIVER = `http://127.0.0.1:${receiver.address().port}`; after(() => receiver.close());
+  await a.post('site/setup', { text: `Address: ${box.url}\nKey: ${TOKEN}` }); await until(async () => (await a.get('site')).state === 'live');
+
+  const hello = await box.mcp('initialize', { protocolVersion: '2025-06-18' }); assert.ok(hello.result.capabilities.events); assert.ok((await box.mcp('server/discover')).result.capabilities.events);
+  const { events } = (await box.mcp('events/list')).result; assert.deepEqual([events[0].name, events[0].delivery], ['message.sent', ['webhook']]);
+  const title = `Shear stress ${real}`, native = (await box.note({ title, you: 'What is it?', reply: 'A force along the area.' })).content[0].text.match(/chat: "(\w+)"/)[1], id = `chatgpt-live:${native}`;
+  await until(async () => (await chats()).some((c) => c.id === id), 8000);
+  const before = await chat(id); assert.equal(before.same, false); assert.equal(before.ear.on, false); assert.ok(before.ear.say.includes(native) && before.ear.say.includes('message.sent'));
+
+  const listen = (over = {}) => box.mcp('events/subscribe', { name: 'message.sent', arguments: { chat: native }, delivery: { mode: 'webhook', url: 'https://receiver.example/cb/1', secret }, cursor: null, ...over });
+  assert.match((await listen({ arguments: { chat: 'zzzzzzzz' } })).error.message, /no chat with this id/); assert.ok((await listen({ name: 'other' })).error);
+  assert.ok((await listen({ delivery: { mode: 'webhook', url: 'http://receiver.example/x', secret } })).error, 'never over an open connection'); assert.ok((await listen({ delivery: { mode: 'webhook', url: 'https://receiver.example/x', secret: 'short' } })).error);
+  honest = false; const no = await listen(); assert.deepEqual([no.error.code, no.error.data.reason], [-32015, 'challenge_failed']); assert.equal((await chat(id)).same, false);
+  honest = true; const yes = await listen(); assert.ok(new Date(yes.result.refreshBefore) > Date.now() + 86_400_000); assert.equal((await listen()).result.id, yes.result.id, 'the same subscription, not a second one');
+  await until(async () => (await chat(id)).ear.on === true, 8000); const on = await chat(id); assert.equal(on.same, true); assert.equal(on.elsewhere, null);
+  assert.ok(!JSON.stringify([on, await a.get('state'), await a.get('site')]).includes(secret), 'the page never gets the secret');
+
+  // Your message arrives there word for word, and the answer comes back to it.
+  const words = 'Please give me the formula, and one example.\n\nThanks!'; assert.equal((await a.post('chat/say', { id, text: words })).id, id);
+  const e = await until(() => got[0], 8000); assert.deepEqual([e.path, e.ear, e.name, e.data.chat, e.data.text], ['/cb/1', yes.result.id, 'message.sent', native, words]);
+  const wait = await until(async () => { const d = await chat(id); return d.turns[0]?.activity && d; }); assert.deepEqual([wait.turns[0].state, wait.chat.status], ['working', 'working']); assert.match(wait.turns[0].activity, /chatgpt\.com/);
+  await assert.rejects(a.post('chat/say', { id, text: 'And?' }), /still answering/);
+  const whole = `τ = F / A\n\n${'For example, 100 N on 20 mm². '.repeat(200)}`.trim(); await box.note({ title, chat: native, you: 'Asked for the formula', reply: whole, message: e.data.message });
+  const after1 = await until(async () => { const d = await chat(id); return !d.turns.length && d.messages.length === 4 && d; }, 8000); assert.deepEqual(after1.messages.slice(-2).map((m) => [m.role, m.text]), [['user', words], ['assistant', whole]]); assert.equal((await chats()).find((c) => c.id === id).status, 'waiting');
+
+  // An answer that takes too long says so, and still arrives later, once.
+  process.env.ACC_LONG = '300'; await a.post('chat/say', { id, text: 'Second question' }); await until(async () => (await chat(id)).turns[0]?.state === 'failed', 8000); assert.match((await chat(id)).turns[0].error, /hasn’t come back yet/); delete process.env.ACC_LONG;
+  await box.note({ title, chat: native, you: 'x', reply: 'Second answer', message: got.at(-1).data.message }); const after2 = await until(async () => { const d = await chat(id); return d.messages.length === 6 && d; }, 8000); assert.deepEqual([after2.turns, after2.messages.slice(-2).map((m) => m.text)], [[], ['Second question', 'Second answer']]);
+
+  // OpenAI's limits, and a chat that stopped listening
+  answers = () => 429; await a.post('chat/say', { id, text: 'Third' }); const full = await until(async () => { const t = (await chat(id)).turns[0]; return t?.state === 'failed' && t; }, 8000); assert.match(full.error, /30 messages an hour/);
+  answers = () => 200; await a.post('chat/retry', { id, turn: full.id }); await until(async () => (await chat(id)).turns[0]?.activity); await a.post('chat/stop', { id }); await until(async () => (await chat(id)).turns[0]?.state === 'stopped'); await a.post('chat/drop', { id, turn: (await chat(id)).turns[0].id });
+  answers = () => 410; await a.post('chat/say', { id, text: 'Fourth' }); assert.match((await until(async () => { const t = (await chat(id)).turns[0]; return t?.state === 'failed' && t; }, 8000)).error, /Connect it again/); assert.equal((await chat(id)).ear.on, false);
+  answers = () => 200; const again = await listen(); assert.ok(again.result, JSON.stringify(again)); await until(async () => (await chat(id)).ear.on, 9000); await box.mcp('events/unsubscribe', { name: 'message.sent', arguments: { chat: native }, delivery: { url: 'https://receiver.example/cb/1' } });
+  await box.note({ title, chat: native, reply: 'Bye.' }); await until(async () => (await chat(id)).ear.on === false, 9000); await a.post('site/off', {}); assert.equal((await chat(id)).ear, null);
+});
+
+test('events only ever go to addresses on the open internet', async () => {
+  const { open } = await import('../server/ears.mjs');
+  for (const ip of ['127.0.0.1', '10.1.2.3', '192.168.1.5', '172.20.0.1', '169.254.169.254', '100.64.3.3', '0.0.0.0', '224.0.0.1', '::1', 'fe80::1', 'fd00::1', '::ffff:127.0.0.1', '2001:db8::1', 'nonsense']) assert.equal(open(ip), false, ip);
+  for (const ip of ['8.8.8.8', '104.18.32.47', '2606:4700::6812:202f']) assert.equal(open(ip), true, ip);
 });

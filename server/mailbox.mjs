@@ -7,6 +7,7 @@ import { PROVIDERS, saveSettings, settings } from './config.mjs';
 import { q, tx } from './db.mjs';
 import { emit, onArrival } from './events.mjs';
 import { addMessages, summarize, titleFrom, upsertChat } from './store.mjs';
+import { answered, yours } from './ears.mjs';
 import { twinOf } from './twins.mjs';
 
 const SCRIPT = 'ai-command-center-mailbox', TAG = 'ai-command-center', GREETING = 'AI Command Center mailbox';
@@ -16,6 +17,7 @@ const SEC = 1000;
 // ---- Notes become chats ----
 /** Saves notes as chats. The same note twice changes nothing. An AI calls most answers done, but a reply is new until you've read it: only you put a chat under Done. */
 export function takeNotes(notes) {
+  const over = [];
   tx(() => {
     for (const n of notes) {
       if (!PROVIDERS[n.ai] || !/^[a-z0-9]{6,20}$/.test(n.chat || '')) continue;
@@ -23,14 +25,17 @@ export function takeNotes(notes) {
       // The full chat may be here already: then this computer reads it anyway, or the export gets the note as its newest message.
       if (twin && !twin.includes('-export:')) continue;
       const id = twin || live;
+      const mine = yours(n, id); // it answers what you wrote here
       const fresh = !q('SELECT 1 FROM chats WHERE id = ?').get(id);
       if (n.mid && q('SELECT 1 FROM messages WHERE chat_id = ? AND mid = ?').get(id, `${mid}-ai`)) continue; // it came twice
       upsertChat({ id, provider: n.ai, source: `${who}-live`, nativeId: n.chat, ...(!twin && { title: titleFrom(n.title), url: SITES[who] }), turn: n.status === 'working' ? 'working' : 'waiting', tasksDone: n.total ? Math.min(n.done || 0, n.total) : null, tasksTotal: n.total || null, updatedAt: n.at, ...(fresh && { createdAt: n.at }) });
-      addMessages(id, [{ mid: `${mid}-you`, role: 'user', text: n.you, ts: n.at }, { mid: `${mid}-ai`, role: 'assistant', text: n.reply, ts: n.at }].filter((m) => m.text));
+      addMessages(id, [{ mid: `${mid}-you`, role: 'user', text: mine?.text || n.you, ts: n.at }, { mid: `${mid}-ai`, role: 'assistant', text: n.reply, ts: n.at }].filter((m) => m.text));
       summarize(id);
+      if (mine) { q("DELETE FROM turns WHERE id = ? AND state != 'working'").run(mine.id); over.push(mine.id); }
     }
   });
   emit('chats');
+  over.forEach(answered);
 }
 
 // ---- The open connection ----
