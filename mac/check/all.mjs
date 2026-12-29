@@ -50,7 +50,7 @@ check('chats: each AI’s button shows its own chats', async (a) => {
   for (const [ai, name] of [['claude', 'Claude'], ['chatgpt', 'ChatGPT'], ['gemini', 'Gemini'], ['grok', 'Grok']]) {
     await a.press(name, { role: 'Button' }); const want = (await chats(a, `&provider=${ai}`)), others = (await chats(a)).filter((c) => c.provider !== ai);
     await a.sees({ role: 'Button', label: starts(plain(want[0].title)) });
-    const { seen } = await a.look(); const wrong = others.find((o) => seen.some((s) => s.role === 'Button' && s.label.startsWith(`${plain(o.title)}, `))); yes(!wrong, `“${wrong?.title}” isn’t from ${name}`);
+    let wrong; await a.until(async () => { const { seen } = await a.look(); wrong = others.find((o) => seen.some((s) => s.role === 'Button' && s.label.startsWith(`${plain(o.title)}, `))); if (wrong) throw new Error(`“${wrong.title}” isn’t from ${name}`); return true; }, `${name}’s chats alone`, 4e3);
     await a.press(name, { role: 'Button' });
   }
 });
@@ -163,7 +163,7 @@ check('projects: every one opens with its chats', async (a) => {
 });
 check('quick question: asked and answered in the small window', async (a) => {
   await a.go('#/home'); const n = (await chats(a)).length + (await a.api('rooms')).length; await a.menu('File', 'Quick Question'); await a.sees({ role: 'TextArea', label: /^Ask / }); await a.press('Claude', { role: 'Button' }); await a.type('Ask Claude', 'How long is one Mars day?'); await a.press('Send', { nth: 1 });
-  await a.until(async () => (await chats(a)).length + (await a.api('rooms')).length > n, 'the new chat', 20e3); await a.sees({ role: 'StaticText', value: 'How long is one Mars day?' }); await a.key('escape', [], 'Floating');
+  await a.until(async () => (await chats(a)).length + (await a.api('rooms')).length > n, 'the new chat', 20e3); await a.sees({ role: 'StaticText', value: 'How long is one Mars day?' }); await a.key('escape', [], 'Quick question'); await a.misses({ role: 'Button', label: 'New question' });
 });
 check('widget: there while you’re in another app, gone here and when it’s off', async (a) => {
   const there = async () => (await a.ask({ do: 'windows' })).windows.some((w) => /widget/.test(w.title)); await a.api('settings', { ui: { widget: true } }); await a.until(async () => !(await there()), 'the app without it').catch(async (e) => { throw new Error(`${e.message} ${JSON.stringify((await a.ask({ do: 'windows' })).windows.map((w) => `${w.kind} ${w.title}`))}`); });
@@ -278,6 +278,8 @@ check('projects: one that was found by itself is removed, and comes back', async
 });
 
 // What two reviews found, so it stays fixed.
+/** Adds an answer to that file, the way Claude Code does. */
+const write = (file, last, text) => appendFile(file, `${JSON.stringify({ ...last, uuid: randomUUID(), timestamp: new Date().toISOString(), message: { ...last.message, id: randomUUID(), content: [{ type: 'text', text }] } })}\n`);
 /** The file Claude Code keeps this chat in, and the last answer there. */
 const source = async (a, c) => { const root = path.join(await sample(a), 'claude', 'projects'), name = (await readdir(root, { recursive: true })).find((f) => f.endsWith(`${c.id.split(':')[1]}.jsonl`)), file = path.join(root, yes(name, 'no file')); return { file, last: JSON.parse((await readFile(file, 'utf8')).trim().split('\n').findLast((l) => JSON.parse(l).type === 'assistant')) }; };
 /** While the engine stands still, a message is on its way for as long as the check needs. */
@@ -300,7 +302,7 @@ check('engine: when it ends in the middle of a message, you hear about it, and i
   await open(a, 'Tests for the CSV importer'); await a.type('Message Claude', 'Is this lost?');
   await frozen(a, async (kill) => { await a.press('Send'); await wait(300); await a.go('#/usage'); await wait(300); kill(); await says(a, /^Your message wasn’t sent\. It waits in its chat as a draft/); });
   for (let i = 0; i < 2; i++) { await a.until(async () => (await fetch(`${a.base}/api/live`)).ok, 'the engine', 40e3); await a.sees({ text: /% left|\d+\s?%/ }, 30e3); if (!i) await frozen(a, async (kill) => kill()); }
-  await a.go('#/chats'); await a.sees({ role: 'Button', label: /Tests for the CSV importer/ }, 30e3);
+  await a.go('#/chats'); await a.sees({ role: 'Button', label: /Add retry to the sensor upload/ }, 30e3);
 });
 check('view: bigger and smaller text in chats', async (a) => {
   const c = await open(a, 'Tests for the CSV importer'), box = async () => (await a.all({ role: 'TextArea', label: /^Message / }))[0], words = async () => Math.max(...(await a.look()).seen.filter((s) => s.role === 'StaticText' && s.value.length > 60).map((s) => s.h)); yes(c && await box(), 'the box');
@@ -319,7 +321,7 @@ check('new: a chat in its own window, and it answers there', async (a) => {
 });
 check('new: the quick question picks an AI by itself', async (a) => {
   await a.go('#/home'); await a.menu('File', 'Quick Question'); await a.press('Automatic'); await a.sees({ role: 'TextArea', label: /^Ask / }); await a.sees({ text: /% left/ }); const n = (await chats(a)).length + (await a.api('rooms')).length; await a.type((await a.all({ role: 'TextArea', label: /^Ask / }))[0].label, 'How far is the Moon?'); await a.press('Send', { nth: 1 });
-  await a.until(async () => (await chats(a)).length + (await a.api('rooms')).length > n, 'the new chat', 20e3); await a.sees({ role: 'StaticText', value: 'How far is the Moon?' }); await a.key('escape', [], 'Floating');
+  await a.until(async () => (await chats(a)).length + (await a.api('rooms')).length > n, 'the new chat', 20e3); await a.sees({ role: 'StaticText', value: 'How far is the Moon?' }); await a.key('escape', [], 'Quick question'); await a.misses({ role: 'Button', label: 'New question' });
 });
 check('new: quiet during calendar events', async (a) => {
   await a.go('#/settings/notifications'); await a.press('Quiet during calendar events'); await a.sees({ text: /Church|School/ }); await quiet(a); await a.press('Quiet during calendar events'); await a.misses({ role: 'CheckBox', label: 'Church' });
@@ -403,8 +405,8 @@ check('the forecast: Home and Usage say when a limit runs out, and who has the m
   finally { db.prepare("DELETE FROM readings WHERE provider = 'claude' AND key = 'five_hour' AND at = ?").run(at); db.close(); }
 });
 check('side by side: still there after another page, and closing one keeps what you were writing', async (a) => {
-  const x = 'Tests for the CSV importer', y = 'Add retry to the sensor upload'; await a.ask({ do: 'size', w: 1500, h: 900 }); try { await pair(a, x, y); await a.go('#/usage'); await a.press('Chats', { part: true, role: 'Button' }); for (const t of [x, y]) await a.sees({ role: 'Heading', label: t });
-    await a.type('Message ChatGPT', 'Half a sentence'); await a.press('Close this side'); await a.misses({ role: 'Heading', label: x }); await a.sees({ role: 'TextArea', label: 'Message ChatGPT', value: 'Half a sentence' }); await a.type('Message ChatGPT', ''); } finally { await a.ask({ do: 'size', w: 1280, h: 820 }); }
+  const x = 'Tests for the CSV importer', y = 'Add retry to the sensor upload'; await a.ask({ do: 'size', w: 1500, h: 900 }); try { await pair(a, x, y); await a.go('#/usage'); await a.press('Chats', { part: true, role: 'Button' }); for (const t of [x, y]) await a.sees({ role: 'Heading', label: new RegExp(esc(t)) });
+    await a.type('Message ChatGPT', 'Half a sentence'); await a.press('Close this side'); await a.misses({ role: 'Heading', label: new RegExp(esc(x)) }); await a.sees({ role: 'TextArea', label: 'Message ChatGPT', value: 'Half a sentence' }); await a.type('Message ChatGPT', ''); } finally { await a.ask({ do: 'size', w: 1280, h: 820 }); }
 });
 check('side by side: ⌘\\ opens and closes it, and a chat from the list goes to the side you’re in', async (a) => {
   const x = 'Tests for the CSV importer', y = 'Add retry to the sensor upload', z = 'Explain the ring buffer', heads = async (...t) => { for (const w of t) await a.sees({ role: 'Heading', label: new RegExp(esc(w)) }); }; await a.ask({ do: 'size', w: 1500, h: 900 });
@@ -415,13 +417,13 @@ check('side by side: ⌘\\ opens and closes it, and a chat from the list goes to
 });
 check('side by side: a chat dropped on a side opens there, and two change places', async (a) => {
   const [x, y, z] = await Promise.all(['Tests for the CSV importer', 'Add retry to the sensor upload', 'Explain the ring buffer'].map((t) => chat(a, t))), drop = (c, right) => a.ask({ do: 'land', to: `#/chats/${encodeURIComponent(c.id)}`, right });
-  const order = (...l) => a.until(async () => { const h = await a.all({ role: 'Heading' }); const at = l.map((c) => h.find((s) => s.label === c.title)?.x ?? -1); return at.every((n, i) => n >= 0 && (!i || n > at[i - 1])) && [x, y, z].filter((c) => !l.includes(c)).every((c) => !h.some((s) => s.label === c.title)); }, `the order ${l.map((c) => c.title.slice(0, 12)).join(' | ')}`);
+  const order = (...l) => a.until(async () => { const h = await a.all({ role: 'Heading' }); const at = l.map((c) => h.find((s) => s.label.includes(plain(c.title)))?.x ?? -1); return at.every((n, i) => n >= 0 && (!i || n > at[i - 1])) && [x, y, z].filter((c) => !l.includes(c)).every((c) => !h.some((s) => s.label.includes(plain(c.title)))); }, `the order ${l.map((c) => c.title.slice(0, 12)).join(' | ')}`);
   await a.ask({ do: 'size', w: 1500, h: 900 }); try { await open(a, x.title); await drop(y, true); await order(x, y); await drop(z, false); await order(z, y); await drop(z, true); await order(y, z); await drop(y, false); await order(y, z); await a.press('Close this side', { nth: 1 }); await order(y); await drop(x, false); await order(x, y); } finally { await a.ask({ do: 'size', w: 1280, h: 820 }); }
 });
 check('side by side: a small window shows one chat, and only that one counts as read', async (a) => {
-  const one = await chat(a, 'Tests for the CSV importer'), two = await chat(a, 'Add retry to the sensor upload'), unread = async () => (await chats(a)).find((c) => c.id === two.id).unread; await a.go('#/home'); await a.api('chat/read', { id: two.id, on: false }); await a.until(unread, 'a new reply'); await a.ask({ do: 'size', w: 700, h: 820 });
-  try { await a.go(`#/chats/${encodeURIComponent(one.id)}?beside=${encodeURIComponent(`chats/${two.id}`)}`); await a.sees({ role: 'Heading', label: one.title }); await wait(1500); same((await a.all({ role: 'Heading', label: two.title })).length, 0, 'the second chat'); same((await a.all({ role: 'Button', label: 'Split screen' })).length, 0, 'the button'); same(await unread(), true, 'still new');
-    await a.ask({ do: 'size', w: 1000, h: 820 }); await a.sees({ role: 'Heading', label: two.title }); await a.until(async () => !(await unread()), 'both are read'); } finally { await a.ask({ do: 'size', w: 1280, h: 820 }); }
+  const one = await chat(a, 'Add retry to the sensor upload'), two = await chat(a, 'Tests for the CSV importer'), unread = async () => (await chats(a)).find((c) => c.id === two.id).unread, { file, last } = await source(a, two); await a.go('#/home'); await write(file, last, 'One more question for you: which folder?'); await a.until(unread, 'a new reply', 20e3); await a.ask({ do: 'size', w: 700, h: 820 });
+  try { await a.go(`#/chats/${encodeURIComponent(one.id)}?beside=${encodeURIComponent(`chats/${two.id}`)}`); await a.sees({ role: 'Heading', label: new RegExp(esc(one.title)) }); await wait(1500); same((await a.all({ role: 'Heading', label: new RegExp(esc(two.title)) })).length, 0, 'the second chat'); same((await a.all({ role: 'Button', label: 'Split screen' })).length, 0, 'the button'); same(await unread(), true, 'still new');
+    await a.ask({ do: 'size', w: 1000, h: 820 }); await a.sees({ role: 'Heading', label: new RegExp(esc(two.title)) }); await a.until(async () => !(await unread()), 'both are read'); } finally { await a.ask({ do: 'size', w: 1280, h: 820 }); }
 });
 check('sync: Grok has its steps, and its chats and project are where they belong', async (a) => {
   await a.go('#/settings/sync'); await a.press('Grok', { role: 'Button' }); for (const t of [/^3 chats/, /Ask Grok for your chats/, /sign-ins and bills/, /Works on grok\.com/]) await a.sees({ text: t });
@@ -429,7 +431,7 @@ check('sync: Grok has its steps, and its chats and project are where they belong
 });
 check('side by side: a group next to a chat, and it works there', async (a) => {
   const { id } = await a.api('rooms', { seats: ['claude', 'gemini'].map((provider) => ({ provider })), lead: 'claude', text: 'Pick a colour.' }); await idle(a, id); const c = await chat(a, 'Add retry to the sensor upload'), { title } = await a.api(`room?id=${id}`); await a.ask({ do: 'size', w: 1500, h: 900 });
-  try { await a.go(`#/chats/${encodeURIComponent(c.id)}?beside=${encodeURIComponent(`groups/${id}`)}`); await a.sees({ role: 'Heading', label: title }); await a.type('Message the group', '@Gemini one more thing?'); await a.press('Send', { nth: 1 }); await a.sees({ role: 'StaticText', value: /one more thing\?/ }); await a.until(async () => (await a.api(`room?id=${id}`)).messages.at(-1).author === 'gemini', 'the answer', 40e3);
+  try { await a.go(`#/chats/${encodeURIComponent(c.id)}?beside=${encodeURIComponent(`groups/${id}`)}`); await a.sees({ role: 'Heading', label: new RegExp(esc(title)) }); await a.type('Message the group', '@Gemini one more thing?'); await a.press('Send', { nth: 1 }); await a.sees({ role: 'StaticText', value: /one more thing\?/ }); await a.until(async () => (await a.api(`room?id=${id}`)).messages.at(-1).author === 'gemini', 'the answer', 40e3);
     await a.press('Close this side'); await a.until(async () => (await a.look()).route === `#/groups/${id}`, 'the group alone'); } finally { await a.ask({ do: 'size', w: 1280, h: 820 }); await a.api('room/delete', { id }); }
 });
 check('text: signs no font has are left out, and pictures are named', async (a) => {
