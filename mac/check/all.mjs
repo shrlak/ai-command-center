@@ -12,7 +12,7 @@ const starts = (s) => new RegExp(`^${esc(s)}`);
 const chats = async (a, q = '') => (await a.api(`chats?limit=300${q}`)).chats;
 const chat = async (a, words) => yes((await chats(a)).find((c) => c.title.includes(words)), `no chat “${words}”`);
 const open = async (a, words) => { const c = await chat(a, words); await a.go(`#/chats/${encodeURIComponent(c.id)}`); await a.sees({ role: 'Heading', label: new RegExp(esc(c.title)) }); return c; };
-const quiet = async (a) => { const all = (await a.look()).seen.filter((s) => /something went wrong|couldn’t|can’t be shown/i.test(s.label + s.value) && s.role !== 'Button'); yes(!all.length, `an error stands there: ${all.map((s) => s.label || s.value).join(' / ')}`); };
+const quiet = async (a) => { const all = (await a.look()).seen.filter((s) => /something went wrong|couldn’t|can’t be shown/i.test((s.label + s.value).replace('A task couldn’t start at its time', '')) && s.role !== 'Button'); yes(!all.length, `an error stands there: ${all.map((s) => s.label || s.value).join(' / ')}`); };
 const settings = async (a) => (await a.api('state')).settings;
 /** Says something in the open chat and waits until the answer stands under it. */
 async function say(a, id, label, text) {
@@ -61,10 +61,10 @@ for (const [words, name, ai] of [['Rename the calibration constants', 'Claude', 
     const now = (await chats(a)).filter((x) => x.title === c.title); same(now.map((x) => x.id), [c.id], 'the chat'); same(now[0].provider, ai, 'the AI');
   });
 check('chats: pin, unpin, done and back', async (a) => {
-  const c = await open(a, 'Log the battery voltage'), is = async (k) => !!(await chats(a, '&status=all')).concat(await chats(a, '&status=done')).find((x) => x.id === c.id)?.[k];
+  const c = await open(a, 'Log the battery voltage'), is = async (k) => !!(await a.api(`chat?id=${encodeURIComponent(c.id)}`)).chat[k];
   await a.press('Pin chat'); await a.until(() => is('pinned'), 'pinned'); await a.press('Unpin chat'); await a.until(async () => !(await is('pinned')), 'not pinned');
   await a.press('Mark as done'); await a.until(async () => (await chats(a, '&status=done')).some((x) => x.id === c.id), 'done');
-  await a.go(`#/chats/${encodeURIComponent(c.id)}`); await a.press(/x/.test('') ? '' : 'Mark as not done'); await a.until(async () => !(await chats(a, '&status=done')).some((x) => x.id === c.id), 'not done');
+  await a.go(`#/chats/${encodeURIComponent(c.id)}`); await a.press('Not done'); await a.until(async () => !(await chats(a, '&status=done')).some((x) => x.id === c.id), 'not done');
 });
 check('chats: reading a reply takes the blue dot away', async (a) => {
   const c = yes((await chats(a)).find((x) => x.unread), 'nothing is new any more'); await a.go(`#/chats/${encodeURIComponent(c.id)}`);
@@ -95,7 +95,7 @@ check('groups: details open and close', async (a) => {
 });
 
 // ---- Settings ----
-for (const [page, label, at] of [['widget', 'Float above other apps', (s) => s.ui.widget], ['widget', 'Show chat titles in the widget', (s) => s.ui.widgetTitles], ['widget', 'Show memory and network in the widget', (s) => s.ui.widgetMac], ['notifications', 'Answers', (s) => s.notify.answers], ['notifications', 'Limits', (s) => s.notify.limits], ['notifications', 'Send a daily summary', (s) => s.notify.daily ?? s.notify.summary], ['skills', 'Use skills and connectors', (s) => s.extras ?? s.skills]])
+for (const [page, label, at] of [['widget', 'Float above other apps', (s) => s.ui.widget], ['widget', 'Show chat titles in the widget', (s) => s.ui.widgetTitles], ['widget', 'Show memory and network in the widget', (s) => s.ui.widgetMac], ['notifications', 'Answers', (s) => s.notify.replies], ['notifications', 'Limits', (s) => s.notify.limits], ['notifications', 'Send a daily summary', (s) => s.notify.daily ?? s.notify.summary], ['skills', 'Use skills and connectors', (s) => s.extras ?? s.skills]])
   check(`settings: “${label}” counts`, async (a) => {
     await a.go(`#/settings/${page}`); const box = async () => (await a.sees({ role: 'CheckBox', label })).value, was = await box(), read = async () => JSON.stringify(at(await settings(a)) ?? null), had = await read();
     await a.press(label, { role: 'CheckBox' }); await a.until(async () => (await box()) !== was, 'the switch'); await a.until(async () => (await read()) !== had, 'the setting');

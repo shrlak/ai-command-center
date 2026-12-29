@@ -59,7 +59,7 @@ private struct InFront: ViewModifier {
     let id: String, there: Bool
     @Environment(\.controlActiveState) private var window
     func body(content: Content) -> some View {
-        let on = there && window != .inactive
+        let on = there && (window != .inactive || Drive.on)
         content.task(id: on) {
             guard on else { return }
             while !Task.isCancelled { _ = try? await API.call("chat/read", ["id": id, "on": true]); try? await Task.sleep(for: .seconds(20)) }
