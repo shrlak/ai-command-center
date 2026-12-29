@@ -155,7 +155,6 @@ final class Engine {
         input = inn.fileHandleForWriting; process = p; began = .now
         let problem = Said()
         err.fileHandleForReading.readabilityHandler = { h in let d = h.availableData; if d.isEmpty { h.readabilityHandler = nil } else { problem.add(d) } }
-        try p.run()
         let port: Int = try await withCheckedThrowingContinuation { ready in
             let first = First(ready)
             let lines = Lines { m in Task { @MainActor in if let n = m.port.double { first.done(.success(Int(n))) } else { self.heard(m) } } }
@@ -163,6 +162,8 @@ final class Engine {
             p.terminationHandler = { _ in Task { @MainActor in
                 if !first.done(.failure(Trouble(problem.end))) { self.ended() }
             } }
+            // Only now, so that an engine that ends at once is heard, too.
+            do { try p.run() } catch { first.done(.failure(error)) }
         }
         API.base = "http://127.0.0.1:\(port)"
         // Nothing waits for this: a shell can take its time, or hang.
