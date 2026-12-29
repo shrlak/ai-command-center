@@ -105,7 +105,7 @@ check('home: a message starts a group', async (a) => {
 });
 check('home: since yesterday', async (a) => { await a.go('#/home'); await a.press('Since yesterday'); await a.sees({ role: 'Heading', label: /Since yesterday/ }); same((await a.look()).route, '#/home/today', 'the page'); await quiet(a); await a.go('#/home'); await a.misses({ role: 'Heading', label: /^Since yesterday/ }); });
 check('chats: hand over to another AI', async (a) => {
-  await open(a, 'Rename the calibration constants'); const n = (await chats(a)).length; await a.press('Hand to another AI or a group'); await a.press('ChatGPT, ', { role: 'Button', part: true, nth: (await a.all({ role: 'Button', label: /ChatGPT, / })).findIndex((x) => /^ChatGPT, .*(left|Ready)$/.test(x.label)) });
+  await open(a, 'Rename the calibration constants'); const n = (await chats(a)).length; await a.press('Hand to another AI or a group'); await a.press((await a.sees({ role: 'Button', label: /^ChatGPT, .*(left|Ready)$/ })).label);
   await a.press('Hand to ChatGPT'); await a.until(async () => (await chats(a)).length > n, 'a new chat', 20e3); await a.sees({ role: 'Heading', label: /^ChatGPT/ }); await quiet(a);
 });
 check('chats: a second one next to it, and both answer', async (a) => {
