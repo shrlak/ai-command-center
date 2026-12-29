@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from '/lib/preact.js';
 import { AIS, NAME, SOURCE, ago, faceOf, home, plural, useApi } from './data.js';
-import { Avatar, Dots, Empty, Failed, Icon, Segments, Skeleton, html, plain, useGlide, useLit } from './ui.js';
+import { Avatar, Dots, Empty, Failed, GroupAvatar, Icon, Segments, Skeleton, html, plain, useGlide, useLit } from './ui.js';
 import { againLine } from './again.js';
 import { showSide } from './groups.js';
 import { Sides, useSides } from './sides.js';
@@ -25,7 +25,7 @@ function steady(groups, before) {
   return all;
 }
 
-export function Chats({ state, id, query }) {
+export function Chats({ state, id, query, live }) {
   const s = useSides('chats', id, query);
   const [show, setShow] = useState(query.show || sessionStorage.show || '');
   const [ai, setAi] = useState('');
@@ -62,11 +62,20 @@ export function Chats({ state, id, query }) {
         <${Segments} label="Show" value=${show} onChange=${setShow} options=${SHOW.map(([value, label]) => ({ value, label, count: value ? data?.counts[value] : 0 }))} />
         <div class="ai-filter" role="group" aria-label="Only one AI">${[...AIS, 'duet'].map((a) => html`<button type="button" key=${a} aria-pressed=${ai === a} onClick=${() => setAi(ai === a ? '' : a)}><${Avatar} ai=${a} size=${24} />${NAME[a]}</button>`)}</div></div>
       <p class="sr" role="status">${data ? plural(total || 0, 'chat') : ''}</p>
-      ${chats.error ? html`<${Failed} error=${chats.error} retry=${chats.reload} />` : !data ? html`<${Skeleton} rows=${7} />` : rows.length ? html`<div class="rows-scroll">${places && html`<div class="places" ref=${ref}>${places.map((g) => html`<${Place} key=${g.key} g=${g} s=${s} all=${opened.get(g.key) || 0} onAll=${(n) => openAll(g.key, n)} />`)}</div>`}${places && data.sections > places.length && html`<button type="button" class="link more" onClick=${() => setLimit(limit + FIRST)}>Show more projects (${places.length} of ${data.sections})</button>`}${groups.map(([name, list]) => html`<div key=${name}>${name && html`<h2 class="rows-title">${name}</h2>`}<ul class="rows" data-many=${list.length > MANY} ref=${by === 'time' ? ref : null}>${list.map((c) => html`<${Row} key=${c.id} c=${c} link=${s.row('chats', c.id)} />`)}</ul></div>`)}
+      ${chats.error ? html`<${Failed} error=${chats.error} retry=${chats.reload} />` : !data ? html`<${Skeleton} rows=${7} />` : rows.length ? html`<div class="rows-scroll">${!filtered && html`<${AtWork} live=${live} s=${s} />`}${places && html`<div class="places" ref=${ref}>${places.map((g) => html`<${Place} key=${g.key} g=${g} s=${s} all=${opened.get(g.key) || 0} onAll=${(n) => openAll(g.key, n)} />`)}</div>`}${places && data.sections > places.length && html`<button type="button" class="link more" onClick=${() => setLimit(limit + FIRST)}>Show more projects (${places.length} of ${data.sections})</button>`}${groups.map(([name, list]) => html`<div key=${name}>${name && html`<h2 class="rows-title">${name}</h2>`}<ul class="rows" data-many=${list.length > MANY} ref=${by === 'time' ? ref : null}>${list.map((c) => html`<${Row} key=${c.id} c=${c} link=${s.row('chats', c.id)} />`)}</ul></div>`)}
         ${!places && total > rows.length && html`<${More} have=${rows.length} of=${total} onMore=${() => setLimit(rows.length + STEP)} />`}</div>`
         : filtered ? html`<div class="quiet pad"><p>${find ? `No chat contains “${find}”.` : { waiting: 'No chat is waiting for you.', working: 'Nothing is running right now.', done: 'Chats you mark as done show up here.', '': ai === 'duet' ? 'No chats from Duet yet. It can send them here by itself.' : kind === 'regular' ? 'No regular chats yet. They come in with an export.' : 'No chats here yet.' }[show]}</p>${(ai === 'duet' || kind === 'regular') && !show && !find && html`<a class="link" href="#/settings/sync" onClick=${() => { if (ai) sessionStorage.syncAi = ai; }}>${ai === 'duet' ? 'Set it up' : 'Bring them in'}</a>`}<button type="button" class="link" onClick=${() => { setSearch(''); setAi(''); setKind(''); setShow(''); }}>Show all chats</button></div>`
         : html`<div class="quiet pad"><p>Chats from Claude Code, Claude Cowork, Codex, Antigravity and Grok Build appear by themselves. You can connect the websites and your phone too.</p><a class="link" href="#/settings/sync">Connect the websites</a></div>`}</aside>
     <${Sides} s=${s} draw=${showSide(state)}><${Empty} icon="chats" title="Pick a chat" text="Every chat with every AI, in one list. A blue dot marks what you haven’t read yet." /><//></div>`;
+}
+
+/** Everything that's being worked on right now, chats and groups, with what each is doing. */
+function AtWork({ live, s }) {
+  const list = live?.sessions || [];
+  if (!list.length) return null;
+  return html`<section class="at-work-now" aria-label="Working now"><h2 class="rows-title place"><span class="cut">Working now</span><span class="num">${live.working}</span></h2>
+    <ul class="rows">${list.map((w) => { const group = w.kind === 'group', ai = w.providers[0]; return html`<li key=${w.id} data-key=${`now-${w.id}`}><a class="row" data-ai=${ai} ...${group ? { href: `#/groups/${w.id}` } : s.row('chats', w.id)} aria-current=${null}><span class="row-dot" />${group ? html`<${GroupAvatar} ais=${w.providers.length ? w.providers : AIS} size=${42} />` : html`<${Avatar} ai=${ai} size=${42} />`}
+      <span class="row-main"><span class="row-top"><b>${w.title}</b>${w.tasks && html`<time class="num">${w.tasks.done} of ${w.tasks.total}</time>`}</span><span class="row-from">${group ? html`<b>Group</b>, ${w.detail}` : w.detail}</span><span class="row-text"><${Dots} ai=${ai || 'claude'} /> ${w.doing || 'Working'}</span></span></a></li>`; })}</ul></section>`;
 }
 
 /** The next chats come by themselves shortly before you reach the end of those that are here. */

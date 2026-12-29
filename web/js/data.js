@@ -156,6 +156,18 @@ export function windows(limits = []) {
   const now = limits.filter((l) => !l.expired && l.left != null);
   return { short: now.find((l) => /hour|minute|daily/i.test(l.label)) || null, long: now.find((l) => /week|month/i.test(l.label)) || null };
 }
+/** "around 3:10 PM", "tomorrow around 9:00 AM", "on Sunday" */
+const roughly = (t) => { const d = days(t), at = clock(Math.round(t / 600_000) * 600_000); return d === 0 ? `around ${at}` : d === 1 ? `tomorrow around ${at}` : `on ${longWeekday.format(t)}`; };
+/** For a limit that won't last until its reset if it goes on like this. */
+export const pace = (l) => (l?.runsOutAt > Date.now() && l.left > 0 ? `At this pace it runs out ${roughly(l.runsOutAt)}` : null);
+/** Of a plan's two limits, the one that ends first at this pace. */
+export const ending = (l) => [l?.short, l?.long].filter(pace).sort((x, y) => x.runsOutAt - y.runsOutAt)[0] || null;
+/** The plan with the most left, if it's worth changing over to. Of its two limits the lower one counts. */
+export function roomiest(limits, not) {
+  const least = (l) => Math.min(...[l.short, l.long].filter(Boolean).map((w) => w.left));
+  const [ai, left] = Object.entries(limits).filter(([a, l]) => a !== not && l.now).map(([a, l]) => [a, least(l)]).sort((x, y) => y[1] - x[1])[0] || [];
+  return left >= 30 ? { ai, left } : null;
+}
 export const windowTitle = (label = '') => (/hour|minute|daily/i.test(label) ? label.match(/[\w-]*(hour|minute)|daily/i)[0] : /week/i.test(label) ? 'Weekly' : label);
 
 export const desktop = window.desktop || null;

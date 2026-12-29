@@ -1,4 +1,5 @@
 // How a chat in ChatGPT's data export reads. Newer exports leave out most of what isn't said to you; older ones hold all of it.
+import { madeText } from '../steps.mjs';
 import { attached, images } from '../store.mjs';
 
 const secs = (n) => (typeof n === 'number' ? Math.round(n * 1000) : null);
@@ -54,8 +55,8 @@ export function chatgptMessages(c) {
     if (role === 'tool') { if (type === 'multimodal_text' && pictures && m.author.name !== 'file_search' && meta.command !== 'context_stuff') add('assistant', `Made ${images(pictures)}.`); continue; }
     if (role !== 'user' && role !== 'assistant') continue;
     if (m.recipient && m.recipient !== 'all') { // ChatGPT talks to one of its tools. A new canvas document is worth a line.
-      const name = m.recipient === 'canmore.create_textdoc' && json(m.content?.text ?? parts.join(''))?.name;
-      if (name) add('assistant', `Made “${String(name).replace(/[_-]+/g, ' ').trim()}”.`);
+      const made = m.recipient === 'canmore.create_textdoc' && json(m.content?.text ?? parts.join(''));
+      if (made?.name) add('assistant', madeText(String(made.name).replace(/[_-]+/g, ' ').trim(), made.content, made.type));
       continue;
     }
     if (type !== 'text' && type !== 'multimodal_text') continue;

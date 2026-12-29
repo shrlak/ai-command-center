@@ -9,6 +9,7 @@ import { duetSince } from './duet.mjs';
 import { emit } from './events.mjs';
 import { extrasOf, extrasOn, readyExtras, skillsNamed } from './extras.mjs';
 import { readyOrWhy } from './limits.mjs';
+import { groupDone } from './notices.mjs';
 import { choice, nextOf, noModel } from './models.mjs';
 import { addUsage, titleFrom } from './store.mjs';
 
@@ -35,8 +36,12 @@ q("UPDATE room_messages SET status = 'stopped', activity = NULL WHERE status = '
 const projectRow = (id) => (id ? q('SELECT id, name, path, repo, cf_account, cf_kind, cf_name FROM projects WHERE id = ?').get(id) : null);
 /** Older groups only know their project. */
 const placesIn = (r) => { try { return r.places ? JSON.parse(r.places) : placesOf(projectRow(r.project_id)); } catch { return []; } };
-const row = (r) => r && { id: r.id, title: r.title, projectId: r.project_id, places: placesIn(r), seats: JSON.parse(r.seats), lead: r.lead, talking: live.get(r.id)?.plan?.type === 'discuss' && !live.get(r.id).finish, finishing: !!live.get(r.id)?.finish, contextChats: JSON.parse(r.context_chats), status: r.status, stage: r.stage, again: waitingFor('room', r.id), createdAt: r.created_at, updatedAt: r.updated_at };
-const msg = (m) => ({ id: m.id, author: m.author, kind: m.kind, stage: m.stage, text: m.text, status: m.status, error: m.error, activity: m.activity, tokens: m.tokens, detail: m.detail ? JSON.parse(m.detail) : null, at: m.created_at, finishedAt: m.finished_at });
+const row = (r) => r && { id: r.id, title: r.title, mode: r.mode || null, projectId: r.project_id, places: placesIn(r), seats: JSON.parse(r.seats), lead: r.lead, talking: live.get(r.id)?.plan?.type === 'discuss' && !live.get(r.id).finish, finishing: !!live.get(r.id)?.finish, contextChats: JSON.parse(r.context_chats), status: r.status, stage: r.stage, again: waitingFor('room', r.id), createdAt: r.created_at, updatedAt: r.updated_at };
+/** What each AI does while it writes: message id → its steps so far. */
+const steps = new Map();
+/** The newest step of a group. */
+export const doing = (id) => q("SELECT id FROM room_messages WHERE room_id = ? AND status = 'writing' ORDER BY id DESC").all(id).map((m) => steps.get(m.id)?.at(-1)).find(Boolean) || null;
+const msg = (m) => ({ id: m.id, author: m.author, kind: m.kind, stage: m.stage, text: m.text, status: m.status, error: m.error, activity: m.activity, tokens: m.tokens, detail: m.detail ? JSON.parse(m.detail) : null, steps: m.status === 'writing' ? steps.get(m.id) || [] : m.steps ? JSON.parse(m.steps) : [], at: m.created_at, finishedAt: m.finished_at });
 
 export const listRooms = () => q('SELECT * FROM rooms ORDER BY updated_at DESC').all().map((r) => {
   const last = q("SELECT author, text, status FROM room_messages WHERE room_id = ? AND text != '' ORDER BY id DESC LIMIT 1").get(r.id);
@@ -66,7 +71,7 @@ function cleanSeats(seats) {
 }
 
 /** one: a chat with a single AI. The next group starts with everyone from the last group all the same. */
-export function createRoom({ seats, lead, projectId, places, contextChats, text, one }) {
+export function createRoom({ seats, lead, projectId, places, contextChats, text, one, mode }) {
   const clean = cleanSeats(seats), project = projectRow(projectId), where = places === undefined ? placesOf(project) : cleanPlaces(places);
   if (!String(text || '').trim()) throw new Error('Describe the work first.');
   const id = randomUUID();
@@ -74,6 +79,7 @@ export function createRoom({ seats, lead, projectId, places, contextChats, text,
   const last = leadOf(clean, lead);
   q('INSERT INTO rooms (id, title, project_id, places, seats, rounds, lead, context_chats, status, created_at, updated_at) VALUES (?, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?)')
     .run(id, titleFrom(text.replace(/^\/[\w:.-]+\s+(?=\S)/, '')), project?.id || projectOf(where), JSON.stringify(where), JSON.stringify(clean), last, JSON.stringify((contextChats || []).slice(0, 5)), 'idle', now, now);
+  if (mode === 'compare' && clean.length > 1) q("UPDATE rooms SET mode = 'compare' WHERE id = ?").run(id);
   if (!one) kvSet('last-seats', { seats: clean, lead: last });
   emit('rooms');
   say(id, text);
@@ -136,6 +142,7 @@ function respond(id, from, text, first) {
   const room = getRoom(id), only = mentioned(text, room.seats);
   cancel('room', id); // what was waiting for a limit is part of the conversation your message continues
   if (only.length) start(id, { type: 'replies', from }, (ctl) => answer(id, only, ctl));
+  else if (room.mode === 'compare') start(id, { type: 'compare', from }, async (ctl) => { await open(id, ctl); stage(id, 'Answering side by side'); await Promise.all(room.seats.map((s) => turn(id, s.provider, 'compare', ctl))); });
   else { const plan = { type: 'discuss', from, first }; start(id, plan, (ctl) => discuss(id, plan, ctl)); }
 }
 /** Enough talk: whoever is writing finishes, then comes the final answer. Also after you stopped a discussion. */
@@ -163,6 +170,7 @@ function start(id, plan, work, { out = {}, self = false } = {}) {
     const room = getRoom(id), unread = !ctl.signal.aborted && room?.messages.at(-1)?.author === 'you' && room.messages.at(-1);
     if (unread) return respond(id, unread.id, unread.text, false);
     if (Object.keys(ctl.out).length && !ctl.signal.aborted) later({ kind: 'room', id, out: ctl.out, data: plan, progress: ctl.wrote });
+    else groupDone(room, ctl.signal.aborted);
     emit('room', { id });
   });
 }
@@ -189,6 +197,20 @@ whenDue('room', (item, { self }) => {
 });
 const list = (ids) => ids.map((p) => MEMBERS[p].name).join(' and ');
 function stage(id, name) { q('UPDATE rooms SET stage = ? WHERE id = ?').run(name, id); emit('room', { id }); }
+
+/** Side by side, nobody knows of the others: each one has its own chat with you. */
+const alone = (room, provider) => ({ ...room, seats: room.seats.filter((s) => s.provider === provider), lead: provider, messages: room.messages.filter((m) => m.author === 'you' || m.author === provider) });
+/** You go on with one of them. It keeps what the two of you wrote. */
+export function keepOne(id, provider) {
+  const room = getRoom(id), seat = room?.seats.find((s) => s.provider === provider);
+  if (!seat) throw new Error('That AI isn’t in this comparison.');
+  if (live.has(id)) throw new Error('Wait until all answers are there, or stop them first.');
+  const next = randomUUID(), now = Date.now();
+  q('INSERT INTO rooms (id, title, project_id, places, seats, rounds, lead, context_chats, status, created_at, updated_at) SELECT ?, title, project_id, places, ?, 0, ?, context_chats, ?, ?, ? FROM rooms WHERE id = ?').run(next, JSON.stringify([seat]), provider, 'idle', now, now, id);
+  q("INSERT INTO room_messages (room_id, author, kind, stage, text, status, error, tokens, detail, steps, created_at, finished_at) SELECT ?, author, kind, CASE stage WHEN 'compare' THEN 'reply' ELSE stage END, text, status, error, NULL, detail, steps, created_at, finished_at FROM room_messages WHERE room_id = ? AND author IN ('you', ?) AND status = 'done' ORDER BY id").run(next, id, provider);
+  emit('rooms');
+  return next;
+}
 
 async function answer(id, providers, ctl) {
   await open(id, ctl);
@@ -372,13 +394,16 @@ async function turn(id, provider, step, ctl, filesBefore = null) {
   const mid = add(id, { author: provider, kind: step === 'final' ? 'final' : step === 'apply' ? 'apply' : 'message', stage: step, status: 'writing' });
   send(id, mid);
   const finish = (f) => {
-    q('UPDATE room_messages SET text = ?, status = ?, error = ?, stage = ?, tokens = ?, detail = ?, activity = NULL, finished_at = ? WHERE id = ?').run(f.text || '', f.status, f.error || null, f.stage || step, f.tokens ?? null, f.detail ? JSON.stringify(f.detail) : null, Date.now(), mid);
+    q('UPDATE room_messages SET text = ?, status = ?, error = ?, stage = ?, tokens = ?, detail = ?, steps = ?, activity = NULL, finished_at = ? WHERE id = ?').run(f.text || '', f.status, f.error || null, f.stage || step, f.tokens ?? null, f.detail ? JSON.stringify(f.detail) : null, did.length ? JSON.stringify(did) : null, Date.now(), mid);
+    steps.delete(mid);
     q('UPDATE rooms SET updated_at = ? WHERE id = ?').run(Date.now(), id);
     send(id, mid);
   };
-  let text = '', activity = null, timer = null, before = filesBefore, works = false, now = null, ready = [];
+  const did = [];
+  steps.set(mid, did);
+  let news = false, text = '', activity = null, timer = null, before = filesBefore, works = false, now = null, ready = [];
   // At most ten updates a second reach the browser, however fast the tool writes.
-  const push = () => { timer ??= setTimeout(() => { timer = null; emit('room-delta', { id, messageId: mid, text, activity }); }, 100); };
+  const push = () => { timer ??= setTimeout(() => { timer = null; emit('room-delta', { id, messageId: mid, text, activity, ...(news && { steps: did }) }); news = false; }, 100); };
   try {
     const why = await readyOrWhy(provider);
     if (why) throw new Error(why);
@@ -392,9 +417,9 @@ async function turn(id, provider, step, ctl, filesBefore = null) {
     ready = opened.ready;
     if (works) before ??= await changesAcross(ready);
     const r = await askAgent(provider, {
-      prompt: buildPrompt(room, provider, step, { may, since: talks.remembers && kvGet(told)?.with === duetSince() ? kvGet(told).upTo : 0, opened, extras: !!extras }),
+      prompt: buildPrompt(room.mode === 'compare' ? alone(room, provider) : room, provider, step === 'compare' ? 'reply' : step, { may, since: talks.remembers && kvGet(told)?.with === duetSince() ? kvGet(told).upTo : 0, opened, extras: !!extras }),
       cwd: opened.cwd || (may ? SCRATCH_DIR : null), dirs: opened.dirs, env: works ? envFor(room.places) : {}, access: may ? 'all' : step === 'apply' ? 'write' : 'read', extras, look: !!extras, ...now.say, signal: ctl.signal,
-      onText: (t) => { text = t; if (t) activity = null; push(); }, onActivity: (a) => { activity = a; push(); },
+      onText: (t) => { text = t; if (t) activity = null; push(); }, onActivity: (a) => { activity = a; if (a && a !== did.at(-1)) { did.push(a); news = true; if (did.length > 200) did.shift(); } push(); },
     });
     if (!GUESTS[provider]) addUsage({ id: `room:${mid}`, provider, source: 'group-chat', chatId: null, model: now.real, ts: Date.now(), ...r.usage });
     if (talks.remembers) kvSet(told, { with: duetSince(), upTo });

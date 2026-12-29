@@ -5,12 +5,11 @@ import path from 'node:path';
 import { findBin, run } from './cli.mjs';
 import { DATA_DIR, settings } from './config.mjs';
 import { q } from './db.mjs';
-import { cf, cfFiles, changesIn, githubToken, isDir } from './places.mjs';
+import { REPO, cf, cfFiles, changesIn, githubToken, isDir } from './places.mjs';
 
 /** More than anyone picks by hand. It keeps “Select all” from filling the disk. */
 export const MOST = 100;
 export const CF_KINDS = { worker: 'Worker', pages: 'Pages site', d1: 'database', r2: 'bucket' };
-const REPO = /^(?!.*\.\.)[\w.-]+\/[\w.-]+$/;
 export const keyOf = (p) => (p.kind === 'folder' ? `folder:${p.path}` : p.kind === 'repo' ? `repo:${p.name.toLowerCase()}` : `cloudflare:${p.account}:${p.type}:${p.name}`);
 const text = (s, most = 200) => (typeof s === 'string' && s.length <= most && !/[\u0000-\u001f\u007f]/.test(s) ? s.trim() : '');
 

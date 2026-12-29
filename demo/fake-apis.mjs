@@ -56,6 +56,8 @@ export function startFakeApis(token = KEY) {
       const p = new URL(req.url, 'http://x').pathname;
       const good = req.headers.authorization === `Bearer ${token}`;
       if (good && FILES[p] && req.headers.accept === 'application/octet-stream') { res.writeHead(302, { location: `http://127.0.0.1:${files.address().port}${p}` }); return res.end(); }
+      // Writing an issue. One repository refuses, as GitHub does for a token that may only read there.
+      if (good && req.method === 'POST' && /\/issues$/.test(p)) { const no = p.includes('/notes/'), n = 15; res.writeHead(no ? 403 : 201, { 'content-type': 'application/json' }); return res.end(JSON.stringify(no ? { message: 'Resource not accessible by personal access token' } : { number: n, html_url: `https://github.com${p.replace('/repos', '')}/${n}` })); }
       const body = good ? PAGES[p] : { success: false, message: 'Bad credentials', errors: [{ message: 'Invalid token' }] };
       if (body?.raw) { res.writeHead(200, { 'content-type': body.type }); return res.end(body.raw); }
       const text = JSON.stringify(body ?? {}), tag = `"${createHash('sha1').update(text).digest('hex')}"`;

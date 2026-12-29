@@ -10,7 +10,7 @@ const { syncClaudeCode } = await import('../server/sources/claude-code.mjs');
 const { syncCodex } = await import('../server/sources/codex.mjs');
 const { getChat, listChats } = await import('../server/store.mjs');
 const { q } = await import('../server/db.mjs');
-const { stepWords } = await import('../server/agents.mjs');
+const { stepWords } = await import('../server/steps.mjs');
 const { antigravityWindows, claudeWindows, codexWindows, limitsFor, recordLimits } = await import('../server/limit-store.mjs');
 const put = (f, lines, append) => { fs.mkdirSync(path.dirname(f), { recursive: true }); fs[append ? 'appendFileSync' : 'writeFileSync'](f, lines.map((l) => (typeof l === 'string' ? l : `${JSON.stringify(l)}\n`)).join('')); };
 const texts = (id) => getChat(id).messages.map((m) => `${m.role}: ${m.text}`);

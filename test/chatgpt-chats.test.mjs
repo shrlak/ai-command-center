@@ -51,7 +51,7 @@ test('voice, images, files and canvas documents read as words; thinking, tools a
     { author: { role: 'tool', name: 'dalle.text2im' }, recipient: 'all', content: parts(image, image) },
     text('assistant', 'Both are ready.', { recipient: 'all' }), text('assistant', ''),
   ])]);
-  assert.deepEqual(said('c'), ['user: What’s on this photo?', 'assistant: A bridge.', 'user: Compare it with this\n\nAttached: bridge.png, loads.csv', 'user: Attached: 2 images', 'assistant: Yours is longer.', 'assistant: Made an image.', 'assistant: Made “bridge report”.', 'assistant: Made 2 images.', 'assistant: Both are ready.']);
+  assert.deepEqual(said('c'), ['user: What’s on this photo?', 'assistant: A bridge.', 'user: Compare it with this\n\nAttached: bridge.png, loads.csv', 'user: Attached: 2 images', 'assistant: Yours is longer.', 'assistant: Made an image.', 'assistant: Made “bridge report”.\n\n# Report', 'assistant: Made 2 images.', 'assistant: Both are ready.']);
 });
 test('signs that only chatgpt.com can draw are taken out or put into words', () => {
   const cite = '\uE200cite\uE202turn0search3\uE202turn0search5\uE201', draft = '\uE200widget\uE202w1\uE201';

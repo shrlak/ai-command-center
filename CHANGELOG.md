@@ -2,6 +2,19 @@
 
 The app shows the part for its next version under "What's new". Every version needs one.
 
+## 2.0.0
+
+- Notifications on your Mac when an AI has answered or needs your OK, a limit is almost used up or has reset, or a build on GitHub fails. Quiet times keep classes and nights free
+- How long your limits last: Home, Usage, the widget and the menu bar say when one runs out at this pace, and which AI has the most left
+- ⌥⇧Space opens a small field over any app for a quick question to one AI or all of them
+- Scheduled tasks: an AI or a group starts by itself at the time you choose, once or on certain days
+- Since yesterday, on Home: what waits for you, what got done and what comes next. If you like, also as a notification once a day
+- Hand a chat to another AI or a group with one button. It reads everything and goes on
+- Files and pictures in every message: drop them, paste them or press the paperclip
+- Side by side: the same question to several AIs, with the answers next to each other
+- Save an answer as a file, or create a GitHub issue from it
+- Chats show every answer of every AI and the steps in between, and Working now lists everything that's being worked on
+
 ## 1.9.1
 
 - A Claude Code cloud chat you archive at claude.ai goes to Done here within a minute, also an old one. The app now asks Claude Code itself what's archived. Take a chat out of the archive, and it comes back

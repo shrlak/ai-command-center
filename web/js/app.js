@@ -72,6 +72,8 @@ function App() {
     <${Toasts} />`;
 }
 
+// A file that misses a message box must not replace the page.
+for (const type of ['dragover', 'drop']) addEventListener(type, (e) => { if ([...(e.dataTransfer?.types || [])].includes('Files') && !e.defaultPrevented) { e.preventDefault(); e.dataTransfer.dropEffect = 'none'; } });
 if (desktop) document.documentElement.classList.add('desktop', desktop.platform);
 connect();
 render(html`<${App} />`, document.getElementById('app'));

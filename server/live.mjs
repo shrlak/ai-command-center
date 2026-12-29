@@ -2,6 +2,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { GUESTS, IMPORT_DIR, PROVIDERS } from './config.mjs';
+import { lookAtWindows } from './continue.mjs';
 import { emit, onArrival, watching } from './events.mjs';
 import { limitsFor } from './limit-store.mjs';
 import { mailboxState } from './mailbox.mjs';
@@ -141,6 +142,7 @@ function tick() {
   every('fetched', 10 * SEC * PACE, () => { if (fetched) { fetched = 0; emit('chats'); } });
   every('system', who === 'main' ? 2 * SEC : who ? 4 * SEC : 15 * SEC, readSystem);
   every('clock', 3 * SEC, readClock);
+  every('windows', 3 * SEC, () => { if (lookAtWindows()) emit('chats'); });
   readLimits(who);
   every('guests', 60 * MIN, () => Promise.all(Object.keys(GUESTS).map((id) => limits.checkProvider(id, { full: false }))));
   if (who === 'main') projects.refresh();

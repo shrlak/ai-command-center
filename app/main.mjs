@@ -1,5 +1,5 @@
-// The Mac app: one main window, a floating widget on every display, and a menu bar item.
-import { app, BrowserWindow, Menu, Tray, dialog, ipcMain, nativeImage, nativeTheme, powerMonitor, screen, session, shell, systemPreferences, utilityProcess } from 'electron';
+// The Mac app: one main window, a floating widget on every display, a small window for a quick question, notices, and a menu bar item.
+import { app, BrowserWindow, Menu, Notification, Tray, dialog, globalShortcut, ipcMain, nativeImage, nativeTheme, powerMonitor, screen, session, shell, systemPreferences, utilityProcess } from 'electron';
 import { execFile, spawn } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -41,6 +41,7 @@ function startServer(PATH) {
       if (m.port) { origin = `http://localhost:${m.port}`; ready(); PATH.then((p) => server?.postMessage({ path: p })); }
       if (m.live) { live = m.live; update = m.update; show(); }
       if (m.restart) restart(m.restart.quiet);
+      if (m.notice) notice(m.notice).then((why) => server?.postMessage({ noticed: why }));
     });
     server.on('exit', (code) => {
       if (quitting) return;
@@ -219,9 +220,69 @@ function drag(w, on) {
   });
 }
 
+// ---- Notices ----
+const notices = new Map(); // id → the notice on the screen. Without a reference, macOS would forget what a click on it means.
+/** The page that shows this is in front right now. */
+const looking = (to) => { if (!to || !main || main.isDestroyed() || !main.isFocused() || !main.isVisible()) return false; const at = /#[^?]*|$/.exec(main.webContents.getURL())[0]; try { return decodeURIComponent(at) === decodeURIComponent(to); } catch { return false; } };
+/** Resolves with null once it's shown, or with the reason why macOS doesn't show it. */
+function notice(n) {
+  if (!Notification.isSupported()) return Promise.resolve('This computer can’t show notifications.');
+  if (looking(n.to)) return Promise.resolve(null);
+  notices.get(n.id)?.close();
+  const x = new Notification({ title: n.title, ...(MAC && n.subtitle && { subtitle: n.subtitle }), body: !MAC && n.subtitle ? `${n.subtitle}\n${n.body || ''}` : n.body || '' });
+  notices.delete(n.id); notices.set(n.id, x);
+  if (notices.size > 60) notices.delete(notices.keys().next().value);
+  x.on('click', () => { notices.delete(n.id); if (/^https:\/\//.test(n.url || '')) shell.openExternal(n.url); else openMain(n.to); });
+  return new Promise((done) => {
+    x.on('show', () => done(null));
+    x.on('failed', (_e, why) => { console.error('Notification:', why); done(String(why || 'macOS didn’t show it.')); });
+    setTimeout(() => done('macOS didn’t show it.'), 5000);
+    x.show();
+  });
+}
+
+// ---- A quick question, from any app ----
+const ASK = { width: 640, height: 132, most: 620 };
+let ask = null, keys = null, keysWork = false, holding = false;
+/** Returns false if macOS or another app already uses these keys. */
+function setKeys(next) {
+  if (next === keys) return keysWork;
+  if (keys && keysWork) globalShortcut.unregister(keys);
+  keys = next; keysWork = false;
+  try { keysWork = !!next && globalShortcut.register(next, toggleAsk); } catch { /* not a shortcut */ }
+  return keysWork;
+}
+function toggleAsk() {
+  if (!origin || quitting) return;
+  if (ask?.isVisible()) return ask.hide();
+  if (!ask) {
+    ask = new BrowserWindow({ width: ASK.width, height: ASK.height, show: false, frame: false, resizable: false, minimizable: false, maximizable: false, fullscreenable: false, skipTaskbar: true, alwaysOnTop: true, title: 'Quick question', backgroundColor: nativeTheme.shouldUseDarkColors ? '#1c1c1f' : '#ffffff', ...(MAC && { type: 'panel' }), webPreferences: WEB });
+    ask.setAlwaysOnTop(true, 'floating');
+    if (MAC) ask.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true, skipTransformProcessType: true });
+    lockDown(ask);
+    // Clicking anywhere else puts it away. What you wrote and what's being answered stays.
+    ask.on('blur', () => { if (ask?.isVisible() && !holding) ask.hide(); });
+    ask.on('focus', () => { holding = false; });
+    ask.on('closed', () => { ask = null; });
+    ask.webContents.once('did-finish-load', appear);
+    ask.loadURL(`${origin}/quick.html`);
+  } else appear();
+}
+/** On the display where the pointer is, a little above the middle. */
+function appear() {
+  if (!ask) return;
+  holding = false;
+  const a = screen.getDisplayNearestPoint(screen.getCursorScreenPoint()).workArea, b = ask.getBounds();
+  ask.setBounds({ ...b, x: Math.round(a.x + (a.width - b.width) / 2), y: Math.round(a.y + a.height * .2) });
+  ask.show(); ask.focus();
+  ask.webContents.send('quick');
+}
+
 // ---- Menu bar and Dock ----
 const left = (l) => l?.now;
 const other = (l) => (l.short && l.long ? (l.now.label === l.long.label ? `, ${l.short.label} ${l.short.left}%` : `, week ${l.long.left}%`) : '');
+/** Only if one of the two limits won't last until its reset at this pace. */
+const ends = (l) => { const at = Math.min(...[l.short, l.long].map((w) => (w?.runsOutAt > Date.now() ? w.runsOutAt : Infinity))); return at < Infinity ? `, runs out around ${time(at)} at this pace` : ''; };
 const time = (at) => new Intl.DateTimeFormat(undefined, new Date(at).toDateString() === new Date().toDateString() ? { hour: 'numeric', minute: '2-digit' } : { weekday: 'short', hour: 'numeric', minute: '2-digit' }).format(at);
 const GB = 2 ** 30, speed = (n) => (n < 999_500 ? `${Math.round(n / 1000)} KB/s` : `${(n / 1e6).toFixed(1)} MB/s`);
 /** This computer's two lines in the menu. */
@@ -246,6 +307,7 @@ function show() {
     if (MAC) app.dock?.setBadge(live.waiting ? String(live.waiting) : '');
     buildMenu();
     placeWidgets();
+    setKeys(live.ui.quick || '');
   }
   showTray();
 }
@@ -264,7 +326,7 @@ function showTray() {
   const three = Object.entries(live.limits);
   if (MAC) tray.setTitle(live.ui.menuBar ? ` ${three.map(([, l]) => (left(l) ? `${left(l).left}%` : '–')).join('  ')}` : '', { fontType: 'monospacedDigit' });
   const menu = Menu.buildFromTemplate([
-    ...three.map(([id, l]) => ({ label: `${l.name}: ${left(l) ? `${left(l).left}% left${left(l).resetsAt ? ` until ${time(left(l).resetsAt)}` : ''}${other(l)}` : 'not known yet'}`, click: () => openMain(`#/usage/${id}`) })),
+    ...three.map(([id, l]) => ({ label: `${l.name}: ${left(l) ? `${left(l).left}% left${left(l).resetsAt ? ` until ${time(left(l).resetsAt)}` : ''}${other(l)}${ends(l)}` : 'not known yet'}`, click: () => openMain(`#/usage/${id}`) })),
     { type: 'separator' },
     ...lines.map((label) => ({ label, click: () => openMain('#/usage/mac') })),
     ...(lines.length ? [{ type: 'separator' }] : []),
@@ -272,6 +334,7 @@ function showTray() {
     ...(live.waiting ? [{ label: live.waiting === 1 ? '1 new reply' : `${live.waiting} new replies`, click: () => openMain('#/chats?show=waiting') }] : []),
     ...(live.sessions.length || live.waiting ? [{ type: 'separator' }] : []),
     { label: 'Open AI Command Center', click: () => openMain() },
+    { label: 'Quick Question', ...(keysWork && { accelerator: keys, registerAccelerator: false }), click: toggleAsk },
     { label: 'New Group', click: () => openMain('#/groups/new') },
     { label: 'Show Widget', type: 'checkbox', checked: live.ui.widget, click: () => setUi({ widget: !live.ui.widget }) },
     { label: 'Settings…', click: () => openMain('#/settings') },
@@ -303,6 +366,25 @@ ipcMain.on('widget-hit', (e, on) => { widgetOf(e)?.setIgnoreMouseEvents(!on, { f
 ipcMain.on('widget-drag', (e, on) => { const w = widgetOf(e); if (w) drag(w, on === true); });
 ipcMain.on('widget-size', (e, s) => { const w = widgetOf(e); if (!w || !(s.width > 0 && s.width <= STAGE.width && s.height > 0 && s.height <= STAGE.height)) return; w.strip = s; const d = screen.getAllDisplays().find((x) => x.id === w.displayId); if (d && !w.moving) place(w, d); });
 ipcMain.handle('pick-folder', async (e) => { if (!ours(e)) return null; picking = true; try { const r = await dialog.showOpenDialog(main, { title: 'Choose folder', buttonLabel: 'Choose', properties: ['openDirectory', 'createDirectory'] }); return r.canceled ? null : r.filePaths[0]; } finally { picking = false; } });
+const asks = (e) => ours(e) && ask && !ask.isDestroyed() && e.sender === ask.webContents;
+ipcMain.on('quick-size', (e, height) => { if (!asks(e) || !(height > 0)) return; const b = ask.getBounds(), h = Math.round(Math.min(ASK.most, Math.max(80, height))); if (h !== b.height) ask.setBounds({ ...b, height: h }); });
+ipcMain.on('quick-close', (e) => { if (asks(e)) ask.hide(); });
+/** While you choose a file, the window stays. */
+ipcMain.on('quick-hold', (e) => { if (asks(e)) holding = true; });
+ipcMain.handle('get-quick', (e) => (ours(e) ? { key: keys || '', works: keysWork } : null));
+/** Tries the keys first, so Settings can say at once if another app has them. Then the ones from before stay. */
+ipcMain.handle('set-quick', (e, key) => { if (!ours(e)) return false; const was = keys; if (setKeys(key) || !key) { listed = ''; showTray(); return true; } setKeys(was); return false; });
+ipcMain.handle('test-notice', (e) => (ours(e) ? notice({ id: 'test', title: 'Notifications work', body: 'This is how AI Command Center tells you that an answer is ready.', to: '#/home' }) : null));
+ipcMain.handle('save-file', async (e, name, text) => {
+  if (!ours(e)) return null;
+  picking = true;
+  try {
+    const r = await dialog.showSaveDialog(main, { defaultPath: name.replace(/[/\\:\0]/g, ' ').slice(0, 100), filters: [{ name: 'Markdown', extensions: ['md'] }, { name: 'Text', extensions: ['txt'] }] });
+    if (r.canceled || !r.filePath) return null;
+    await fs.promises.writeFile(r.filePath, text);
+    return path.basename(r.filePath);
+  } finally { picking = false; }
+});
 ipcMain.on('move-home', (e) => { if (ours(e) && ASTRAY) settle(); });
 ipcMain.handle('get-login', (e) => ours(e) && app.getLoginItemSettings().openAtLogin);
 ipcMain.handle('set-login', (e, on) => { if (!ours(e)) return false; app.setLoginItemSettings({ openAtLogin: on === true }); return app.getLoginItemSettings().openAtLogin; });
@@ -310,7 +392,7 @@ ipcMain.handle('set-login', (e, on) => { if (!ours(e)) return false; app.setLogi
 app.on('second-instance', () => { if (origin) openMain(); });
 app.on('activate', () => { if (origin) openMain(); });
 app.on('before-quit', () => { quitting = true; if (main && !main.isDestroyed()) remember({ main: main.getNormalBounds() }); });
-app.on('will-quit', () => { server?.kill(); if (update?.onQuit && !shutdown) startInstaller(); });
+app.on('will-quit', () => { globalShortcut.unregisterAll(); server?.kill(); if (update?.onQuit && !shutdown) startInstaller(); });
 app.on('window-all-closed', () => { if (!MAC) app.quit(); });
 
 app.whenReady().then(async () => {

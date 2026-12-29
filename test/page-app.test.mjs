@@ -58,7 +58,7 @@ test('repositories, folders and the AIs’ own projects are there, each with its
 
 test('very long names stay inside their cards on every page', NEEDS, async () => {
   const chat = (await a.get('chats?limit=60')).chats.find((c) => c.source === 'claude-code').id;
-  const pages = ['home', 'groups/new', 'chats', `chats/${encodeURIComponent(chat)}`, 'usage', 'usage/chatgpt', 'usage/mac', 'projects', 'settings/ais', 'settings/skills', 'settings/sync', 'settings/github', 'settings/cloudflare', 'settings/updates'];
+  const pages = ['home', 'home/today', 'groups/new', 'chats', `chats/${encodeURIComponent(chat)}`, 'usage', 'usage/chatgpt', 'usage/mac', 'projects', 'settings/ais', 'settings/skills', 'settings/sync', 'settings/github', 'settings/cloudflare', 'settings/updates'];
   await Promise.all([[1280, 820], [480, 760]].map(async ([width, height]) => {
     const p = await open('#/settings/general', { width, height });
     await p.run(() => { // every name the server sends gets 121 characters without a space, as a real export from ChatGPT had
@@ -99,7 +99,7 @@ test('an export of the websites that lands in Downloads comes in by itself', NEE
 
 test('no page is wider than a narrow window, light or dark, and none reports an error', NEEDS, async () => {
   const { projects } = await a.get('state'), [room] = await a.get('rooms'), chat = (await a.get('chats?limit=1')).chats[0];
-  const all = ['home', 'groups', 'groups/new', ...(room ? [`groups/${room.id}`] : []), 'chats', `chats/${encodeURIComponent(chat.id)}`, 'usage', 'usage/claude', 'usage/grok', 'usage/mac', 'projects', `projects/${encodeURIComponent(projects[0].id)}`, ...['general', 'widget', 'ais', 'sync', 'github', 'cloudflare', 'updates'].map((x) => `settings/${x}`)];
+  const all = ['home', 'home/today', 'groups', 'groups/new', 'groups/scheduled', ...(room ? [`groups/${room.id}`] : []), 'chats', `chats/${encodeURIComponent(chat.id)}`, 'usage', 'usage/claude', 'usage/grok', 'usage/mac', 'projects', `projects/${encodeURIComponent(projects[0].id)}`, ...['general', 'widget', 'notifications', 'ais', 'skills', 'sync', 'github', 'cloudflare', 'updates'].map((x) => `settings/${x}`)];
   await Promise.all([[375, false], [375, true], [900, false], [1180, true]].map(async ([width, dark]) => {
     const p = await open('#/home', { width, height: 800, dark }); await p.see('Tokens per day');
     for (const h of all) { await p.go(`#/${h}`); await p.until(async () => (await p.text('main')).length > 40 && !(await p.run(() => !!document.querySelector('main .skeleton, main .ghost'))), `${h} never filled`); assert.ok((await wide(p)) <= 0, `${h} sticks out at ${width}`); assert.deepEqual(await cut(p), [], `cut off in ${h} at ${width}`); }

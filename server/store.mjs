@@ -1,9 +1,10 @@
+import { bare } from './attach.mjs';
 import { db, q, tx } from './db.mjs';
 import { onItsOwn } from './limit-store.mjs';
 
 const DAY = 86_400_000;
 const clip = (s, n) => { s = (s || '').replace(/\s+/g, ' ').trim(); return s.length > n ? `${s.slice(0, n - 1).trimEnd()}…` : s; };
-export const titleFrom = (s) => clip(s, 80);
+export const titleFrom = (s) => clip(bare(s), 80);
 
 /** Adds or updates a chat. Only the fields given are changed; the user's own marks are never touched. */
 export function upsertChat(c) {
@@ -20,8 +21,25 @@ export function addMessages(chatId, list) {
     ON CONFLICT(chat_id, mid) DO UPDATE SET text = excluded.text, ts = COALESCE(excluded.ts, ts)`);
   // A message you sent again is still in the tool's own file. Reading that file once more must not bring the first try back.
   const old = new Set(q('SELECT mid FROM replaced WHERE chat_id = ?').all(chatId).map((r) => r.mid));
-  for (const m of list) if (!old.has(m.mid)) ins.run(chatId, m.mid, ++seq, m.role, m.text, m.ts ?? null);
+  const did = list.some((m) => m.role === 'step'), place = did && q('SELECT seq FROM messages WHERE chat_id = ? AND mid = ?');
+  let at = seq;
+  for (const m of list) {
+    // Read once more, a step finds its message again by name.
+    if (m.role === 'step') { addStep(chatId, (m.behind && place.get(chatId, m.behind)?.seq) ?? at, m); continue; }
+    if (!old.has(m.mid)) ins.run(chatId, m.mid, ++seq, m.role, m.text, m.ts ?? null);
+    if (did) at = place.get(chatId, m.mid)?.seq ?? at;
+  }
+  if (did) q('DELETE FROM steps WHERE chat_id = ? AND n <= (SELECT n FROM steps WHERE chat_id = ? ORDER BY n DESC LIMIT 1 OFFSET ?)').run(chatId, chatId, STEPS);
 }
+/** So many steps of a chat are kept, the newest ones. */
+const STEPS = 400;
+/** A step stands after the message that was the newest then. detail: what a helper answered, which comes later than the step itself. */
+function addStep(chatId, after, { mid, text, detail, ts }) {
+  if (text) q('INSERT INTO steps (chat_id, mid, after, text, ts) VALUES (?, ?, ?, ?, ?) ON CONFLICT(chat_id, mid) DO NOTHING').run(chatId, mid, after, text, ts ?? null);
+  if (detail) q('UPDATE steps SET detail = ? WHERE chat_id = ? AND mid = ?').run(detail.length > 12_000 ? `${detail.slice(0, 12_000).trimEnd()}…` : detail, chatId, mid);
+}
+/** What it did last, if that came after its last message. */
+export const lastStep = (id) => q('SELECT text FROM steps WHERE chat_id = ? AND after >= (SELECT COALESCE(MAX(seq), 0) FROM messages WHERE chat_id = ?) ORDER BY n DESC LIMIT 1').get(id, id)?.text || null;
 
 export const images = (n) => (n === 1 ? 'an image' : `${n} images`);
 /** Names what you attached to a message, or says how many pictures it had. */
@@ -33,7 +51,7 @@ export function summarize(chatId) {
   const last = q('SELECT role, text FROM messages WHERE chat_id = ? ORDER BY seq DESC LIMIT 1').get(chatId);
   const first = q("SELECT text FROM messages WHERE chat_id = ? AND role = 'user' ORDER BY seq LIMIT 1").get(chatId);
   q('UPDATE chats SET message_count = ?, last_role = ?, last_text = ?, first_text = ? WHERE id = ?')
-    .run(n, last?.role ?? null, last ? clip(last.text, 220) : null, first ? clip(first.text.replace(/\n\nAttached: [^\n]*$/, ''), 220) : null, chatId);
+    .run(n, last?.role ?? null, last ? clip(bare(last.text), 220) : null, first ? clip(bare(first.text).replace(/\n\nAttached: [^\n]*$/, ''), 220) : null, chatId);
   arrived(chatId);
 }
 
@@ -43,6 +61,8 @@ export function addUsage(u) {
     .run(u.id, u.provider, u.source, u.chatId ?? null, u.model ?? null, u.ts, u.input | 0, u.cached | 0, u.output | 0);
 }
 
+/** Chats whose tool says it's still at work, although it wrote nothing for a while: a long command, a long thought. */
+export const atWork = new Set();
 /**
  * working: the assistant is active right now. waiting: it stopped and the next move is yours.
  * quiet: nothing for two days, an imported chat, or it goes on by itself once a limit has reset. done: you marked it done and nothing happened since.
@@ -51,7 +71,7 @@ export function statusOf(c, now = Date.now()) {
   if (c.done_at && c.done_at >= (c.updated_at || 0)) return 'done';
   if (!c.turn) return 'quiet';
   const age = now - (c.updated_at || 0);
-  if (c.turn === 'working' && age < 10 * 60_000) return 'working';
+  if (c.turn === 'working' && (age < 10 * 60_000 || atWork.has(c.id))) return 'working';
   if (onItsOwn('chat').includes(c.id)) return 'quiet';
   return age < 2 * DAY ? 'waiting' : 'quiet';
 }
@@ -67,7 +87,7 @@ const lastAt = (id) => q('SELECT MAX(ts) t FROM messages WHERE chat_id = ?').get
 /** For a chat that's about to be read again from its start: takes its messages out. What you had read stays read, even if the app finds more in there this time. */
 export function readAgain(id) {
   if (q('SELECT read_to FROM chats WHERE id = ?').get(id)?.read_to === endOf(id)) q('UPDATE chats SET read_to = ? WHERE id = ?').run(`until ${lastAt(id)}`, id);
-  q('DELETE FROM messages WHERE chat_id = ?').run(id);
+  q('DELETE FROM messages WHERE chat_id = ?').run(id); q('DELETE FROM steps WHERE chat_id = ?').run(id);
 }
 /** The chats in front of you: one, or two next to each other. The page renews this while you look at them, so a window that's gone can't hold on to them. */
 const inFront = new Map(); // id → until
@@ -94,6 +114,7 @@ function isUnread(c, status) {
   return c.last_role === 'assistant' || !end.endsWith(',');
 }
 
+const ids = (list) => list.map((id) => `'${id.replaceAll("'", "''")}'`).join();
 const like = (s) => `%${s.replace(/[\\%_]/g, (m) => `\\${m}`)}%`;
 
 /** Claude Code in the cloud. These chats have a name and a time before their messages are here. */
@@ -122,8 +143,8 @@ export function listChats({ provider, kind, status, search, cwd, repo, projectKe
   const now = Date.now();
   const st = `CASE WHEN done_at IS NOT NULL AND done_at >= COALESCE(updated_at, 0) THEN 'done'
     WHEN turn IS NULL THEN 'quiet'
-    WHEN turn = 'working' AND ${now} - COALESCE(updated_at, 0) < 600000 THEN 'working'
-    WHEN id IN (${onItsOwn('chat').map((id) => `'${id.replaceAll("'", "''")}'`).join()}) THEN 'quiet'
+    WHEN turn = 'working' AND (${now} - COALESCE(updated_at, 0) < 600000 OR id IN (${ids([...atWork])})) THEN 'working'
+    WHEN id IN (${ids(onItsOwn('chat'))}) THEN 'quiet'
     WHEN ${now} - COALESCE(updated_at, 0) < ${2 * DAY} THEN 'waiting' ELSE 'quiet' END`;
   const base = `FROM (SELECT *, ${st} AS status FROM chats) WHERE ${where.join(' AND ')}`;
   const counts = { all: 0, working: 0, waiting: 0, quiet: 0, done: 0, unread: 0 };
@@ -165,9 +186,10 @@ export function present(c) {
 export function getChat(id, { before, limit = 80 } = {}) {
   const c = q('SELECT * FROM chats WHERE id = ?').get(id);
   if (!c) return null;
-  const rows = q('SELECT seq, role, text, ts FROM messages WHERE chat_id = ? AND seq < ? ORDER BY seq DESC LIMIT ?').all(id, before ?? Number.MAX_SAFE_INTEGER, limit + 1);
+  const rows = q('SELECT mid, seq, role, text, ts FROM messages WHERE chat_id = ? AND seq < ? ORDER BY seq DESC LIMIT ?').all(id, before ?? Number.MAX_SAFE_INTEGER, limit + 1);
   const more = rows.length > limit;
-  return { chat: present(c), messages: rows.slice(0, limit).reverse(), more };
+  const messages = rows.slice(0, limit).reverse();
+  return { chat: present(c), messages, steps: q('SELECT mid, after, text, detail, ts FROM steps WHERE chat_id = ? AND after >= ? AND after < ? ORDER BY n').all(id, more ? messages[0].seq : 0, before ?? Number.MAX_SAFE_INTEGER), more };
 }
 
 /** project: the one on the same website that you chose for a chat, or nothing. */

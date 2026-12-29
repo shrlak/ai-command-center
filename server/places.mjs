@@ -36,6 +36,8 @@ export function repoName(url) {
   // “github.com-work” is a common name for a second SSH key.
   return /^(www\.|ssh\.)?github\.com(-[\w.-]+)?$/.test(host) ? (m[3].split('/').length === 2 ? m[3] : null) : `${host}/${m[3]}`;
 }
+/** “owner/name” on GitHub, and nothing that would lead to another address there. */
+export const REPO = /^(?!\.{1,2}\/)[\w.-]+\/(?!\.{1,2}$)[\w.-]+$/;
 export const repoFromUrl = (u) => u?.trim().match(/github\.com[:/]([\w.-]+\/[\w.-]+?)(?:\.git)?\/?$/)?.[1] || null;
 
 export async function gitInfo(dir) {
@@ -114,6 +116,16 @@ export async function githubStatus(fresh) {
 
 let ghAsk = null;
 /** What is known about the GitHub sign-in. Nothing waits for GitHub here: a new answer is announced when it arrives. */
+/** Writes a new issue. The same token that reads may not be allowed to do this. */
+export async function createIssue({ repo, title, body }) {
+  if (!REPO.test(repo || '')) throw new Error('Pick a repository.');
+  const t = String(title || '').trim();
+  if (!t) throw new Error('Give the issue a title.');
+  const r = await ask('GitHub', `${GITHUB}/repos/${repo}/issues`, { authorization: `Bearer ${await githubToken()}`, accept: 'application/vnd.github+json', 'x-github-api-version': '2022-11-28', 'user-agent': 'ai-command-center', 'content-type': 'application/json' }, JSON.stringify({ title: t.slice(0, 250), body: String(body || '').slice(0, 65_000) }));
+  if (!r.ok) throw new Error(r.status === 403 || r.status === 404 ? 'The GitHub token may read here, but not write issues. Allow “Issues: Read and write” for it at GitHub, or save the answer as a file.' : r.status === 410 ? 'Issues are turned off in this repository.' : r.status === 401 ? 'GitHub didn’t accept the token. It may have expired.' : `GitHub answered with an error (${r.status}).`);
+  const i = await r.json();
+  return { number: i.number, url: i.html_url };
+}
 export function githubNow() {
   const facts = (s) => s && [s.connected, s.login, s.error].join(), before = facts(ghState);
   if (!ghState || Date.now() - ghState.at > 5 * 60_000) ghAsk ??= githubStatus(true).then((s) => { if (facts(s) !== before) emit('settings'); }).finally(() => { ghAsk = null; });
@@ -131,7 +143,7 @@ export async function repos() {
 }
 
 export async function repoInfo(name) {
-  if (!/^[\w.-]+\/[\w.-]+$/.test(name)) throw new Error('That isn’t a GitHub repository name.');
+  if (!REPO.test(name || '')) throw new Error('That isn’t a GitHub repository name.');
   const [pulls, issues, runs] = await Promise.allSettled([github(`/repos/${name}/pulls?state=open&per_page=20`), github(`/repos/${name}/issues?state=open&per_page=50`), github(`/repos/${name}/actions/runs?per_page=1`)]);
   if (pulls.status === 'rejected' && issues.status === 'rejected') throw pulls.reason;
   const val = (r, f) => (r.status === 'fulfilled' ? f(r.value) : null);

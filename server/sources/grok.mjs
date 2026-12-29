@@ -9,6 +9,7 @@ import { grokWindows, recordLimits } from '../limit-store.mjs';
 import { repoName } from '../places.mjs';
 import { repoNow } from '../repos.mjs';
 import { addMessages, addUsage, attached, images, summarize, upsertChat } from '../store.mjs';
+import { grokStep } from '../steps.mjs';
 import { breathe, named, readNew, remember, same, saved, walk } from './jsonl.mjs';
 
 export const grokRoot = () => process.env.GROK_HOME || path.join(HOME, '.grok');
@@ -75,6 +76,8 @@ function messagesOf(id, state, lines) {
       state.updated = ts || state.updated;
     } else if (kind === 'tool_call') {
       close(); state.updated = ts || state.updated;
+      const step = grokStep({ toolName: meta['x.ai/tool']?.name, title: u.title, rawInput: u.rawInput });
+      messages.push({ mid: `${state.at}@${at}`, role: 'step', text: step === 'Working' && typeof u.title === 'string' && u.title.trim() ? u.title.trim().slice(0, 140) : step, ts });
     } else if (kind === 'plan') {
       const steps = Array.isArray(u.entries) ? u.entries : [];
       state.plan = [steps.filter((s) => s.status === 'completed').length, steps.length];
@@ -91,7 +94,7 @@ function messagesOf(id, state, lines) {
       close();
       const to = u.target_prompt_index;
       messages = messages.filter((m) => parseInt(m.mid, 10) < to);
-      q('DELETE FROM messages WHERE chat_id = ? AND CAST(mid AS INTEGER) >= ?').run(id, to);
+      for (const t of ['messages', 'steps']) q(`DELETE FROM ${t} WHERE chat_id = ? AND CAST(mid AS INTEGER) >= ?`).run(id, to);
       state.at = to - 1; state.turn = 'waiting';
     }
   }

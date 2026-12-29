@@ -89,7 +89,7 @@ test('you can stop them at any time, and ask again', NEEDS, async () => {
 test('a group starts right from Home, and earlier chats can come along', NEEDS, async () => {
   await fresh('claude', 'chatgpt', 'gemini').then(async (p) => { await begin(p, 'Pick a colour.').then(a.idle); await p.close(); });
   const p = await open('#/home'); await p.type('Start a group chat with', WORK); await p.key('Enter'); const id = await started(p); await p.see('Final answer', '.thread'); assert.deepEqual((await a.idle(id)).seats.map((s) => s.provider), ['claude', 'chatgpt', 'gemini']);
-  const c = (await a.get('chats?limit=200')).chats.find((x) => x.title === 'Add retry to the sensor upload'), n = a.calls().length; await p.go(`#/chats/${encodeURIComponent(c.id)}`); await p.click('Ask the group about this chat'); await p.see(c.title, '.options');
+  const c = (await a.get('chats?limit=200')).chats.find((x) => x.title === 'Add retry to the sensor upload'), n = a.calls().length; await p.go(`#/chats/${encodeURIComponent(c.id)}`); await p.click('Hand to another AI or a group'); await p.click('Ask a group instead'); await p.see(c.title, '.options');
   await begin(p, 'What do you think of this?').then(a.idle); assert.ok(after1(n)[0].prompt.includes(c.title)); await fine(p);
 });
 

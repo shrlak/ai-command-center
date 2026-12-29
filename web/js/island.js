@@ -1,6 +1,6 @@
 // The small black widget that is on every screen: what is being worked on, and how much of each plan is left.
 import { useEffect, useLayoutEffect, useRef, useState } from '/lib/preact.js';
-import { AIS, LEVEL, NAME, gb, onDay, plural, speed, useApi, useSystem, when, windowTitle } from './data.js';
+import { AIS, LEVEL, NAME, ending, gb, onDay, pace, plural, speed, useApi, useSystem, when, windowTitle } from './data.js';
 import { Avatar, Bar, Dots, Gauge, GroupAvatar, Icon, Num, Trace, html } from './ui.js';
 import { Flow } from './mac.js';
 
@@ -50,6 +50,7 @@ export function Details({ live, g, hideTitles, pick, most = Infinity }) {
       <div class="island-plans" data-n=${plansOf(live).length}>${plansOf(live).map((a) => { const l = live.limits[a]; return html`<button type="button" key=${a} onClick=${() => pick(`#/usage/${a}`)}>
         <${Gauge} ai=${a} left=${l.now?.left} size=${62} busy=${busy.has(a)} /><b>${NAME[a]}</b>
         ${l.now ? html`<span class="island-num"><${Num} value=${l.now.left} /><small>%</small></span><small>${l.now.resetsAt ? `until ${(isWeek(l) ? onDay : when)(l.now.resetsAt)}` : 'left'}</small>${l.short && l.long && html`<small class="num">${isWeek(l) ? `${windowTitle(l.short.label)} ${l.short.left}%` : `Week ${l.long.left}%`}</small>`}` : html`<small>Not known yet</small>`}</button>`; })}</div>
+      ${plansOf(live).filter((a) => ending(live.limits[a])).slice(0, 2).map((a) => { const w = ending(live.limits[a]); return html`<button type="button" class="island-row island-pace" key=${`pace-${a}`} onClick=${() => pick(`#/usage/${a}`)}><${Icon} name="clock" size=${17} /><span class="island-text"><small>${NAME[a]}, ${windowTitle(w.label) === 'Weekly' ? 'week' : windowTitle(w.label)}: ${pace(w).replace(/^At/, 'at')}</small></span></button>`; })}
       ${mac && html`<button type="button" class="island-row island-pc" data-ai="mac" data-level=${level} onClick=${() => pick('#/usage/mac')}><span class="island-text"><b>${name}</b><small class="num">${gb(mac.memory.used)} of ${Math.round(mac.memory.total / 2 ** 30)} GB used</small><${Flow} n=${mac.network} size=${13} /></span><span class="island-pressure"><${Trace} points=${history.map((p) => ({ at: p.at, v: p.pressure }))} height=${40} />${level && html`<small>Pressure ${LEVEL[level]}</small>`}</span></button>`}`;
 }
 

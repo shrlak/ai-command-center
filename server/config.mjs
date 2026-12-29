@@ -39,10 +39,13 @@ const DEFAULTS = {
   mailbox: null, // where the websites' notes arrive: { url, keys, account, at }
   chatgptSite: null, // the same for ChatGPT, as a private Site on the user's account: { key, url, token, at }
   // widget: the floating one on the desktop. widgetTitles, widgetMac: whether it shows chat titles, and memory and network.
-  ui: { appearance: 'auto', widget: true, widgetTitles: true, widgetMac: true, menuBar: true },
+  // quick: the keys that open the small window for a question, from any app.
+  ui: { appearance: 'auto', widget: true, widgetTitles: true, widgetMac: true, menuBar: true, quick: 'Alt+Shift+Space' },
   may: 'all', // what the AIs may do in a folder, unless a chat has a choice of its own
   extras: true, // the AIs use their own skills and connectors here, too
   autoContinue: true, // what stopped at a plan's limit goes on by itself when the limit resets
+  // What the Mac tells you about. text: with the words themselves, not just who wrote. quiet: [{ days: [0-6], from: '18:00', to: '21:30' }]
+  notify: { on: true, replies: true, questions: true, limits: true, github: true, tasks: true, text: true, daily: '', quiet: [] },
   updates: { auto: true }, // new versions of this app and of the AIs' tools, by themselves
   binPaths: { claude: '', chatgpt: '', gemini: '', grok: '' },
   plans: {
@@ -53,7 +56,7 @@ const DEFAULTS = {
   },
 };
 
-const GROUPS = ['ui', 'updates', 'binPaths', 'plans']; // a change to one of these keeps the rest of it
+const GROUPS = ['ui', 'updates', 'notify', 'binPaths', 'plans']; // a change to one of these keeps the rest of it
 
 let cache;
 export function settings() {

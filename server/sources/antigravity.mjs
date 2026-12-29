@@ -7,6 +7,7 @@ import { HOME } from '../config.mjs';
 import { kvGet, kvSet, q, tx } from '../db.mjs';
 import { repoNow } from '../repos.mjs';
 import { addMessages, addUsage, summarize, titleFrom, upsertChat } from '../store.mjs';
+import { agyStep } from '../steps.mjs';
 import { noteAntigravityProjects } from './app-projects.mjs';
 
 export const antigravityRoot = () => process.env.ACC_AGY_DIR || path.join(HOME, '.gemini', 'antigravity-cli');
@@ -30,10 +31,13 @@ function transcript(id) {
     const role = d.type === 'USER_INPUT' ? 'user' : d.type === 'PLANNER_RESPONSE' ? 'assistant' : null;
     if (role === 'assistant' && d.model) model = d.model;
     if (role === 'assistant' && d.output_tokens && time(d.created_at)) used.push({ step: d.step_index ?? i, model: d.model, ts: time(d.created_at), input: d.input_tokens || 0, cached: d.cache_read_tokens || 0, output: d.output_tokens });
-    if (!role || typeof d.content !== 'string') return;
+    const calls = (Array.isArray(d.tool_calls) ? d.tool_calls : []).map(agyStep), at = time(d.created_at), key = d.step_index ?? i;
+    const tell = () => calls.forEach((c, k) => { if (c.says) out.push({ mid: `s${key}:${k}`, role: 'assistant', text: c.says, ts: at }); else if (c.step) out.push({ mid: `s${key}:${k}`, role: 'step', text: c.step, ts: at }); });
+    if (!role || typeof d.content !== 'string') return tell();
     const req = d.content.match(/<USER_REQUEST>([\s\S]*?)<\/USER_REQUEST>/);
     const text = (req ? req[1] : d.content.replace(/<([A-Z_]+)>[\s\S]*?<\/\1>/g, '')).trim();
-    if (text) out.push({ mid: `s${d.step_index ?? i}`, role, text, ts: time(d.created_at) });
+    if (text) out.push({ mid: `s${key}`, role, text, ts: at });
+    tell();
   });
   return { out, used, model };
 }
@@ -61,7 +65,7 @@ export function syncAntigravity() {
       if (q('SELECT state FROM files WHERE path = ?').get(id)?.state === mark) continue;
       q(`INSERT INTO files (path, offset, size, mtime, state) VALUES (?, 0, ?, 0, ?) ON CONFLICT(path) DO UPDATE SET size = excluded.size, state = excluded.state`).run(id, size, mark);
       const { out: messages, used, model } = transcript(r.id);
-      if (!messages.length && r.preview) messages.push({ mid: 'preview', role: 'user', text: r.preview, ts: time(r.u) });
+      if (!messages.some((m) => m.role !== 'step') && r.preview) messages.push({ mid: 'preview', role: 'user', text: r.preview, ts: time(r.u) });
       if (!messages.length) continue;
       upsertChat({ id, provider: 'gemini', source: 'antigravity', nativeId: r.id, title: r.title ? titleFrom(r.title) : undefined, cwd: folder(r.w), repo: repoNow(folder(r.w)), projectKey, model, turn: r.busy ? 'working' : 'waiting', updatedAt: updated, createdAt: messages[0].ts || updated });
       addMessages(id, messages);
@@ -76,7 +80,7 @@ export function syncAntigravity() {
     try { kept = fs.readdirSync(path.join(antigravityRoot(), 'conversations')); } catch { /* no store */ }
     for (const { id, sid } of q("SELECT id, native_id sid FROM chats WHERE source = 'antigravity'").all()) {
       if (there.has(id) || !/^[\w-]+$/.test(sid) || kept.some((n) => n.startsWith(sid))) continue;
-      q('DELETE FROM messages WHERE chat_id = ?').run(id); q('DELETE FROM chats WHERE id = ?').run(id); q('DELETE FROM files WHERE path = ?').run(id);
+      for (const t of ['messages', 'steps']) q(`DELETE FROM ${t} WHERE chat_id = ?`).run(id); q('DELETE FROM chats WHERE id = ?').run(id); q('DELETE FROM files WHERE path = ?').run(id);
       changed++;
     }
   });

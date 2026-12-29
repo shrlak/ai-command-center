@@ -5,6 +5,7 @@ import { HOME, OURS } from '../config.mjs';
 import { kvGet, kvSet, q, tx } from '../db.mjs';
 import { repoHint, repoNow } from '../repos.mjs';
 import { addMessages, addUsage, attached, readAgain, summarize, titleFrom, upsertChat } from '../store.mjs';
+import { claudeSays, claudeStep, isHelper, picked } from '../steps.mjs';
 import { join, noteIn } from '../twins.mjs';
 import { breathe, lastLines, named, readNew, walk } from './jsonl.mjs';
 
@@ -27,6 +28,21 @@ function yoursOf(content) {
   const files = parts.filter((b) => b?.type === 'document').map((b) => b.title || 'a file'), pictures = parts.filter((b) => b?.type === 'image').length;
   return [text, attached(files, pictures)].filter(Boolean).join('\n\n');
 }
+/** What a helper answered. It comes back as the result of the step that sent it, or later in a note of its own: [step, answer]. */
+function helped(d, state) {
+  const c = d.message.content, out = [];
+  for (const b of Array.isArray(c) ? c : []) if (b?.type === 'tool_result' && state.helpers?.[b.tool_use_id]) {
+    const text = (typeof b.content === 'string' ? b.content : (b.content || []).filter((x) => x?.type === 'text').map((x) => x.text).join('\n\n')).replace(/\n*agentId: \S+ \([\s\S]*$/, '').replace(/<usage>[\s\S]*?<\/usage>/g, '').trim();
+    if (/^Async agent launched/.test(text)) continue; // its answer follows
+    delete state.helpers[b.tool_use_id];
+    if (text) out.push([b.tool_use_id, text]);
+  }
+  for (const [note] of (typeof c === 'string' ? c : Array.isArray(c) ? c.map((b) => b?.text || '').join('\n') : '').matchAll(/<task-notification>[\s\S]*?<\/task-notification>/g)) {
+    const id = /<tool-use-id>(.*?)<\/tool-use-id>/.exec(note)?.[1], text = /<result>([\s\S]*)<\/result>/.exec(note)?.[1].trim();
+    if (id && text) { delete state.helpers?.[id]; out.push([id, text]); }
+  }
+  return out;
+}
 const inside = (p, dir) => p === dir || p.startsWith(dir + path.sep);
 /** The repository of a pull request that this chat worked on. */
 const linked = (d) => (d.type === 'pr-link' && /^[\w.-]+\/[\w.-]+$/.test(d.prRepository || '') ? d.prRepository : null);
@@ -39,7 +55,7 @@ function asLine(d) {
 }
 
 function handle(chat, state, lines) {
-  const { id, source } = chat, messages = [];
+  const { id, source } = chat, messages = [], say = (m) => { messages.push(m); state.last = m.mid; }, did = (m) => messages.push({ ...m, role: 'step', behind: state.last });
   for (const [line, at] of lines) {
     const d = asLine(line);
     if (d.type === 'custom-title' && d.customTitle) { state.title = d.customTitle; state.named = true; continue; }
@@ -59,10 +75,14 @@ function handle(chat, state, lines) {
     noteIn(d.message.content, state);
     if (d.type === 'user') {
       state.turn = 'working';
+      for (const [step, detail] of helped(d, state)) did({ mid: `s:${step}`, detail });
       if (d.isMeta || d.isCompactSummary) continue;
+      // What you picked when Claude asked you.
+      const choice = picked(d.toolUseResult?.answers);
+      if (choice) { say({ mid, role: 'user', text: choice, ts }); continue; }
       const text = yoursOf(d.message.content);
       if (/^\[Request interrupted by user/.test(text)) { state.turn = 'waiting'; continue; }
-      if (text) messages.push({ mid, role: 'user', text, ts });
+      if (text) say({ mid, role: 'user', text, ts });
       continue;
     }
     const m = d.message;
@@ -70,10 +90,14 @@ function handle(chat, state, lines) {
     if (m.model === '<synthetic>' && textOf(m.content) === 'No response requested.') continue;
     if (m.model && m.model !== '<synthetic>') { state.model = m.model; state.level = typeof d.effort === 'string' ? d.effort : null; }
     const text = textOf(m.content);
-    if (text) messages.push({ mid, role: 'assistant', text, ts });
+    if (text) say({ mid, role: 'assistant', text, ts });
     state.turn = m.stop_reason && m.stop_reason !== 'tool_use' && m.stop_reason !== 'pause_turn' ? 'waiting' : 'working';
     for (const b of Array.isArray(m.content) ? m.content : []) {
       if (b?.type !== 'tool_use') continue;
+      const says = claudeSays(b.name, b.input), step = !says && claudeStep(b.name, b.input);
+      if (says) say({ mid: `s:${b.id}`, role: 'assistant', text: says, ts });
+      if (step) did({ mid: `s:${b.id}`, text: step, ts });
+      if (step && isHelper(b.name)) (state.helpers ??= {})[b.id] = 1;
       if (b.name === 'AskUserQuestion' || b.name === 'ExitPlanMode') state.turn = 'waiting';
       if (b.name === 'TodoWrite' && Array.isArray(b.input?.todos)) state.todos = [b.input.todos.filter((t) => t.status === 'completed').length, b.input.todos.length];
       if (b.name === 'TaskCreate') { state.tasks ??= {}; state.tasks[Object.keys(state.tasks).length + 1] = 'pending'; }
@@ -122,7 +146,7 @@ export function saveSession(chat, s, more = {}) {
   if (s.notes) join(`claude-live:${s.notes}`, chat.id);
 }
 
-const READER = 3;
+const READER = 4;
 /** After an update that reads sessions better, every session that's still there is read once more. */
 function startOver() {
   if (kvGet('reader:claude-code') === READER) return;

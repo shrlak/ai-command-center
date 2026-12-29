@@ -1,4 +1,5 @@
-import { AIS, NAME, ago, call, faceOf, facts, go, list, onDay, plural, useApi, when, whose, windows, windowTitle } from './data.js';
+import { AIS, NAME, ago, call, ending, faceOf, facts, go, list, onDay, pace, plural, roomiest, useApi, when, whose, windows, windowTitle } from './data.js';
+import { Today } from './today.js';
 import { useMemo, useRef, useState } from '/lib/preact.js';
 import { Avatar, Bar, Dots, Failed, Gauge, GroupAvatar, Icon, Num, ProjectIcon, Skeleton, html, plain, useGlide, useLit } from './ui.js';
 import { MacDial } from './mac.js';
@@ -20,7 +21,11 @@ function headline(live, chats) {
   if (w) parts.push(w === 1 ? `${live.sessions[0]?.kind === 'group' ? 'Your group is' : `${NAME[live.sessions[0]?.providers[0]] || 'One'} is`} working on ${n ? 'one more' : 'something'}.` : `${COUNT[w] || w} ${n ? 'more ' : ''}are in progress.`);
   const plans = Object.keys(live.limits), known = plans.filter((a) => live.limits[a].now);
   const low = known.flatMap((a) => ['short', 'long'].map((k) => ({ a, w: live.limits[a][k] }))).filter((x) => x.w).sort((x, y) => x.w.left - y.w.left)[0];
-  if (low) parts.push(low.w.left <= 0 ? `${NAME[low.a]}’s limit is used up${low.w.resetsAt ? ` until ${when(low.w.resetsAt)}` : ''}.` : low.w.left < 50 ? `Your tightest limit is ${NAME[low.a]}’s ${windowTitle(low.w.label) === 'Weekly' ? 'week' : `${windowTitle(low.w.label)} limit`}, with ${low.w.left}% left.` : known.length === plans.length ? `All ${COUNT[plans.length].toLowerCase()} plans have plenty left.` : `${list(known.map((a) => NAME[a]))} ${known.length === 1 ? 'has' : 'have'} plenty left.`);
+  // What ends too early comes first, and with it who has room.
+  const early = known.map((a) => ({ a, w: ending(live.limits[a]) })).filter((x) => x.w).sort((x, y) => x.w.runsOutAt - y.w.runsOutAt)[0], tight = early || (low?.w.left < 25 ? low : null), other = tight && roomiest(live.limits, tight.a);
+  if (early && low.w.left > 0) parts.push(`${pace(early.w).replace(' it ', ` ${NAME[early.a]}’s ${windowTitle(early.w.label) === 'Weekly' ? 'week' : `${windowTitle(early.w.label)} limit`} `)}.`);
+  else if (low) parts.push(low.w.left <= 0 ? `${NAME[low.a]}’s limit is used up${low.w.resetsAt ? ` until ${when(low.w.resetsAt)}` : ''}.` : low.w.left < 50 ? `Your tightest limit is ${NAME[low.a]}’s ${windowTitle(low.w.label) === 'Weekly' ? 'week' : `${windowTitle(low.w.label)} limit`}, with ${low.w.left}% left.` : known.length === plans.length ? `All ${COUNT[plans.length].toLowerCase()} plans have plenty left.` : `${list(known.map((a) => NAME[a]))} ${known.length === 1 ? 'has' : 'have'} plenty left.`);
+  if (other) parts.push(`${NAME[other.ai]} has the most left, ${other.left}%.`);
   return { title, text: parts.join(' ') };
 }
 
@@ -53,7 +58,8 @@ function Message({ c }) {
     <${Avatar} ai=${faceOf(c)} size=${34} /><span class="inbox-main"><span class="inbox-title">${c.unread && html`<i class="new-dot"><span class="sr">New. </span></i>`}<b>${c.title}</b><time>${ago(c.updatedAt)}</time></span><span class="mini-bubble"><span>${plain(c.lastText)}</span></span></span></a>`;
 }
 
-export function Home({ state, live }) {
+export const Home = ({ state, live, id }) => (id === 'today' ? html`<${Today} />` : html`<${Start} state=${state} live=${live} />`);
+function Start({ state, live }) {
   const waiting = useApi('chats?status=waiting&limit=4', ['chats']);
   const rooms = useApi('rooms', ['rooms', 'room', 'room-message']);
   const usage = useApi('usage?days=14', ['chats', 'room-message']);
@@ -61,18 +67,18 @@ export function Home({ state, live }) {
   const [seats, setSeats] = useState(null); // the models you picked for the next group
   const setup = state?.setup && { ...state.setup, seats: seats || state.setup.seats }, busy = busyOnes(live);
   const names = (setup?.seats || AIS.map((provider) => ({ provider }))).map((s) => NAME[s.provider]);
-  const start = async (text) => { const { id } = await call('rooms', { ...(setup || (await call('state')).setup), text }); go(`#/groups/${id}`); }; // you may be quicker than the page
+  const start = async (text, files) => { const { id } = await call('rooms', { ...(setup || (await call('state')).setup), text, files }); go(`#/groups/${id}`); }; // you may be quicker than the page
   return html`<div class="page home"><header class="page-head"><h1>${head ? head.title : html`<span class="ghost" />`}</h1><p>${head?.text || (head ? '' : html`<span class="ghost small" />`)}</p>
       ${state?.demo && html`<p class="sample"><${Icon} name="info" size=${16} />Sample data. The AIs here are stand-ins, not your accounts.</p>`}</header>
     <div class="board">
       <section class="cluster slab" data-n=${AIS.length} aria-label="What’s left on your plans, and this computer">${AIS.map((a) => (state ? html`<${Dial} key=${a} p=${state.providers[a]} busy=${busy.has(a)} />` : html`<span class="dial" key=${a} data-ai=${a}><${Gauge} ai=${a} size=${104} /></span>`))}<${MacDial} /></section>
-      <section class="widget w-inbox"><h2><a href="#/chats?show=waiting">Your turn<${Icon} name="right" size=${14} /></a></h2>
+      <section class="widget w-inbox"><h2 class="spread"><a href="#/chats?show=waiting">Your turn<${Icon} name="right" size=${14} /></a><a class="link" href="#/home/today">Since yesterday</a></h2>
         ${waiting.error ? html`<${Failed} error=${waiting.error} retry=${waiting.reload} />` : !waiting.data ? html`<${Skeleton} rows=${3} />` : waiting.data.chats.length ? html`<${Waiting} chats=${waiting.data.chats} />`
           : html`<p class="quiet">${state?.counts.all ? 'No one needs an answer from you.' : 'When an AI stops and waits for your answer, the chat shows up here.'}</p>`}</section>
       <div class="column">
         <section class="widget w-now"><h2>Working now</h2>
           ${live?.sessions.length ? html`<ul>${live.sessions.map((s) => html`<li key=${s.id}><a class="now pressable" href=${s.kind === 'group' ? `#/groups/${s.id}` : chatLink(s)}>${s.kind === 'group' ? html`<${GroupAvatar} ais=${s.providers.length ? s.providers : AIS} size=${34} />` : html`<${Avatar} ai=${s.providers[0]} size=${34} />`}
-            <span><b>${s.title}</b>${s.tasks ? html`<${Bar} ai=${s.providers[0]} left=${(s.tasks.done / s.tasks.total) * 100} /><small class="num">${s.tasks.done} of ${s.tasks.total} steps done</small>` : html`<small>${s.detail || 'Working'}</small>`}</span>${!s.tasks && html`<${Dots} ai=${s.providers[0] || 'claude'} />`}</a></li>`)}</ul>`
+            <span><b>${s.title}</b>${s.tasks ? html`<${Bar} ai=${s.providers[0]} left=${(s.tasks.done / s.tasks.total) * 100} /><small class="num">${s.tasks.done} of ${s.tasks.total} steps done</small>` : html`<small>${s.detail || 'Working'}</small>`}${s.doing && html`<small class="doing">${s.doing}</small>`}</span>${!s.tasks && html`<${Dots} ai=${s.providers[0] || 'claude'} />`}</a></li>`)}</ul>`
             : html`<p class="quiet">Nothing is running. Start something below.</p>`}</section>
         <section class="widget w-groups"><h2><a href="#/groups">Groups<${Icon} name="right" size=${14} /></a></h2>
           ${!rooms.data ? html`<${Skeleton} rows=${2} />` : rooms.data.length ? html`<ul>${rooms.data.slice(0, 2).map((r) => html`<li key=${r.id}><a class="now pressable" href=${`#/groups/${r.id}`}><${GroupAvatar} ais=${r.seats.map((s) => s.provider)} size=${40} /><span><b>${r.title}</b><small>${r.again && r.status !== 'running' ? againLine(r.again) : r.last ? `${r.last.author === 'you' ? 'You' : NAME[r.last.author]}: ${r.last.text}` : r.stage || ''}</small></span></a></li>`)}</ul>`
@@ -84,6 +90,6 @@ export function Home({ state, live }) {
         ${!state ? html`<${Skeleton} rows=${2} />` : state.projects.length ? html`<ul>${state.projects.slice(0, 4).map((p) => html`<li key=${p.id}><a class="now pressable" href=${`#/projects/${p.id}`}><${ProjectIcon} p=${p} /><span><b>${p.name}</b><small>${facts(p)}</small></span></a></li>`)}</ul>`
           : html`<p class="quiet">Folders and repositories show up here once an AI works in them.</p><a class="button" href="#/projects?add=1">Add project</a>`}</section>
     </div>
-    <div class="dock"><${Composer} placeholder=${innerWidth < 480 && names.length > 2 ? `Message all ${COUNT[names.length].toLowerCase()}` : `Message ${list(names)}`} label=${`Start a group chat with ${list(names)}`} ais=${(setup?.seats || []).map((s) => s.provider)} onSend=${start} draft="home"
+    <div class="dock"><${Composer} placeholder=${innerWidth < 480 && names.length > 2 ? `Message all ${COUNT[names.length].toLowerCase()}` : `Message ${list(names)}`} label=${`Start a group chat with ${list(names)}`} ais=${(setup?.seats || []).map((s) => s.provider)} files onSend=${start} draft="home"
       tools=${setup && html`<${Models} who=${whose(setup.seats)} state=${state} onPick=${(ai, choice) => setSeats(setup.seats.map((s) => (s.provider === ai ? { ...s, ...choice } : s)))} />`} /></div></div>`;
 }

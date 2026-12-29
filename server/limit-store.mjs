@@ -1,3 +1,4 @@
+import { keepReading, runsOut } from './pace.mjs';
 import { settings } from './config.mjs';
 import { kvGet, q, tx } from './db.mjs';
 import { emit } from './events.mjs';
@@ -13,6 +14,7 @@ export function recordLimits(provider, windows, origin, at = Date.now(), { repla
       q(`INSERT INTO limits (provider, key, label, used, left_text, resets_at, checked_at, origin) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
          ON CONFLICT(provider, key) DO UPDATE SET label = excluded.label, used = excluded.used, left_text = excluded.left_text, resets_at = excluded.resets_at, checked_at = excluded.checked_at, origin = excluded.origin
          WHERE excluded.checked_at >= limits.checked_at`).run(provider, w.key, w.label, w.used ?? null, w.leftText ?? null, w.resetsAt ?? null, at, origin);
+      keepReading(provider, w, at);
     }
   });
   if (windows.length) emit('limits');
@@ -26,6 +28,7 @@ export function limitsFor(provider) {
     // Once the reset time has passed, the old number no longer says anything about now.
     expired: !!l.resets_at && l.resets_at <= Date.now(),
     left: l.used == null ? null : Math.max(0, Math.min(100, Math.round(100 - l.used))),
+    runsOutAt: runsOut(provider, l.key),
   })).sort((a, b) => ORDER(a) - ORDER(b) || a.label.localeCompare(b.label));
 }
 

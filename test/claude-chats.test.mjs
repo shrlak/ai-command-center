@@ -138,7 +138,7 @@ const trip = (extra = [], t = T + 9 * MIN) => conversation('c1', 'Three days by 
 test('Claude export: replies made of parts, the branch you last saw, files and pasted text', () => {
   const n = importJson([trip()]);
   assert.deepEqual([n.claude, n.added, n.changed], [1, 1, 0]);
-  assert.deepEqual(said('claude-export:c1'), ['user: Plan three days\n\nAttached: notes.txt, map.png', 'assistant: Here’s a plan.\n\nMade “Itinerary”.\n\nWant hotels too?', 'user: A long text I pasted\n\nAttached: paste.txt']);
+  assert.deepEqual(said('claude-export:c1'), ['user: Plan three days\n\nAttached: notes.txt, map.png', 'assistant: Here’s a plan.\n\nMade “Itinerary”.\n\n| Day |\n\nWant hotels too?', 'user: A long text I pasted\n\nAttached: paste.txt']);
   assert.equal(chat('claude-export:c1').url, 'https://claude.ai/chat/c1');
   assert.equal(chat('claude-export:c1').project, null, 'its name isn’t known yet');
 });

@@ -1,6 +1,7 @@
-import { useLayoutEffect, useRef, useState } from '/lib/preact.js';
+import { useEffect, useLayoutEffect, useRef, useState } from '/lib/preact.js';
 import { AIS, GUESTS, MAY, NAME, aiOf, call, desktop, go, list, plural, useApi, when } from './data.js';
 import { plansOf } from './island.js';
+import { Notify } from './notify.js';
 import { Out, SetUp } from './setup.js';
 import { Extras } from './skills.js';
 import { Sync } from './sync.js';
@@ -8,15 +9,15 @@ import { Updates } from './updates.js';
 import { Avatar, Icon, Logo, Segments, Skeleton, Switch, attempt, center, html, toast } from './ui.js';
 
 /** The tabs. Each icon is drawn anew, because the one of the AIs shows those in use. */
-const PANES = [['general', 'General', () => html`<${Icon} name="settings" size=${24} />`], ['widget', 'Widget', () => html`<${Icon} name="window" size=${24} />`], ['ais', 'AIs', () => html`<span class="faces">${AIS.map((a) => html`<${Avatar} key=${a} ai=${a} size=${AIS.length > 3 ? 16 : 18} />`)}</span>`], ['skills', 'Skills', () => html`<${Icon} name="skill" size=${24} />`], ['sync', 'Sync', () => html`<${Icon} name="sync" size=${24} />`], ['github', 'GitHub', () => html`<${Logo} name="github" size=${22} />`], ['cloudflare', 'Cloudflare', () => html`<${Logo} name="cloudflare" size=${24} />`], ['updates', 'Updates', () => html`<${Icon} name="update" size=${24} />`]];
-const Line = ({ name, hint, children, tall }) => html`<div class=${`line${tall || hint ? ' tall' : ''}`}><span><b>${name}</b>${hint && html`<small>${hint}</small>`}</span>${children}</div>`;
-const save = (patch, done) => attempt(() => call('settings', patch), done);
+const PANES = [['general', 'General', () => html`<${Icon} name="settings" size=${24} />`], ['widget', 'Widget', () => html`<${Icon} name="window" size=${24} />`], ['notifications', 'Notifications', () => html`<${Icon} name="bell" size=${24} />`], ['ais', 'AIs', () => html`<span class="faces">${AIS.map((a) => html`<${Avatar} key=${a} ai=${a} size=${AIS.length > 3 ? 16 : 18} />`)}</span>`], ['skills', 'Skills', () => html`<${Icon} name="skill" size=${24} />`], ['sync', 'Sync', () => html`<${Icon} name="sync" size=${24} />`], ['github', 'GitHub', () => html`<${Logo} name="github" size=${22} />`], ['cloudflare', 'Cloudflare', () => html`<${Logo} name="cloudflare" size=${24} />`], ['updates', 'Updates', () => html`<${Icon} name="update" size=${24} />`]];
+export const Line = ({ name, hint, children, tall }) => html`<div class=${`line${tall || hint ? ' tall' : ''}`}><span><b>${name}</b>${hint && html`<small>${hint}</small>`}</span>${children}</div>`;
+export const save = (patch, done) => attempt(() => call('settings', patch), done);
 
 export function Settings({ state, id, live, query }) {
   const known = (p) => PANES.some(([x]) => x === p) && p;
   const pane = known(id) || known(localStorage.pane) || 'general';
   if (id) localStorage.pane = pane;
-  const View = { general: General, widget: WidgetPane, ais: Ais, skills: Extras, sync: Sync, github: Github, cloudflare: Cloudflare, updates: Updates }[pane];
+  const View = { general: General, widget: WidgetPane, notifications: Notify, ais: Ais, skills: Extras, sync: Sync, github: Github, cloudflare: Cloudflare, updates: Updates }[pane];
   const ref = useRef();
   useLayoutEffect(() => center(ref.current, ref.current.querySelector('[aria-selected="true"]')), [pane]);
   const key = (e) => { const i = PANES.findIndex(([p]) => p === pane), d = { ArrowRight: 1, ArrowLeft: -1 }[e.key], n = d ? (i + d + PANES.length) % PANES.length : e.key === 'Home' ? 0 : e.key === 'End' ? PANES.length - 1 : null; if (n === null) return; e.preventDefault(); go(`#/settings/${PANES[n][0]}`); ref.current.children[n].focus(); };
@@ -29,8 +30,22 @@ function General({ state }) {
   const app = useDesktop();
   return html`<section class="inset"><div><label class="line"><b>Your name</b><input class="field end" value=${s.name} placeholder="What the AIs call you" autocomplete="given-name" onChange=${(e) => save({ name: e.target.value })} /></label>
       <${Line} name="Appearance"><${Segments} label="Appearance" value=${s.ui.appearance} onChange=${(appearance) => save({ ui: { appearance } })} options=${[{ value: 'auto', label: 'Auto' }, { value: 'light', label: 'Light' }, { value: 'dark', label: 'Dark' }]} /><//>
-      ${app && html`<${Line} name="Open at login" hint="Starts with your Mac, so the widget is always there"><${Switch} label="Open at login" on=${app.login} onChange=${app.setLogin} /><//>`}</div></section>
+      ${app && html`<${Line} name="Open at login" hint="Starts with your Mac, so the widget is always there"><${Switch} label="Open at login" on=${app.login} onChange=${app.setLogin} /><//>`}
+      <${Quick} ui=${s.ui} /></div></section>
     <section class="inset"><h2>Your data</h2><div><${Line} name="Stored on this computer only" hint=${s.dataDir}><//></div><p>Chats, settings and tokens stay in that folder. What you write goes to the AIs in that chat or group, through their own apps, signed in as you.</p></section>`;
+}
+/** Asking from any app. macOS or another app may already use the keys, so the Mac app tries them first. */
+const KEYS = { 'Alt+Shift+Space': '⌥⇧Space', 'Command+Shift+Space': '⌘⇧Space', 'Alt+Space': '⌥Space', 'Control+Alt+Q': '⌃⌥Q', '': 'Off' };
+function Quick({ ui }) {
+  const [now, setNow] = useState(null), [error, setError] = useState(null);
+  useEffect(() => { desktop?.getQuick?.().then(setNow); }, [ui.quick]);
+  const pick = async (key) => {
+    setError(null);
+    if (desktop?.setQuick && !(await desktop.setQuick(key))) { setError(`Another app already uses ${KEYS[key]}. Pick different keys.`); return; }
+    save({ ui: { quick: key } });
+  };
+  const taken = now && now.key && !now.works;
+  return html`<${Line} name="Quick question" hint=${!desktop ? 'Needs the Mac app. Opens a small window over any app, where you ask an AI.' : error || (taken ? `Another app already uses ${KEYS[now.key]}. Pick different keys.` : 'These keys open a small window over any app, where you ask an AI')}><select class="field small" aria-label="Keys for a quick question" aria-invalid=${!!(error || taken)} value=${ui.quick} onChange=${(e) => { const v = e.target.value; e.target.value = ui.quick; pick(v); }}>${Object.entries(KEYS).map(([k, v]) => html`<option key=${k} value=${k}>${v}</option>`)}</select><//>`;
 }
 function useDesktop() {
   const [v, set] = useState(null);
@@ -86,7 +101,7 @@ function Github({ state }) {
   const verify = async (value) => { const r = await call('github?fresh=1'); if (value && !r.connected) throw new Error(r.error || 'GitHub didn’t accept the token.'); toast(value ? `Connected as ${r.login}.` : 'GitHub disconnected.'); };
   return html`<section class="inset"><div><${Line} name=${g.connected ? `Connected as ${g.login}` : g.checking ? 'Checking' : 'Not connected'} hint=${g.connected ? (g.via === 'token' ? 'With the token you saved here' : 'Through the GitHub command-line tool') : g.error || 'Shows pull requests, issues and builds of your projects'}>${g.connected && html`<span class="state" data-state="success"><${Icon} name="check" size=${15} stroke-width="2.2" />Ready</span>`}<//></div></section>
     ${!(g.connected && g.via !== 'token') && !(g.checking && !state.settings.hasGithubToken) && html`<section class="inset"><h2>${state.settings.hasGithubToken ? 'Token' : 'Connect with a token'}</h2><div class="padded">
-      <ol><li><${Out} href="https://github.com/settings/personal-access-tokens/new">Create a fine-grained token<//></li><li>Give it access to your repositories, with read-only access to Contents, Issues, Pull requests and Actions.</li><li>Paste it here. It’s saved on this computer only.</li></ol><${Token} field="githubToken" name="GitHub" saved=${state.settings.hasGithubToken} onSaved=${verify} /></div></section>`}`;
+      <ol><li><${Out} href="https://github.com/settings/personal-access-tokens/new">Create a fine-grained token<//></li><li>Give it access to your repositories, with read-only access to Contents, Issues, Pull requests and Actions. Choose “Read and write” for Issues if you want to turn answers into issues.</li><li>Paste it here. It’s saved on this computer only.</li></ol><${Token} field="githubToken" name="GitHub" saved=${state.settings.hasGithubToken} onSaved=${verify} /></div></section>`}`;
 }
 function Cloudflare({ state }) {
   const c = useApi(state.settings.hasCloudflareToken ? 'cloudflare' : null, ['settings']);

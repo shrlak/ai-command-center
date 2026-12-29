@@ -22,11 +22,11 @@ function next(n) {
   return `It ${n.step === 'apply' ? 'goes on changing the files' : 'continues by itself'} ${past(n) ? 'in a moment' : atTime(n.at)}.`;
 }
 
-/** kind: 'room' or 'chat'. note: what the server says about it (waitingFor in again.mjs), or null. */
-export function Again({ kind, id, note }) {
+/** kind: 'room' or 'chat'. note: what the server says about it (waitingFor in again.mjs), or null. onHand: another AI can go on right away. */
+export function Again({ kind, id, note, onHand }) {
   if (!note) return null;
   const act = (what) => attempt(() => (note.offer && what === 'now' ? note.offer() : call(`again/${what}`, { kind, id }))), self = note.auto && !note.held;
   return html`<div class="again" role="status"><span class="again-who">${note.providers.map((p) => html`<${Avatar} key=${p} ai=${p} size=${30} />`)}</span>
     <p><b>${why(note)}</b> ${next(note)}</p>
-    <div class="again-do"><button type="button" class="button" onClick=${() => act('now')}>${self ? 'Continue now' : note.offer && !past(note) ? (note.at ? 'Continue at the reset' : 'Continue by itself') : 'Continue'}</button>${self && html`<button type="button" class="link" onClick=${() => act('stop')}>Don’t continue</button>`}</div></div>`;
+    <div class="again-do"><button type="button" class="button" onClick=${() => act('now')}>${self ? 'Continue now' : note.offer && !past(note) ? (note.at ? 'Continue at the reset' : 'Continue by itself') : 'Continue'}</button>${self && html`<button type="button" class="link" onClick=${() => act('stop')}>Don’t continue</button>`}${onHand && html`<button type="button" class="link" onClick=${onHand}>Hand to another AI</button>`}</div></div>`;
 }

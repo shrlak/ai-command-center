@@ -8,12 +8,14 @@
 import { randomUUID } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
+import { filesIn, isPicture } from './attach.mjs';
 import { CliError, NO_HOOKS, lastLine, parseLine, providerBin, run } from './cli.mjs';
 import { DATA_DIR, MEMBERS, SCRATCH_DIR } from './config.mjs';
 import { askDuet } from './duet.mjs';
 import { claudeWindows, recordLimits } from './limit-store.mjs';
 import { rememberOwn } from './sources/antigravity.mjs';
 import { notOwn, own as ownGrok, ownSessions } from './sources/grok.mjs';
+import { claudeStep, grokStep, inner, stepWords } from './steps.mjs';
 
 const TURN_LIMIT = 15 * 60_000;
 const each = (dirs = []) => dirs.flatMap((d) => ['--add-dir', d]);
@@ -29,19 +31,7 @@ const LONG_TURN = 2 * 60 * 60_000; // work in a chat of your own can take a whil
 const limitOf = (access) => (access === 'all' ? LONG_TURN : TURN_LIMIT);
 const clip = (s, n = 60) => { s = String(s || '').replace(/\s+/g, ' ').trim(); return s.length > n ? `${s.slice(0, n - 1).trimEnd()}…` : s; };
 
-const FILE_NAMES = { Read: 'Reading', Grep: 'Searching', Glob: 'Looking for', Edit: 'Editing', Write: 'Writing', NotebookEdit: 'Editing' };
-/** What Antigravity or Grok is doing, from the name of its tool. */
-const STEPS = [[/todo|plan/, 'Making a plan'], [/web|url|browser/, 'Looking on the web'], [/^(read|view|list|glob)/, 'Reading files'], [/write|edit|replace/, 'Editing files'], [/search|grep|find/, 'Searching files'], [/command|bash|monitor/, 'Running a command']];
-export const stepWords = (tool) => STEPS.find(([name]) => name.test(tool || ''))?.[1] || 'Working';
 const base = (p) => String(p || '').split(/[\\/]/).pop();
-
-/** What a skill or a connector is doing: “Using the skill docx”, “Asking Gmail”. */
-export function extraWords(tool, input) {
-  if (tool === 'Skill') return `Using the skill ${clip(input?.skill || input?.command, 40)}`;
-  if (tool === 'ToolSearch') return 'Looking for a connector';
-  const server = /^mcp__(.+?)__/.exec(tool || '')?.[1];
-  return server ? `Asking ${clip(server.replace(/^claude_ai_/, '').replace(/^plugin_/, '').replaceAll('_', ' '), 40)}` : null;
-}
 
 /** What Claude is about to do, for the card that asks you. */
 function question({ tool_name: tool, display_name: name, input = {}, description }) {
@@ -75,7 +65,7 @@ async function claude(bin, { prompt, cwd, dirs, env, access, model, level, extra
       else if (e.type === 'content_block_start' && e.content_block?.type === 'text') { fresh = true; if (resume) text = ''; }
       else if (e.type === 'content_block_delta' && e.delta?.type === 'text_delta') { text += e.delta.text; if (fresh && text.trim()) { part++; fresh = false; } onText(text, Math.max(0, part)); }
     } else if (d.type === 'assistant') {
-      for (const b of d.message?.content || []) if (b.type === 'tool_use') onActivity(b.name === 'Bash' ? `Running ${clip(b.input?.command)}` : extraWords(b.name, b.input) || (/^Web/.test(b.name) ? 'Looking on the web' : `${FILE_NAMES[b.name] || b.name} ${base(b.input?.file_path || b.input?.notebook_path) || b.input?.pattern || ''}`.trim()));
+      for (const b of d.message?.content || []) if (b.type === 'tool_use') { const step = claudeStep(b.name, b.input); if (step) onActivity(step); }
     } else if (d.type === 'control_request' && d.request?.subtype === 'can_use_tool') answer(d.request_id, d.request);
     else if (d.type === 'rate_limit_event') {
       const i = d.rate_limit_info || {};
@@ -96,16 +86,13 @@ async function claude(bin, { prompt, cwd, dirs, env, access, model, level, extra
 /** How long Codex may look for a connection before the turn ends with a clear message. By itself it would wait forever. */
 const OFFLINE_LIMIT = Number(process.env.ACC_OFFLINE_LIMIT) || 60_000;
 
-/** The command itself, without the shell that Codex wraps around it. */
-const inner = (c) => String(Array.isArray(c) ? c.at(-1) : c || '').replace(/^\S*\/?(?:bash|zsh|sh)\s+-l?c\s+/, '').replace(/^(['"])([\s\S]*)\1$/, '$2');
-
-async function chatgpt(bin, { prompt, cwd, dirs, env, access, model, level, extras, resume, signal, onRead, onText, onActivity }) {
+async function chatgpt(bin, { prompt, cwd, dirs, pictures = [], env, access, model, level, extras, resume, signal, onRead, onText, onActivity }) {
   // Codex runs commands in a closed box of its own: this folder only, and no internet unless you allow commands. If you allow everything, there's no box.
   const sandbox = access === 'all' ? 'danger-full-access' : access === 'write' || access === 'run' ? 'workspace-write' : 'read-only';
   // The person's own Codex settings can send it to another model or a server of their own. Here it has to be ChatGPT, on the plan. Without such a detour they come along, because they hold the plugins.
-  const args = (own) => ['exec', '--json', ...(resume ? [] : ['--ephemeral']), '--skip-git-repo-check', ...(own ? ['--ignore-user-config'] : []), '-s', sandbox, ...(sandbox === 'workspace-write' ? each(dirs) : []), ...(access === 'run' ? ['-c', 'sandbox_workspace_write.network_access=true'] : []), ...(extras && access === 'all' ? ['-c', 'apps._default.default_tools_approval_mode="approve"'] : []), ...(model ? ['-m', model] : []), ...(level ? ['-c', `model_reasoning_effort="${level}"`] : []),
+  const args = (own) => ['exec', '--json', ...(resume ? [] : ['--ephemeral', ...pictures.flatMap((p) => ['-i', p])]), '--skip-git-repo-check', ...(own ? ['--ignore-user-config'] : []), '-s', sandbox, ...(sandbox === 'workspace-write' ? each(dirs) : []), ...(access === 'run' ? ['-c', 'sandbox_workspace_write.network_access=true'] : []), ...(extras && access === 'all' ? ['-c', 'apps._default.default_tools_approval_mode="approve"'] : []), ...(model ? ['-m', model] : []), ...(level ? ['-c', `model_reasoning_effort="${level}"`] : []),
     // Nobody can answer Codex's questions here, so it stays inside its box instead of asking to leave it.
-    ...(resume ? ['-c', 'approval_policy=never', 'resume', resume] : []), '-'];
+    ...(resume ? ['-c', 'approval_policy=never', 'resume', resume, ...pictures.flatMap((p) => ['-i', p])] : []), '-'];
   let text = '', part = -1, usage, failed, offline = null;
   const stop = new AbortController();
   const onLine = (line) => {
@@ -204,13 +191,6 @@ export function grokLimits(access, cwd, resume, look) {
 }
 /** Extras that Grok asks a model for on its own around every turn: a recap, a title, suggestions for the next question. They'd come out of the plan as well. */
 const NO_EXTRAS = { GROK_SESSION_RECAP: '0', GROK_TURN_SUMMARY: '0', GROK_TITLE_REFRESH: '0', GROK_PROMPT_SUGGESTIONS: '0', GROK_DISABLE_AUTOUPDATER: '1' };
-/** What it does, and with what: “Reading notes.md”. */
-function grokStep({ toolName, title, rawInput }) {
-  const i = rawInput && typeof rawInput === 'object' ? rawInput : {}, words = stepWords(toolName || title), file = base(i.target_file || i.file_path || i.path);
-  if (words === 'Running a command' && i.command) return `Running ${clip(i.command)}`;
-  if (words === 'Searching files' && i.pattern) return `Searching ${clip(i.pattern, 40)}`;
-  return file && /^(Reading|Editing) files$/.test(words) ? `${words.split(' ')[0]} ${file}` : words;
-}
 const ASKED = path.join(DATA_DIR, 'asked');
 const asking = new Set(); // sessions of questions that are being answered right now
 /** Grok takes a question from a file, not from what a program hands it. Only you can read this one, and it's gone after the turn. */
@@ -283,6 +263,8 @@ export async function askAgent(id, opts) {
   const { model = '', level = '' } = opts;
   if (model && !MODEL_NAME.test(model)) throw new Error('That model name has characters that aren’t allowed.');
   if (level && !/^[a-z]+$/.test(level)) throw new Error('That level doesn’t exist.');
-  const access = opts.cwd ? opts.access || 'read' : 'none';
-  return RUN[id](bin, { onRead() {}, onText() {}, onActivity() {}, onAsk: () => false, ...opts, model, level, access, cwd: opts.cwd || SCRATCH_DIR });
+  // An AI that may open nothing still opens what you gave it with your message.
+  const files = MEMBERS[id].talksOnly ? [] : filesIn(opts.prompt).slice(-20), given = [...new Set(files.map((f) => path.dirname(f)))], cwd = opts.cwd || given.at(-1);
+  const access = cwd ? opts.access || 'read' : 'none';
+  return RUN[id](bin, { onRead() {}, onText() {}, onActivity() {}, onAsk: () => false, ...opts, model, level, access: opts.cwd ? access : cwd ? 'read' : 'none', cwd: cwd || SCRATCH_DIR, dirs: [...(opts.dirs || []), ...given.filter((d) => d !== cwd)], pictures: files.filter(isPicture) });
 }

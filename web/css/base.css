@@ -138,7 +138,7 @@ select.field option { background: var(--card); color: var(--ink); }
 .skeleton.bubbles i { height: 44px; width: 55%; border-radius: 20px; } .skeleton.bubbles i:nth-child(3n) { justify-self: end; width: 40%; }
 @keyframes breathe { 50% { opacity: .45; } }
 
-dialog { color: inherit; border: 0; padding: 0; background: var(--card); box-shadow: var(--lit), var(--shadow-2); margin: auto; }
+/* A dialog can be opened from a colored message. It never takes over that color. */ dialog { color: var(--ink); font: 15px/1.42 var(--font); text-align: left; white-space: normal; border: 0; padding: 0; background: var(--card); box-shadow: var(--lit), var(--shadow-2); margin: auto; }
 dialog::backdrop { background: rgba(0, 0, 0, .34); animation: fade .25s; }
 dialog[open] { animation: sheet-in .45s var(--spring-soft); }
 @keyframes sheet-in { from { opacity: 0; transform: translateY(18px) scale(.97); } } @keyframes fade { from { opacity: 0; } }

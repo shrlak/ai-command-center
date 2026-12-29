@@ -3,6 +3,7 @@ import http from 'node:http';
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
 import * as again from './again.mjs';
+import * as attach from './attach.mjs';
 import * as appUpdate from './app-update.mjs';
 import { inUse, providerBin } from './cli.mjs';
 import { DATA_DIR, IMPORT_DIR, MAY, MEMBERS, PROVIDERS, publicSettings, saveSettings, settings } from './config.mjs';
@@ -17,6 +18,7 @@ import { extras } from './extras.mjs';
 import { lookAgain, startLive, syncState } from './live.mjs';
 import * as mail from './mailbox.mjs';
 import { setUpSite, site, startSite, turnOffSite, wakeSite } from './site.mjs';
+import { lastShown, startNotices } from './notices.mjs';
 import * as places from './places.mjs';
 import { tidyCopies } from './access.mjs';
 import * as projects from './projects.mjs';
@@ -27,12 +29,15 @@ import { oldLinks } from './sources/claude-code.mjs';
 import { oldRepos } from './sources/codex.mjs';
 import { downloads, lookingState, setLooking } from './sources/downloads.mjs';
 import { have, importFile, importHistory, importing, openLinks, remember, result } from './sources/imports.mjs';
+import * as schedule from './schedule.mjs';
 import { CLOUD, folderName, getChat, listChats, markChat, readChat } from './store.mjs';
 import { systemHistory, systemName, systemNow } from './system.mjs';
+import { today } from './today.mjs';
 import { startToolUpdates, tools, updateTool, updateTools } from './updates.mjs';
 
 const ROOT = path.join(import.meta.dirname, '..');
 const DEMO = !!process.env.ACC_DEMO;
+const { withFiles } = attach;
 class Bad extends Error {}
 const need = (v, message) => { if (!v) throw new Bad(message); return v; };
 
@@ -67,6 +72,8 @@ async function receiveImport(req) {
   } finally { fs.rmSync(tmp, { force: true }); }
 }
 
+/** Shortcuts for the quick question. macOS and other apps leave these alone in most cases. */
+const QUICK = ['', 'Alt+Shift+Space', 'Command+Shift+Space', 'Alt+Space', 'Control+Alt+Q'];
 function applySettings(b) {
   const patch = {};
   if (typeof b.name === 'string') patch.name = b.name.trim().slice(0, 60);
@@ -76,11 +83,25 @@ function applySettings(b) {
   for (const p of Object.values(patch.plans || {})) { need(p.price == null || (typeof p.price === 'number' && p.price >= 0), 'The price has to be a number.'); need(p.renewsOn == null || (Number.isInteger(p.renewsOn) && p.renewsOn >= 1 && p.renewsOn <= 31), 'The renewal day has to be between 1 and 31.'); }
   if (b.ui) {
     need(b.ui.appearance === undefined || ['auto', 'light', 'dark'].includes(b.ui.appearance), 'Unknown appearance.');
-    patch.ui = Object.fromEntries(['appearance', 'widget', 'widgetTitles', 'widgetMac', 'menuBar'].filter((k) => b.ui[k] !== undefined).map((k) => [k, k === 'appearance' ? b.ui[k] : !!b.ui[k]]));
+    need(b.ui.quick === undefined || QUICK.includes(b.ui.quick), 'Pick one of the shortcuts.');
+    patch.ui = Object.fromEntries(['appearance', 'widget', 'widgetTitles', 'widgetMac', 'menuBar', 'quick'].filter((k) => b.ui[k] !== undefined).map((k) => [k, k === 'appearance' || k === 'quick' ? b.ui[k] : !!b.ui[k]]));
   }
   if (b.may !== undefined) { need(Object.hasOwn(MAY, b.may), 'Pick what the AIs may do.'); patch.may = b.may; }
   if (b.extras !== undefined) patch.extras = !!b.extras;
   if (b.autoContinue !== undefined) patch.autoContinue = !!b.autoContinue;
+  if (b.notify) {
+    patch.notify = Object.fromEntries(['on', 'replies', 'questions', 'limits', 'github', 'tasks', 'text'].filter((k) => b.notify[k] !== undefined).map((k) => [k, !!b.notify[k]]));
+    const time = (t) => typeof t === 'string' && /^([01]\d|2[0-3]):[0-5]\d$/.test(t);
+    if (b.notify.daily !== undefined) { need(b.notify.daily === '' || time(b.notify.daily), 'Enter a time.'); patch.notify.daily = b.notify.daily; }
+    if (b.notify.quiet !== undefined) {
+      need(Array.isArray(b.notify.quiet) && b.notify.quiet.length <= 30, 'Those quiet hours can’t be saved.');
+      patch.notify.quiet = b.notify.quiet.map((r) => {
+        const days = [...new Set(Array.isArray(r?.days) ? r.days : [])].filter((d) => Number.isInteger(d) && d >= 0 && d <= 6).sort();
+        need(days.length, 'Pick at least one day.'); need(time(r.from) && time(r.to), 'Enter a start and an end time.'); need(r.from !== r.to, 'The end has to be at another time than the start.');
+        return { days, from: r.from, to: r.to };
+      });
+    }
+  }
   if (b.updates?.auto !== undefined) patch.updates = { auto: !!b.updates.auto };
   saveSettings(patch);
   if ('githubToken' in patch || 'cloudflareToken' in patch) { places.forget(); projects.forget(); }
@@ -90,15 +111,15 @@ function applySettings(b) {
 
 /** Everything the always-visible widget and the menu bar show, in one small answer. */
 export function live() {
-  const chats = listChats({ status: 'working', limit: 6 });
-  const groups = rooms.listRooms().filter((r) => r.status === 'running').map((r) => ({ kind: 'group', id: r.id, title: r.title, detail: r.stage || 'Starting', providers: rooms.writing(r.id), tasks: null }));
+  const chats = listChats({ status: 'working', limit: 40 });
+  const groups = rooms.listRooms().filter((r) => r.status === 'running').map((r) => ({ kind: 'group', id: r.id, title: r.title, detail: r.stage || 'Starting', doing: rooms.doing(r.id), providers: rooms.writing(r.id), tasks: null }));
   const limitsNow = Object.fromEntries(Object.keys(PROVIDERS).filter(limits.ringed).map((id) => {
     const l = limitsFor(id).filter((w) => !w.expired && w.left != null);
-    const view = (w) => w && { label: w.label, left: w.left, resetsAt: w.resetsAt, checkedAt: w.checkedAt };
+    const view = (w) => w && { label: w.label, left: w.left, resetsAt: w.resetsAt, checkedAt: w.checkedAt, runsOutAt: w.runsOutAt };
     const short = view(l.find((w) => /hour|minute|daily/i.test(w.label))) || null, long = view(l.find((w) => /week|month/i.test(w.label))) || null;
     return [id, { name: PROVIDERS[id].name, short, long, now: limitNow(short, long) }];
   }));
-  return { sessions: [...groups, ...chats.chats.map((c) => ({ kind: 'chat', id: c.id, title: c.title, detail: folderName(c.cwd) || c.project || '', providers: [c.source.startsWith('duet-') ? 'duet' : c.provider], tasks: c.tasks }))], working: groups.length + chats.counts.working, waiting: chats.counts.unread, limits: limitsNow, system: systemNow(), update: appUpdate.announced(), ui: publicSettings().ui };
+  return { sessions: [...groups, ...chats.chats.map((c) => ({ kind: 'chat', id: c.id, title: c.title, detail: folderName(c.cwd) || c.project || '', doing: go.doing(c.id), providers: [c.source.startsWith('duet-') ? 'duet' : c.provider], tasks: c.tasks }))], working: groups.length + chats.counts.working, waiting: chats.counts.unread, limits: limitsNow, system: systemNow(), update: appUpdate.announced(), ui: publicSettings().ui };
 }
 
 /** Connecting Duet, step by step. How it goes shows in the state. */
@@ -107,7 +128,7 @@ const provider = (id) => need(Object.hasOwn(MEMBERS, id) && id, 'Unknown AI.');
 const room = (id) => need(rooms.getRoom(id), 'This group chat no longer exists.');
 
 const routes = {
-  'GET /api/state': () => ({ demo: DEMO, settings: publicSettings(), providers: limits.overview(), guests: limits.guests(), projects: projects.list(), removed: removed(), fromGemini: projects.fromGemini(), roles: rooms.ROLES, setup: rooms.lastSetup(), github: places.githubNow(), cloudflare: { connected: !!publicSettings().hasCloudflareToken }, statusLine: limits.statusLineOn(), imports: importHistory(), counts: listChats({ limit: 0 }).counts }),
+  'GET /api/state': () => ({ demo: DEMO, settings: publicSettings(), providers: limits.overview(), guests: limits.guests(), projects: projects.list(), removed: removed(), fromGemini: projects.fromGemini(), roles: rooms.ROLES, setup: rooms.lastSetup(), github: places.githubNow(), cloudflare: { connected: !!publicSettings().hasCloudflareToken }, statusLine: limits.statusLineOn(), imports: importHistory(), notice: lastShown(), counts: listChats({ limit: 0 }).counts }),
   'GET /api/live': () => live(),
   'GET /api/system': () => ({ now: systemNow(), history: systemHistory(), name: systemName }),
   'GET /api/sync': () => syncState(),
@@ -123,7 +144,8 @@ const routes = {
     return r;
   },
   'GET /api/chat': ({ query }) => ({ ...need(getChat(query.id, { before: query.before ? +query.before : undefined }), 'This chat no longer exists.'), ...(!query.before && go.continued(query.id)) }),
-  'POST /api/chat/say': ({ body }) => go.say(body.id, body.text, { may: body.may, fresh: body.fresh === true }),
+  'POST /api/chat/say': ({ body }) => go.say(body.id, withFiles(body.text, body.files), { may: body.may, fresh: body.fresh === true }),
+  'POST /api/chat/hand': ({ body }) => go.handOver(String(body.id), body.to, body.text),
   'POST /api/chat/may': ({ body }) => { go.allow(body.id, body.may); emit('chats'); return {}; },
   'POST /api/chat/pick': ({ body }) => { go.pick(body.id, body); emit('chats'); return {}; },
   'POST /api/chat/stop': ({ body }) => { go.stop(body.id); return {}; },
@@ -135,8 +157,17 @@ const routes = {
   'POST /api/chat/mark': ({ body }) => { markChat(body.id, body); if (body.done === true) again.cancel('chat', body.id); emit('chats'); return {}; },
   'GET /api/rooms': () => rooms.listRooms(),
   'GET /api/room': ({ query }) => room(query.id),
-  'POST /api/rooms': ({ body }) => ({ id: rooms.createRoom(body) }),
-  'POST /api/room/say': ({ body }) => { rooms.say(body.id, body.text); return {}; },
+  'POST /api/rooms': ({ body }) => ({ id: rooms.createRoom({ ...body, text: withFiles(body.text, body.files) }) }),
+  'POST /api/room/say': ({ body }) => { rooms.say(body.id, withFiles(body.text, body.files)); return {}; },
+  'POST /api/room/keep': ({ body }) => ({ id: rooms.keepOne(String(body.id), provider(body.provider)) }),
+  'POST /api/attach/drop': ({ body }) => { attach.drop(body.path); return {}; },
+  'GET /api/schedule': () => schedule.listSchedule(),
+  'POST /api/schedule': ({ body }) => ({ id: schedule.addTask({ ...body, text: withFiles(body.text, body.files) }) }),
+  'POST /api/schedule/when': ({ body }) => { schedule.moveTask(body.id, body.when); return {}; },
+  'POST /api/schedule/pause': ({ body }) => { schedule.pauseTask(body.id, body.on === true); return {}; },
+  'POST /api/schedule/run': ({ body }) => ({ id: schedule.runTask(body.id) }),
+  'POST /api/schedule/delete': ({ body }) => { schedule.removeTask(body.id); return {}; },
+  'GET /api/today': () => today(),
   'POST /api/room/stop': ({ body }) => { rooms.stop(body.id); return {}; },
   'POST /api/room/finish': ({ body }) => { rooms.finish(body.id); return {}; },
   'POST /api/room/retry': ({ body }) => { rooms.retry(body.id, body.messageId); return {}; },
@@ -154,6 +185,7 @@ const routes = {
   'POST /api/project/reload': async ({ body }) => { await projects.reload(body.id); return {}; },
   'GET /api/project': async ({ query }) => need(await projects.view(query.id), 'This project no longer exists.'),
   'GET /api/github/repos': async () => { try { return await places.repos(); } catch (e) { throw new Bad(e.message); } },
+  'POST /api/github/issue': async ({ body }) => { try { return await places.createIssue(body); } catch (e) { throw new Bad(e.message); } },
   'GET /api/github': ({ query }) => places.githubStatus(!!query.fresh),
   'GET /api/cloudflare': ({ query }) => places.cloudflare(!!query.fresh),
   'GET /api/extras': ({ query }) => extras({ fresh: !!query.fresh }),
@@ -193,6 +225,11 @@ function serveFile(res, pathname) {
   fs.createReadStream(file).pipe(res);
 }
 
+function sendPicture(res, p) {
+  if (!p) { res.writeHead(404); return res.end('Not found'); }
+  res.writeHead(200, { 'content-type': p.type, 'cache-control': 'private, max-age=86400', 'x-content-type-options': 'nosniff', 'content-security-policy': "default-src 'none'", 'cross-origin-resource-policy': 'same-origin' });
+  fs.createReadStream(p.file).pipe(res);
+}
 async function readBody(req) {
   const chunks = [];
   let size = 0;
@@ -214,6 +251,8 @@ export function createServer(port) {
       if (req.method !== 'GET' && req.headers['x-command-center'] !== '1') return json(403, { error: 'Not allowed' });
       if (url.pathname === '/api/events') { res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-store', connection: 'keep-alive' }); res.write(': hello\n\n'); return subscribe(res, url.searchParams.get('view') === 'widget' ? 'widget' : 'main'); }
       if (req.method === 'POST' && url.pathname === '/api/import') return json(200, await receiveImport(req));
+      if (req.method === 'POST' && url.pathname === '/api/attach') return json(200, await attach.receive(req, decodeURIComponent(req.headers['x-file-name'] || 'file')));
+      if (req.method === 'GET' && url.pathname === '/api/attachment') return sendPicture(res, attach.picture(url.searchParams.get('path')));
       const handler = routes[`${req.method} ${url.pathname}`];
       if (!handler) return json(404, { error: 'Not found' });
       const body = req.method === 'POST' ? await readBody(req) : {};
@@ -246,7 +285,7 @@ export const updateWhileAway = (who) => appUpdate.whileAway(who, () => busy() ||
 export const { pendingInstall } = appUpdate;
 
 export function startBackground() {
-  limits.mendStatusLine(); startLive(); startRepos(oldRepos, oldLinks).catch((e) => console.error(e)); again.startAgain(); mail.startMailbox(); startSite(); startDuet(); startToolUpdates(toolChanged); appUpdate.startAppUpdates();
+  limits.mendStatusLine(); startLive(); startRepos(oldRepos, oldLinks).catch((e) => console.error(e)); again.startAgain(); mail.startMailbox(); startSite(); startDuet(); startNotices(); schedule.startSchedule(); startToolUpdates(toolChanged); appUpdate.startAppUpdates();
   setTimeout(() => tidyCopies().catch((e) => console.error(e)), 10 * 60_000).unref();
   // Leaving properly also stops the tools that are still working.
   for (const s of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.on(s, () => process.exit(0));

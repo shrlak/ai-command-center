@@ -7,6 +7,7 @@ import yauzl from 'yauzl';
 import { DATA_DIR, IMPORT_DIR } from '../config.mjs';
 import { kvGet, kvSet, q, tx } from '../db.mjs';
 import { noteProjects } from '../found.mjs';
+import { madeText } from '../steps.mjs';
 import { UNNAMED, addMessages, attached, summarize, titleFrom, upsertChat } from '../store.mjs';
 import { NOTE, join, noteIn } from '../twins.mjs';
 import { chatgptMessages, chatgptModel } from './chatgpt-export.mjs';
@@ -31,12 +32,12 @@ function claudeThread(list) {
   return out.reverse();
 }
 const blocksOf = (m) => (typeof m.content === 'string' ? [{ type: 'text', text: m.content }] : Array.isArray(m.content) ? m.content : Array.isArray(m.content?.content) ? m.content.content : []);
-/** What was said. Searches, tool calls and thinking are left out; a document Claude made is named. */
+/** What was said. Searches, tool calls and thinking are left out; a document Claude made comes with its text. */
 function claudeText(m, human) {
   const said = [], made = new Set();
   for (const b of blocksOf(m)) {
     if ((b?.type === 'text' || b?.type === 'voice_note') && typeof b.text === 'string' && b.text.trim()) said.push(b.text.trim());
-    if (b?.type === 'tool_use' && b.name === 'artifacts' && b.input?.title && b.input.command !== 'update') { const t = `Made “${b.input.title}”.`; if (!made.has(t)) { made.add(t); said.push(t); } }
+    if (b?.type === 'tool_use' && b.name === 'artifacts' && b.input?.title && b.input.command !== 'update') { const t = madeText(b.input.title, b.input.content, b.input.language || b.input.type); if (!made.has(t)) { made.add(t); said.push(t); } }
   }
   if (!said.length && typeof m.text === 'string') { const t = m.text.replace(/```\s*This block is not supported on your current device yet\.\s*```/g, '').trim(); if (t) said.push(t); }
   if (human) {
@@ -334,6 +335,8 @@ export const remember = (key, size, mtime, state) => q('INSERT INTO files (path,
 /** Picks up any export dropped into the import folder. */
 export async function syncImportFolder() {
   let changed = 0;
+  // This version reads more of an export: the documents the AIs made. The ones that are still here are read once more.
+  if (kvGet('reader:imports') !== 2) { q('DELETE FROM files WHERE substr(path, 1, ?) = ? AND size > 0').run(IMPORT_DIR.length + 1, IMPORT_DIR + path.sep); kvSet('reader:imports', 2); }
   for (const name of fs.readdirSync(IMPORT_DIR)) {
     if (!/\.(zip|json)$/i.test(name)) continue;
     const file = path.join(IMPORT_DIR, name);

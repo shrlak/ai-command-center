@@ -21,7 +21,7 @@ import { claudeCodeRoot, syncClaudeCode } from './sources/claude-code.mjs';
 import { codexRoot, syncCodex } from './sources/codex.mjs';
 import { grokFiles, grokWindow, syncGrok } from './sources/grok.mjs';
 import { walk } from './sources/jsonl.mjs';
-import { CLOUD, addMessages, addUsage, arrived, asking, statusOf, summarize, titleFrom, upsertChat } from './store.mjs';
+import { CLOUD, addMessages, addUsage, arrived, asking, atWork, lastStep, statusOf, summarize, titleFrom, upsertChat } from './store.mjs';
 
 /** The chats that can be written back to, and how to read what the tool saved. */
 const SAME = { 'claude-code': (f) => syncClaudeCode(f), codex: (f) => syncCodex(f), antigravity: () => syncAntigravity(), grok: (f) => syncGrok(f), [CLOUD]: () => {} };
@@ -47,7 +47,7 @@ q("UPDATE turns SET state = 'stopped', error = 'The app was closed before the an
 
 const chatOf = (id) => { const c = q('SELECT * FROM chats WHERE id = ?').get(id); if (!c) throw new Error('This chat no longer exists.'); return c; };
 const lastSeq = (id) => q('SELECT COALESCE(MAX(seq), 0) n FROM messages WHERE chat_id = ?').get(id).n;
-const since = (id, seq) => q('SELECT seq, role, text FROM messages WHERE chat_id = ? AND seq > ? ORDER BY seq').all(id, seq);
+const since = (id, seq) => q('SELECT mid, seq, role, text FROM messages WHERE chat_id = ? AND seq > ? ORDER BY seq').all(id, seq);
 const rows = (id) => q('SELECT * FROM turns WHERE chat_id = ? ORDER BY id').all(id);
 const forget = (turnId) => q('DELETE FROM turns WHERE id = ?').run(turnId);
 
@@ -59,6 +59,8 @@ function view(r) {
 const show = (id, turnId) => { const r = q('SELECT * FROM turns WHERE id = ?').get(turnId); if (r) emit('chat-delta', { id, turn: view(r) }); };
 
 /** What the chat page needs besides the messages. */
+/** What the AI is doing in this chat right now, as far as it says. */
+export const doing = (id) => live.get(id)?.activity || (live.get(id)?.asks.length ? null : lastStep(id));
 export function continued(id) {
   const c = chatOf(id);
   const turns = rows(id).map(view).filter((t) => {
@@ -82,11 +84,21 @@ export function continued(id) {
 // ---- Is the same chat open in another window? ----
 const alive = (pid) => { try { process.kill(pid, 0); return true; } catch (e) { return e.code === 'EPERM'; } };
 /** Claude Code writes down which chat each of its windows has open, and what that window is doing. */
-function claudeWindow(sid) {
+function claudeWindows() {
   const dir = path.join(claudeCodeRoot(), '..', 'sessions');
   let names = [];
   try { names = fs.readdirSync(dir).filter((n) => /^\d+\.json$/.test(n)); } catch { /* an older version */ }
-  const mine = names.flatMap((n) => { try { return [JSON.parse(fs.readFileSync(path.join(dir, n), 'utf8'))]; } catch { return []; } }).filter((w) => w.sessionId === sid && w.pid !== process.pid && alive(w.pid));
+  return names.flatMap((n) => { try { return [JSON.parse(fs.readFileSync(path.join(dir, n), 'utf8'))]; } catch { return []; } }).filter((w) => w.sessionId && w.pid !== process.pid && alive(w.pid));
+}
+/** Which chats are at work in a window, even if nothing was written for a while. Returns whether that changed. */
+export function lookAtWindows() {
+  const now = new Set(claudeWindows().filter((w) => w.status === 'busy').map((w) => `claude-code:${w.sessionId}`));
+  if (now.size === atWork.size && [...now].every((id) => atWork.has(id))) return false;
+  atWork.clear(); for (const id of now) atWork.add(id);
+  return true;
+}
+function claudeWindow(sid) {
+  const mine = claudeWindows().filter((w) => w.sessionId === sid);
   return mine.find((w) => w.status && w.status !== 'idle') || mine[0] || null;
 }
 /** 'busy' while it's working somewhere else, 'open' if a window has it open, otherwise null. */
@@ -189,20 +201,36 @@ whenDue('chat', async ({ id, data }, { self }) => {
 export function drop(id, turnId) { if (waitingFor('chat', id)?.turn === +turnId) cancel('chat', id); q("DELETE FROM turns WHERE id = ? AND chat_id = ? AND state != 'working'").run(turnId, id); emit('chats'); }
 
 /** A new chat in this app that starts with everything synced so far. */
-function carryOn(c) {
-  const seq = lastSeq(c.id), before = kvGet(`next:${c.id}`);
-  if (before && before.seq >= seq && q('SELECT 1 FROM chats WHERE id = ?').get(before.id)) return before.id;
-  const nativeId = randomUUID(), id = `app:${nativeId}`, now = Date.now(), { picked, noted } = modelOf(c), m = nextOf(c.provider, picked, noted);
+function carryOn(c, to = c.provider) {
+  const seq = lastSeq(c.id), before = kvGet(`next:${c.id}`), other = to !== c.provider;
+  if (!other && before && before.seq >= seq && q('SELECT 1 FROM chats WHERE id = ?').get(before.id)) return before.id;
+  const nativeId = randomUUID(), id = `app:${nativeId}`, now = Date.now(), { picked, noted } = modelOf(c), m = other ? {} : nextOf(c.provider, picked, noted);
+  // Who wrote what so far, if the chat has been handed on before.
+  const voices = [...(kvGet(`from:${c.id}`)?.voices || []), { upTo: seq, provider: c.provider }];
   tx(() => {
-    upsertChat({ id, provider: c.provider, source: 'app', nativeId, title: c.title || titleFrom(c.first_text) || undefined, turn: 'waiting', createdAt: now, updatedAt: now });
+    upsertChat({ id, provider: to, source: 'app', nativeId, ...(other && c.cwd && isDir(c.cwd) && { cwd: c.cwd, repo: c.repo || undefined, branch: c.branch || undefined }), title: c.title || titleFrom(c.first_text) || undefined, turn: 'waiting', createdAt: now, updatedAt: now });
     q("INSERT INTO messages (chat_id, mid, seq, role, text, ts) SELECT ?, 'e' || seq, seq, role, text, ts FROM messages WHERE chat_id = ?").run(id, c.id);
+    q("INSERT INTO steps (chat_id, mid, after, text, detail, ts) SELECT ?, 'e' || n, after, text, detail, ts FROM steps WHERE chat_id = ? ORDER BY n").run(id, c.id);
     summarize(id);
-    kvSet(`from:${id}`, { id: c.id, source: c.source, seq, at: now });
-    kvSet(`next:${c.id}`, { id, seq });
-    kvSet(`pick:${id}`, m.model ? choice(c.provider, { model: m.model, level: m.level }) : picked);
+    kvSet(`from:${id}`, { id: c.id, source: c.source, seq, at: now, ...((other || voices.length > 1) && { voices }) });
+    if (!other) kvSet(`next:${c.id}`, { id, seq });
+    if (!other) kvSet(`pick:${id}`, m.model ? choice(c.provider, { model: m.model, level: m.level }) : picked);
   });
   return id;
 }
+
+/** The same chat with another AI. It reads everything said so far, works in the same folder, and answers your message, or goes on where the first one stopped. */
+export function handOver(id, to, text) {
+  const c = chatOf(id), t = String(text || '').trim();
+  if (!Object.hasOwn(PROVIDERS, to)) throw new Error('Pick an AI.');
+  if (to === c.provider) throw new Error(`${PROVIDERS[to].name} is already in this chat.`);
+  if (!lastSeq(id)) throw new Error('There’s nothing in this chat to hand over yet.');
+  busyHere(c); cancel('chat', id);
+  const next = chatOf(carryOn(c, to));
+  begin(next, t || 'Please go on from here.');
+  return { id: next.id };
+}
+const voiceOf = (from, seq, c) => PROVIDERS[from?.voices?.find((v) => seq <= v.upTo)?.provider || c.provider].name;
 
 // ---- One turn ----
 function setTurn(id, turn) { q('UPDATE chats SET turn = ?, updated_at = ? WHERE id = ?').run(turn, Date.now(), id); emit('chats'); }
@@ -241,10 +269,14 @@ async function work(c, t) {
     // With everything allowed, your skills and connectors are there without a question. Otherwise only Claude can ask you first, so only Claude has them.
     const access = MAY[mayOf(c.id)], extras = settings().extras && (access === 'all' || (c.provider === 'claude' && !own)) ? await readyExtras(c.provider) : null, freely = access === 'all' && !!extras;
     const r = await askAgent(c.provider, {
-      prompt: own ? conversation(c.id, freely) : asSkill(c.provider, t.text, extras), cwd: own ? (freely ? SCRATCH_DIR : null) : c.cwd, access, extras: extras && (freely ? extras : { ...extras, looks: [] }), look: freely, resume: own ? null : c.native_id, ...now.say, signal: t.ctl.signal,
+      prompt: own ? conversation(c.id, freely) : asSkill(c.provider, t.text, extras), cwd: own ? (freely ? (c.cwd && isDir(c.cwd) ? c.cwd : SCRATCH_DIR) : null) : c.cwd, access, extras: extras && (freely ? extras : { ...extras, looks: [] }), look: freely, resume: own ? null : c.native_id, ...now.say, signal: t.ctl.signal,
       onRead: () => { if (!t.read) { t.read = true; push(); } },
       onText: (s, part = 0) => { if (!s.trim()) return; t.read = true; t.parts[part] = s; t.activity = null; push(); },
-      onActivity: (a) => { t.activity = a; push(); },
+      onActivity: (a) => {
+        // The coding tools write down themselves what they do. A chat of this app has only what's heard here.
+        if (own && a && a !== t.did) { t.did = a; addMessages(c.id, [{ mid: `${t.id}:${t.n = (t.n || 0) + 1}`, role: 'step', text: a, ts: Date.now() }]); }
+        t.activity = a; push();
+      },
       onAsk: (a) => new Promise((done) => { t.asks.push({ ...a, id: ++questions, done }); asking.add(c.id); t.activity = null; setTurn(c.id, 'waiting'); show(c.id, t.id); }),
     });
     if (own) {
@@ -323,17 +355,17 @@ const asSkill = (provider, text, extras) => (provider === 'chatgpt' && extras ? 
 export function conversation(id, freely = false) {
   const c = chatOf(id), from = kvGet(`from:${id}`), ai = PROVIDERS[c.provider].name, me = settings().name || 'the human';
   let log = '', cut = false;
-  for (const m of q('SELECT role, text FROM messages WHERE chat_id = ? ORDER BY seq DESC').iterate(id)) {
-    const line = `[${m.role === 'user' ? me : ai}]\n${short(m.text)}\n\n`;
+  for (const m of q('SELECT seq, role, text FROM messages WHERE chat_id = ? ORDER BY seq DESC').iterate(id)) {
+    const line = `[${m.role === 'user' ? me : voiceOf(from, m.seq, c)}]\n${short(m.text)}\n\n`;
     if (log && log.length + line.length > WHOLE) { cut = true; break; }
     log = line + log;
   }
-  return `You are ${ai}, in a chat with ${me}. The chat began somewhere else and goes on here, in an app on their computer.
+  return `You are ${ai}, in a chat with ${me}. The chat began somewhere else and goes on here, in an app on their computer.${from?.voices?.at(-1).provider !== c.provider && from?.voices ? ` Until now ${PROVIDERS[from.voices.at(-1).provider].name} answered. ${me} has handed the chat to you, so go on from what’s there.` : ''}
 
 How to write:
 - Write only your next message, with no name in front of it. Never write for ${me}.
 - Markdown is fine. Say so when you are unsure.
-- ${freely ? `You may run commands, use the web, and use your own skills and connectors. ${me} doesn’t see files you make here, so put everything they need into your answer. Send, post, share, book, buy or delete something only if ${me} asked for that.` : 'You can’t open files, websites or other chats from here. If something is missing, ask for it.'}${cut ? '\n- The chat is long, so you see only its newest part.' : ''}${from?.source.endsWith('-live') ? '\n- Earlier messages were saved in a short version, so some may end early.' : ''}
+- ${freely && c.cwd && isDir(c.cwd) ? `The work is in the folder ${c.cwd}, and you’re in it. ` : ''}${freely ? `You may run commands, use the web, and use your own skills and connectors. ${c.cwd && isDir(c.cwd) ? '' : `${me} doesn’t see files you make here, so put everything they need into your answer. `}Send, post, share, book, buy or delete something only if ${me} asked for that.` : 'You can’t open websites or other chats from here, and no files except those attached to a message. If something is missing, ask for it.'}${cut ? '\n- The chat is long, so you see only its newest part.' : ''}${from?.source.endsWith('-live') ? '\n- Earlier messages were saved in a short version, so some may end early.' : ''}
 
 <conversation>
 ${log.trim()}

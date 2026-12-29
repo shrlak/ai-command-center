@@ -19,7 +19,7 @@ const open = await browser(a.port);
 
 const HOUR = 3600_000, chat = async (title, source) => (await all()).find((c) => c.title === title && (!source || c.source === source));
 const at = (c) => `#/chats/${encodeURIComponent(c.id)}`, world = (w = {}) => put(process.env.ACC_FAKE_WORLD, w);
-const lastCall = (id) => a.calls().filter((c) => c.id === id && c.prompt).at(-1), after = (args, name) => args[args.indexOf(name) + 1];
+const lastCall = (id) => a.calls().filter((c) => c.id === id && c.prompt && c.prompt !== 'archive' && !c.prompt.startsWith('{"type":"control_request"')).at(-1), after = (args, name) => args[args.indexOf(name) + 1];
 const bubbles = (p) => p.run(() => [...document.querySelectorAll('.thread .msg')].map((m) => { const b = m.querySelector('.bubble'), r = b?.getBoundingClientRect(), t = document.querySelector('.thread').getBoundingClientRect(); return { you: m.dataset.you === 'true', ai: m.dataset.ai, typing: b?.dataset.typing === 'true', text: b?.innerText.trim() || '', side: r && (r.left - t.left > t.right - r.right ? 'right' : 'left') }; }));
 const fine = async (p) => { assert.deepEqual(p.errors, []); await p.close(); };
 /** Writes in the chat that is open, and waits for the answer to it. */
@@ -31,11 +31,11 @@ const say = async (p, name, text) => {
 
 test('every chat of every AI is in the list, under its repository, with the app it comes from', NEEDS, async () => {
   const p = await open('#/chats'), chats = await all(); await p.see('32 chats');
-  const sections = () => p.run(() => { const out = []; for (const e of document.querySelectorAll('aside h2, aside a[href^="#/chats/"]')) { if (e.tagName === 'H2') out.push([e.innerText.replace(/\s+/g, ' ').trim(), []]); else (out.at(-1) || out[out.push(['', []]) - 1])[1].push([decodeURIComponent(e.hash.slice(8)), e.innerText.replace(/\s+/g, ' ')]); } return out; });
+  const sections = () => p.run(() => { const out = []; for (const e of document.querySelectorAll('aside h2, aside a[href^="#/chats/"]')) { if (e.closest('.at-work-now')) continue; if (e.tagName === 'H2') out.push([e.innerText.replace(/\s+/g, ' ').trim(), []]); else (out.at(-1) || out[out.push(['', []]) - 1])[1].push([decodeURIComponent(e.hash.slice(8)), e.innerText.replace(/\s+/g, ' ')]); } return out; });
   const repo = (await sections()).filter(([name]) => name); assert.equal(repo.reduce((n, [name]) => n + Number(/, (\d+) chats?$/.exec(name)[1]), 0), 32); assert.match(repo.map(([name]) => name).join('|'), /Robotics site , 4 chats/);
   await p.click(/^Show all 6/, 'aside'); await p.see('Show fewer', 'aside');
   for (const [name, r] of repo) { const of = new Set(r.map(([id]) => chats.find((c) => c.id === id).repo).filter(Boolean)); assert.ok(of.size < 2, `${name} holds one repository`); }
-  const links = () => p.run(() => document.querySelectorAll('aside a[href^="#/chats/"]').length);
+  const links = () => p.run(() => document.querySelectorAll('aside :not(.at-work-now) > ul a[href^="#/chats/"], aside .places a[href^="#/chats/"]').length);
   await p.choose('Arrange chats', 'Newest'); await p.until(async () => (await links()) === 32);
   // A chat whose messages arrive just now moves up, so the times are asked for again until both agree.
   let order; await p.until(async () => { const now = new Map((await all()).map((c) => [c.id, c.updatedAt])); order = (await sections()).flatMap(([, r]) => r.map(([id]) => now.get(id))); return order.length === 32 && order.every((t, i) => !i || order[i - 1] >= t); }, () => `Not the newest first: ${order}`);

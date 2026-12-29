@@ -14,7 +14,8 @@ export function place(turn, messages) {
   const next = rest.findIndex((m) => m.role === 'user');
   const said = next < 0 ? rest : rest.slice(0, next);
   const told = (m) => over && !!turn.error && bare(m.text) === bare(turn.error);
-  const replies = said.filter((m) => !told(m)), echo = said.filter(told);
+  // A question or a plan the AI wrote through a tool is in the chat, but it isn't one of the texts the turn has heard.
+  const replies = said.filter((m) => !told(m) && !/^s\d*:/.test(m.mid || '')), echo = said.filter(told);
   return { you, replies, echo, left: turn.state === 'done' && replies.length ? [] : turn.parts.slice(replies.length), at: (said.at(-1) || you)?.seq ?? turn.afterSeq };
 }
 

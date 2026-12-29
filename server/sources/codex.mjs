@@ -7,6 +7,7 @@ import { recordLimits, codexWindows } from '../limit-store.mjs';
 import { repoName } from '../places.mjs';
 import { repoHint, repoNow } from '../repos.mjs';
 import { addMessages, addUsage, attached, readAgain, summarize, upsertChat } from '../store.mjs';
+import { codexPicked, codexStep } from '../steps.mjs';
 import { breathe, firstLine, named, readNew, unpack, walk } from './jsonl.mjs';
 
 const root = () => process.env.CODEX_HOME || path.join(HOME, '.codex');
@@ -57,6 +58,12 @@ function handle(state, lines) {
         if (text) messages.push({ mid: `@${at}`, role: p.role, text, ts });
       } else if (p.type === 'function_call' && p.name === 'update_plan') {
         try { const plan = JSON.parse(p.arguments).plan; state.plan = [plan.filter((s) => s.status === 'completed').length, plan.length]; } catch { /* unreadable plan */ }
+      } else if (p.type === 'function_call_output') {
+        if (p.call_id && p.call_id === state.asked) { state.asked = null; const text = codexPicked(p.output); if (text) messages.push({ mid: `@${at}`, role: 'user', text, ts }); }
+      } else {
+        const { step, says } = codexStep(p);
+        if (says) { state.asked = p.call_id; messages.push({ mid: `@${at}`, role: 'assistant', text: says, ts }); }
+        if (step) messages.push({ mid: `@${at}`, role: 'step', text: step, ts });
       }
     } else if (d.type === 'event_msg') {
       if (p.type === 'task_started' || p.type === 'turn_started') state.turn = 'working';
@@ -107,7 +114,7 @@ function place(id, file) {
   for (const f of before) q('DELETE FROM files WHERE path = ?').run(f); // it moved, and may move back
 }
 
-const READER = 1;
+const READER = 2;
 /** After an update that reads sessions better, every session that's still there is read once more. */
 function startOver() {
   if (kvGet('reader:codex') === READER) return;

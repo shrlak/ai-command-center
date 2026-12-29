@@ -6,7 +6,7 @@ A Mac app that shows your Claude, ChatGPT, Gemini and Grok work in one place: ev
 
 You need macOS 13 or newer.
 
-1. Download `AI-Command-Center-1.9.1.dmg` from the newest release of this repository and open it.
+1. Download `AI-Command-Center-2.0.0.dmg` from the newest release of this repository and open it.
 2. Drag **AI Command Center** to Applications and open it there.
 
 You can also just open the app in the disk image's window. It then offers to move itself to Applications, and replaces an older version that is there, even one that is open. Your chats and settings stay. The app can only update itself from Applications.
@@ -19,10 +19,10 @@ gh release download --repo YOUR-NAME/ai-command-center --pattern '*.dmg' --dir ~
 
 ### With Terminal instead
 
-This builds the app on your own Mac. Download `ai-command-center-1.9.1.zip`, double-click it in Downloads to unpack it, then run this:
+This builds the app on your own Mac. Download `ai-command-center-2.0.0.zip`, double-click it in Downloads to unpack it, then run this:
 
 ```bash
-bash ~/Downloads/ai-command-center-1.9.1/install.sh
+bash ~/Downloads/ai-command-center-2.0.0/install.sh
 ```
 
 If macOS asks whether Terminal may open your Downloads folder, choose Allow.
@@ -180,6 +180,14 @@ A blue dot in the list marks a reply you haven't read, and opening the chat take
 
 If your plan runs out, your message waits and is answered by itself once the limit has reset. A chat from Terminal that stopped at the limit gets a button for this, **Continue at the reset**. Both work like in the groups, described below.
 
+### Files and pictures
+
+Drop them on a chat, paste them, or press the paperclip. Every AI gets them, in chats, groups and quick questions. One file can have up to 100 MB.
+
+### Handing a chat to another AI
+
+The arrow at the top of a chat gives it to another AI, or to a group. The other one reads the whole chat and goes on in a new one, in the same folder. The first chat stays as it is. The AI with the most left on its plan is suggested, and if a plan runs out, the button is right there.
+
 ### Which model answers
 
 Next to the send button it says which model answers next, and how much it thinks. Press it to change that, as in the AIs' own apps:
@@ -208,7 +216,17 @@ Press **⌘N**, give each AI a role, and describe the work. They first write the
 
 Every reply counts against your plans, so a long talk uses more of them.
 
-**What they can open** takes as many folders, GitHub repositories and things at Cloudflare as you like, up to 100. Pick them before you start, or later in the group's details.
+**Side by side** asks all of them the same question. Nobody sees what the others wrote, the answers stand next to each other, and you go on with the one you like best.
+
+Under an answer, **Save as file** and **Create issue** keep it, as a Markdown file or as an issue in one of your GitHub repositories. For issues, the GitHub token needs **Issues: Read and write**.
+
+### Scheduled tasks
+
+**Start → Later** in a new group, or with a single AI, starts the work at a time you choose: once, every day, or on certain days. The clock at the top of **Groups** lists them. Your Mac has to be on with the app open. If it's asleep at that time, the work starts when it wakes up, up to three hours later. After that it's marked as missed and you decide.
+
+### What they can open
+
+It takes as many folders, GitHub repositories and things at Cloudflare as you like, up to 100. Pick them before you start, or later in the group's details.
 
 - **Folders** on this Mac, also ones that aren't in **Projects** yet.
 - **GitHub repositories.** If you already have one in a folder here, they use that folder. Otherwise the app keeps a copy in `~/.ai-command-center/repos` and brings it up to date. A copy that no group uses any more is removed, unless there's something in it that GitHub doesn't have.
@@ -247,13 +265,27 @@ The widget shows the session in progress, what is left of each plan, and how ful
 
 Click it to see the details. Drag the strip anywhere: it settles at the edge when you let go near one, and each display remembers its place. **Settings → Widget** turns the strip off, hides chat titles, hides memory and network, or hides the percentages in the menu bar.
 
+## Quick question
+
+**⌥⇧Space** opens a small field over any app. Ask one AI or the whole group, read the answer there, and press **Open chat** for more. Esc or a click elsewhere puts it away. **Settings → General** changes the keys or turns them off.
+
+## Notifications
+
+Your Mac tells you when an AI has answered or needs your OK, when a limit is almost used up or has reset, when a scheduled task couldn't start, and when a build or release fails in one of your GitHub repositories. A click opens the right chat. **Settings → Notifications** has a switch for each, and **Send a test**. With **quiet times**, for example for classes, nothing comes in between, and afterwards one line says what you missed. A daily summary comes at the time you choose, if you want one.
+
+**Home → Since yesterday** shows the same at any time: what waits for you, what got done, what comes next.
+
+## How long the limits last
+
+If a limit won't last until its reset at the pace of the last hours, **Home**, **Usage**, the widget's card and the menu bar say about when it runs out, and which AI has the most left.
+
 ## GitHub and Cloudflare
 
-Both are optional and need a read-only token. If the AIs should also change things at Cloudflare for you, the token needs the permissions for that. **Settings → GitHub** and **Settings → Cloudflare** say which permissions to choose. If you use GitHub's `gh` tool, GitHub is already connected.
+Both are optional and need a token. Reading is enough for everything but creating issues. If the AIs should also change things at Cloudflare for you, the token needs the permissions for that. **Settings → GitHub** and **Settings → Cloudflare** say which permissions to choose. If you use GitHub's `gh` tool, GitHub is already connected.
 
 ## Your data
 
-Everything is in `~/.ai-command-center` on your Mac: a database, and a settings file only your user can read. The app's server accepts connections from this Mac only. Your messages to a chat or a group go to Anthropic, OpenAI, Google, xAI and Meta through their own tools. Each company only gets the chats and groups its AI takes part in. If they use a connector, that service gets what they look up or send there. Notes from website chats pass through the mailbox on your Cloudflare account, or for ChatGPT through the private Site on your ChatGPT account. Both delete a note once your Mac has it.
+Everything is in `~/.ai-command-center` on your Mac: a database, and a settings file only your user can read. The app's server accepts connections from this Mac only. Your messages to a chat or a group go to Anthropic, OpenAI, Google and xAI through their own tools. Each company only gets the chats and groups its AI takes part in. If they use a connector, that service gets what they look up or send there. Notes from website chats pass through the mailbox on your Cloudflare account, or for ChatGPT through the private Site on your ChatGPT account. Both delete a note once your Mac has it. Files you add to a message are copied to the `attachments` folder in there, and the AI you ask reads them from it.
 
 To uninstall, delete the app and that folder. If you set up website chats, first press **Turn off** in **Settings → Sync**, remove the connector from each AI, and delete the mailbox at Cloudflare. For ChatGPT, delete the Site and its plugin. The links are in the same place.
 

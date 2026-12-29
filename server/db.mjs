@@ -19,6 +19,12 @@ CREATE TABLE IF NOT EXISTS messages (
   PRIMARY KEY (chat_id, mid)
 );
 CREATE INDEX IF NOT EXISTS messages_order ON messages(chat_id, seq);
+CREATE TABLE IF NOT EXISTS steps (
+  n INTEGER PRIMARY KEY, chat_id TEXT NOT NULL, mid TEXT NOT NULL, after INTEGER NOT NULL, text TEXT NOT NULL, detail TEXT, ts INTEGER, UNIQUE (chat_id, mid)
+);
+CREATE INDEX IF NOT EXISTS steps_order ON steps(chat_id, after);
+CREATE TABLE IF NOT EXISTS readings (provider TEXT NOT NULL, key TEXT NOT NULL, at INTEGER NOT NULL, used REAL NOT NULL, resets_at INTEGER NOT NULL, PRIMARY KEY (provider, key, at)) WITHOUT ROWID;
+CREATE TABLE IF NOT EXISTS schedule (id TEXT PRIMARY KEY, title TEXT NOT NULL, text TEXT NOT NULL, setup TEXT NOT NULL, days TEXT, time TEXT NOT NULL, next_at INTEGER, paused INTEGER NOT NULL DEFAULT 0, last_at INTEGER, last_room TEXT, missed_at INTEGER, error TEXT, created_at INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS usage (
   id TEXT PRIMARY KEY, provider TEXT NOT NULL, source TEXT NOT NULL, chat_id TEXT, model TEXT, ts INTEGER NOT NULL,
   input INTEGER NOT NULL, cached INTEGER NOT NULL, output INTEGER NOT NULL
@@ -54,6 +60,7 @@ CREATE TABLE IF NOT EXISTS cloud (
 );
 CREATE TABLE IF NOT EXISTS kv (key TEXT PRIMARY KEY, value TEXT);
 `);
+// steps: what an AI did between its messages, after: the message it came after. detail: what a helper answered.
 // cloud: what is known about the chats of Claude Code in the cloud. repo: null as long as nobody knows, empty if it has none. lo to hi: when something last happened there, as far as the list says.
 // place: where it stands in the newest list. missed: how often it wasn't there although it should be. gone: 1 archived or deleted there, 2 no chat of the cloud. stale: there may be more in it than what's here.
 // loaded_at: when its messages were last fetched, took: how long that took. cut: the part before Claude's last summary is missing.
@@ -66,7 +73,8 @@ CREATE TABLE IF NOT EXISTS kv (key TEXT PRIMARY KEY, value TEXT);
 // key: what it stands for, like “repo:owner/name” or “claude:<its id>”, so that it's found again. url: its page there. hidden: you removed one that would come back by itself.
 const LATER = {
   chats: { project: 'TEXT', exported_at: 'INTEGER', archived: 'INTEGER', read_to: 'TEXT', repo: 'TEXT', project_key: 'TEXT', placed: 'INTEGER', level: 'TEXT' },
-  rooms: { places: 'TEXT' },
+  rooms: { places: 'TEXT', mode: 'TEXT' },
+  room_messages: { steps: 'TEXT' },
   projects: { auto: 'TEXT', key: 'TEXT', url: 'TEXT', hidden: 'INTEGER' },
 };
 for (const [table, columns] of Object.entries(LATER)) {

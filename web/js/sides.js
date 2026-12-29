@@ -23,7 +23,7 @@ function useRoom() {
 /** Which chats are open next to each other, and where the next one goes. tab: 'chats' or 'groups', id: what's open there. */
 export function useSides(tab, id, query) {
   const wide = useRoom(), [on, setOn] = useState('left'), fresh = useRef(null), toggle = useRef();
-  const left = id && id !== 'new' ? spot(tab, id) : null;
+  const left = id && id !== 'new' && id !== 'scheduled' ? spot(tab, id) : null;
   const right = wide && left && query.beside !== left && (query.beside === PICK || /^(chats|groups)\/./.test(query.beside || '')) ? query.beside : null;
   // The side you used last. An empty one goes first: it's waiting for a chat.
   const active = !right ? 'left' : right === PICK ? 'right' : on;

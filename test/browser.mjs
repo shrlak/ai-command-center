@@ -78,14 +78,16 @@ export async function browser(port) {
       e.scrollIntoView({ block: 'center', inline: 'nearest' });
       const from = e.getBoundingClientRect(); await new Promise((ok) => { setTimeout(ok, 300); requestAnimationFrame(() => requestAnimationFrame(ok)); }); // it has to stand still first
       const r = e.getBoundingClientRect(), x = r.left + r.width / 2, y = r.top + r.height / 2, top = document.elementFromPoint(x, y); if (from.left !== r.left || from.top !== r.top) return null;
-      if (!window.aim) addEventListener('click', ({ target: t }) => { if (!window.aim.contains(t) && !t.contains(window.aim)) window.missed = t.outerHTML.slice(0, 160); }, true); window.aim = e; window.missed = null;
+      if (!window.aim) addEventListener('click', ({ target: t }) => { const live = t.closest('a, button, label, input, select, textarea, summary, [role=button], [role=radio], [role=switch], [role=option], [role=tab], [role^=menuitem]'); if (!window.aim.contains(t) && !(live && t.contains(window.aim))) window.missed = { what: t.outerHTML.slice(0, 160), again: !live }; }, true); window.aim = e; window.missed = null;
       return e === top || e.contains(top) || top?.contains(e) && !top.matches('body, html, .scrim, dialog') || e.labels?.[0]?.contains(top) ? { x, y } : null;
     }, name instanceof RegExp ? '' : name, name instanceof RegExp ? [name.source, name.flags] : null, at);
-    const click = async (name, at) => {
+    /** If the page moved just then and the click landed on nothing, it presses again, as you would. On something else, that's an error. */
+    const click = async (name, at, tries = 3) => {
       const { x, y } = await wait(() => spot(name, at), `Nothing to press called ${name}`);
       for (const type of ['mouseMoved', 'mousePressed', 'mouseReleased']) await send('Input.dispatchMouseEvent', { type, x, y, button: type === 'mouseMoved' ? 'none' : 'left', clickCount: 1 });
       const missed = await run(() => window.missed).catch(() => null); // the page may be gone by now
-      if (missed) throw new Error(`The page moved just then: pressing ${name} hit ${missed}`);
+      if (missed?.again && tries > 1) return click(name, at, tries - 1);
+      if (missed) throw new Error(`The page moved just then: pressing ${name} hit ${missed.what}`);
     };
     const key = async (k, { meta = false } = {}) => { for (const type of [k.length === 1 && !meta ? 'keyDown' : 'rawKeyDown', 'keyUp']) await send('Input.dispatchKeyEvent', { type, key: k, code: KEYS[k] ? k : `Key${k.toUpperCase()}`, windowsVirtualKeyCode: KEYS[k] || k.toUpperCase().charCodeAt(0), modifiers: meta ? 4 : 0, ...(k === 'Enter' && type !== 'keyUp' && { type: 'keyDown', text: '\r' }), ...(k.length === 1 && !meta && type === 'keyDown' && { text: k }) }); };
     const has = async (what, at) => { const t = await text(at); return what instanceof RegExp ? what.test(t) : t.includes(what); };
