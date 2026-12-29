@@ -108,7 +108,7 @@ check('home: a message starts a group', async (a) => {
 });
 check('home: since yesterday', async (a) => { await a.go('#/home'); await a.press('Since yesterday'); await a.sees({ role: 'Heading', label: /Since yesterday/ }); same((await a.look()).route, '#/home/today', 'the page'); await quiet(a); await a.go('#/home'); await a.misses({ role: 'Heading', label: /^Since yesterday/ }); });
 check('chats: what you started to write stands in the list, and is there again', async (a) => {
-  const one = await chat(a, 'One file for each week'), text = `And for the holidays, ${Date.now() % 1e5}`; await a.go(`#/chats/${encodeURIComponent(one.id)}`); await a.type('Message ChatGPT', text); await open(a, 'Rename the calibration constants');
+  await a.go('#/chats'); await a.pick('Arrange chats', 'By repo'); const one = await chat(a, 'One file for each week'), text = `And for the holidays, ${Date.now() % 1e5}`; await a.go(`#/chats/${encodeURIComponent(one.id)}`); await a.type('Message ChatGPT', text); await open(a, 'Rename the calibration constants');
   await a.sees({ role: 'Button', label: new RegExp(`One file for each week.*Draft: ${esc(text)}`) }); await a.go(`#/chats/${encodeURIComponent(one.id)}`); await a.sees({ role: 'TextArea', value: text }); await a.misses({ role: 'Button', label: /Draft: / });
   await a.type('Message ChatGPT', ''); await open(a, 'Rename the calibration constants'); await a.misses({ role: 'Button', label: /Draft: / });
 });
@@ -243,7 +243,7 @@ for (let n = 1; n <= Number(rounds); n++) {
   let a = await new App(port).start(); const from = Date.now();
   for (const c of list) {
     const t = Date.now();
-    try { await c.run(a); if (process.env.MODE) { const u = await a.ask({ do: 'use' }); if (u.open || /Tracking/.test(u.mode)) console.log(`     ${u.open} open, ${u.mode}`); } ok++; if (rounds === '1') console.log(`ok   ${c.name} (${((Date.now() - t) / 1000).toFixed(1)} s)`); }
+    try { await c.run(a); if (process.env.MODE) { const u = await a.ask({ do: 'use' }); if (u.open || /Tracking/.test(u.mode)) console.log(`     ${u.open} open, ${u.mode}, after ${c.name}`); } ok++; if (rounds === '1') console.log(`ok   ${c.name} (${((Date.now() - t) / 1000).toFixed(1)} s)`); }
     catch (e) { bad++; console.log(`FAIL ${c.name}, round ${n}: ${e.message.slice(0, 700)}`); if (process.env.SEE && !a.gone) { const { route, seen, toasts } = await a.look(); console.log(`     at ${route} ${toasts} | ${seen.filter((x) => /Button|Text|Heading|Check/.test(x.role) && (x.label || x.value)).slice(7).map((x) => (x.label || x.value).slice(0, 40)).join(' | ').slice(0, 1500)}`); } if (a.gone) a = await new App(port).start(); }
   }
   await a.stop(); await wait(300); if (rounds !== '1') console.log(`round ${n}: ${((Date.now() - from) / 1000).toFixed(0)} s, ${ok} ok, ${bad} failed so far`);
