@@ -6,7 +6,7 @@ import { createHash, randomBytes } from 'node:crypto';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { saveSettings, settings } from './config.mjs';
 import { q } from './db.mjs';
-import { forgetEars, hear, onLost, takeLost } from './ears.mjs';
+import { forgetEars, hear, onLost, outdated, takeLost } from './ears.mjs';
 import { emit, onArrival } from './events.mjs';
 import { takeNotes } from './mailbox.mjs';
 
@@ -68,8 +68,18 @@ export function startSite() { connectSite(); onLost(connectSite); onArrival((kin
 
 // ---- Setting it up ----
 /** What the user sends to ChatGPT, which then makes the Site. It holds a fingerprint of the app's key, not the key. */
+const codeFor = (key) => fs.readFileSync(path.join(import.meta.dirname, '..', 'connector', 'site.mjs'), 'utf8').replace('__READER__', createHash('sha256').update(key).digest('hex')).trim();
+/** The same Site with newer code. Its address, its key and the notes in it stay. */
+const renewed = (key) => `Use @Sites to update my private website “AI Command Center mailbox”. It’s the mailbox of my app on my Mac.
+
+1. Replace its Worker with the code below exactly as it is, as one ES module. Keep the Site, its address, its D1 database with the binding DB, and its bypass token as they are.
+2. Publish it for me only, as before.
+3. Refresh the plugin that belongs to it, so its tool and its event “message.sent” are up to date.
+
+\`\`\`js
+${codeFor(key)}
+\`\`\``;
 function words(key) {
-  const code = fs.readFileSync(path.join(import.meta.dirname, '..', 'connector', 'site.mjs'), 'utf8').replace('__READER__', createHash('sha256').update(key).digest('hex'));
   return `Use @Sites to make a small private website for me and publish it. It’s the mailbox of my app “AI Command Center” on my Mac, so I can see my ChatGPT chats there.
 
 1. Create a new ChatGPT Site called “AI Command Center mailbox”. It hosts an MCP server at /mcp and saves to a D1 database with the binding DB. Use the code below as its Worker exactly as it is, as one ES module. It makes its own tables, so it needs no migrations, and it needs no other page and no design.
@@ -81,7 +91,7 @@ Address: the address of the published Site
 Key: the token
 
 \`\`\`js
-${code.trim()}
+${codeFor(key)}
 \`\`\``;
 }
 /** Finds the address and the key in what the user copied, also if there's more around them. */
@@ -115,5 +125,5 @@ export function site() {
   let m = settings().chatgptSite;
   if (!m?.key) { m = { key: randomBytes(24).toString('base64url') }; saveSettings({ chatgptSite: m }); }
   const c = q("SELECT id, title, updated_at at FROM chats WHERE source = 'chatgpt-live' ORDER BY updated_at DESC LIMIT 1").get();
-  return { ...now, last: c?.at || null, chat: c ? { id: c.id, title: c.title } : null, text: words(m.key), address: m.token ? m.url : null };
+  return { ...now, last: c?.at || null, chat: c ? { id: c.id, title: c.title } : null, text: words(m.key), address: m.token ? m.url : null, renew: m.token && outdated() ? renewed(m.key) : null };
 }

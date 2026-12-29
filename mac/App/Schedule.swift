@@ -89,7 +89,7 @@ struct ScheduledPage: View {
     var body: some View {
         let back: (() -> Void)? = room <= 830 ? { store.go(.groups) } : nil
         VStack(spacing: 0) {
-            ThreadHead(back: back) { Text("Scheduled").font(.system(size: 15.5, weight: .semibold)).accessibilityAddTraits(.isHeader) } tools: { Button("Schedule a task") { plan() }.buttonStyle(.pill) }
+            ThreadHead(back: back, backName: "All groups") { Text("Scheduled").font(.system(size: 15.5, weight: .semibold)).accessibilityAddTraits(.isHeader) } tools: { Button("Schedule a task") { plan() }.buttonStyle(.pill) }
             if let d = tasks.data {
                 if d.list.isEmpty { Empty(icon: "clock", title: "Let work start by itself", text: "Pick a time, once or every week, and one AI or a group starts on its own. You find the result here.") { Button("Schedule a task") { plan() }.buttonStyle(.primary) } } else { list(d.list) }
             } else {

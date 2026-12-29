@@ -19,6 +19,8 @@ enum Skills {
 
 struct Composer<Tools: View>: View {
     let placeholder: String, draft: String
+    /// What VoiceOver calls the box, if that's more than what stands in it.
+    var label = ""
     var ais: [String] = [], skills: [Skill] = [], files = true, running = false, stopLabel = "Stop the group", hold: String?, autofocus = false
     var onStop: () -> Void = {}
     let onSend: (String, [String]) async throws -> Void
@@ -48,7 +50,7 @@ struct Composer<Tools: View>: View {
             if let tray { TrayView(tray: tray) }
             HStack(alignment: .bottom, spacing: 6) {
                 if files { Button { tray?.add(Tray.choose()); focus += 1 } label: { Image(systemName: "paperclip") }.buttonStyle(.round).help("Add files").accessibilityLabel("Add files") }
-                TypeBox(text: $text, height: $height, placeholder: placeholder, focus: focus, box: box, onType: typed, onKey: key) { u in if files { tray?.add(u) } }
+                TypeBox(text: $text, height: $height, placeholder: placeholder, label: label.isEmpty ? placeholder : label, focus: focus, box: box, onType: typed, onKey: key) { u in if files { tray?.add(u) } }
                     .frame(height: min(200, height)).padding(.vertical, 5).padding(.leading, files ? 0 : 8)
                 tools
                 if running && (hold != nil || empty) { Button(action: onStop) { Image(systemName: "stop.fill").font(.system(size: 12)) }.buttonStyle(SendStyle(on: true, stop: true)).help(stopLabel).accessibilityLabel(stopLabel) }
@@ -122,7 +124,7 @@ struct TypeBox: NSViewRepresentable {
     enum Key { case send, up, down, tab, escape }
     @Binding var text: String
     @Binding var height: CGFloat
-    let placeholder: String, focus: Int, box: Box, onType: (Int) -> Void, onKey: (Key) -> Bool, onFiles: ([URL]) -> Void
+    let placeholder: String, label: String, focus: Int, box: Box, onType: (Int) -> Void, onKey: (Key) -> Bool, onFiles: ([URL]) -> Void
     func makeCoordinator() -> Boss { Boss(self) }
     func makeNSView(context c: Context) -> NSScrollView {
         let s = NSScrollView(), v = Field(frame: .zero)
@@ -134,7 +136,7 @@ struct TypeBox: NSViewRepresentable {
     }
     func updateNSView(_ s: NSScrollView, context c: Context) {
         guard let v = s.documentView as? Field else { return }
-        c.coordinator.box = self; v.hint = placeholder; v.setAccessibilityLabel(placeholder); v.onFiles = onFiles; box.view = v
+        c.coordinator.box = self; v.hint = placeholder; v.setAccessibilityLabel(label); v.onFiles = onFiles; box.view = v
         if v.string != text, !v.hasMarkedText() { v.string = text; v.setSelectedRange(NSRange(location: (text as NSString).length, length: 0)); v.needsDisplay = true }
         c.coordinator.measure(v)
         if focus != c.coordinator.focused { c.coordinator.focused = focus; DispatchQueue.main.async { v.window?.makeFirstResponder(v) } }

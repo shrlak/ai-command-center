@@ -64,11 +64,11 @@ struct TalkError<Ways: View>: View {
 // ---- The talk scrolls ----
 /// Shows the newest message and stays there while more comes in, until you scroll up. held: older messages are being put in above, so what you see stays where it is.
 struct TalkScroll<Content: View>: View {
-    var held = false; @ViewBuilder let content: Content
+    var held = false, width: CGFloat = 780; @ViewBuilder let content: Content
     @State private var stick = true
     @State private var position = ScrollPosition(edge: .bottom)
     var body: some View {
-        ScrollView { VStack(alignment: .leading, spacing: 0) { Spacer(minLength: 0); content }.padding(.horizontal, 18).padding(.top, 18).padding(.bottom, 14).frame(maxWidth: 780).frame(maxWidth: .infinity) }
+        ScrollView { VStack(alignment: .leading, spacing: 0) { Spacer(minLength: 0); content }.padding(.horizontal, 18).padding(.top, 18).padding(.bottom, 14).frame(maxWidth: width).frame(maxWidth: .infinity) }
             .scrollPosition($position).defaultScrollAnchor(.bottom).defaultScrollAnchor(stick || held ? .bottom : .top, for: .sizeChanges)
             .onScrollGeometryChange(for: Bool.self) { g in g.contentSize.height - g.visibleRect.maxY < 80 } action: { _, near in withAnimation(.spring(duration: 0.35)) { stick = near } }
             .overlay(alignment: .bottomTrailing) {
@@ -236,9 +236,9 @@ struct SideButton: View {
 }
 /// The bar above a chat or a group. back is only there in a narrow window, where the list isn't next to it.
 struct ThreadHead<Title: View, Tools: View>: View {
-    var back: (() -> Void)?; @ViewBuilder let title: Title; @ViewBuilder let tools: Tools
+    var back: (() -> Void)?, backName = "Back to the list"; @ViewBuilder let title: Title; @ViewBuilder let tools: Tools
     var body: some View {
-        HStack(spacing: 8) { if let back { Button(action: back) { Image(systemName: "chevron.left") }.buttonStyle(.round).accessibilityLabel("Back to the list") }; title.frame(maxWidth: .infinity, alignment: .leading); tools }.padding(.leading, back == nil ? 18 : 10).padding(.trailing, 14).frame(height: 62).overlay(alignment: .bottom) { Divider() }
+        HStack(spacing: 8) { if let back { Button(action: back) { Image(systemName: "chevron.left") }.buttonStyle(.round).accessibilityLabel(backName).help(backName) }; title.frame(maxWidth: .infinity, alignment: .leading); tools }.padding(.leading, back == nil ? 18 : 10).padding(.trailing, 14).frame(height: 62).overlay(alignment: .bottom) { Divider() }
     }
 }
 /// The face, the name and one quiet line, as the head of a chat.

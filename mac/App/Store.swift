@@ -54,7 +54,7 @@ struct Picture: Identifiable { let id: String }
     var ais: [String] { Store.order }
     /// Whose limits are shown: the first three, and Grok once its limit is known.
     var plans: [String] { Store.order.filter { l.limits[$0].has } }
-    func ai(_ id: String) -> JSON { s.providers[id] }
+    func ai(_ id: String) -> JSON { s.providers[id].has ? s.providers[id] : s.guests[id] }
     func isReady(_ id: String) -> Bool { ai(id).status.state.str == "ready" }
     var busy: Set<String> { Set(l.sessions.list.flatMap { $0.providers.list.map(\.str) }) }
 

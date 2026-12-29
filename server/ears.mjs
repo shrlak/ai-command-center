@@ -13,6 +13,8 @@ import { twinOf } from './twins.mjs';
 const EVENT = 'message.sent', SEC = 1000;
 let ears = new Map(), version = null; // chat id in this app → { id, url, secret, until }
 
+/** The mailbox was made before it could take listeners. */
+export const outdated = () => !!version && parseInt(version, 10) < 2;
 /** Does this chat take what you write here? */
 export const listens = (id) => { const e = ears.get(id); return !!e && e.until > Date.now(); };
 /** What the chat page shows: whether the chat listens, or how it can start to. */
@@ -20,7 +22,7 @@ export function earOf(c) {
   const live = c.source === 'chatgpt-live' ? c.native_id : q("SELECT substr(key, 19) id FROM kv WHERE key LIKE 'twin:chatgpt-live:%' AND value = ?").get(JSON.stringify(c.id))?.id;
   if (!live || !version) return null;
   if (listens(c.id)) return { on: true, until: ears.get(c.id).until };
-  return parseInt(version, 10) < 2 ? { on: false, old: true } : { on: false, say: `Use the AI Command Center mailbox plugin and subscribe to its event ${EVENT} for chat "${live}". When one arrives, its text is my next message here. Answer it in this chat as usual, and then call save_progress with its message id and your whole answer.` };
+  return outdated() ? { on: false, old: true } : { on: false, say: `Use the AI Command Center mailbox plugin and subscribe to its event ${EVENT} for chat "${live}". When one arrives, its text is my next message here. Answer it in this chat as usual, and then call save_progress with its message id and your whole answer.` };
 }
 
 // ---- Only to real addresses on the internet ----

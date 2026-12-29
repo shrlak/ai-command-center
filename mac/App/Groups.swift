@@ -187,7 +187,11 @@ struct GroupView: View {
     private var wide: Bool { width > 828 }
     private var skills: Bool { store.settings.extras.isTrue && store.settings.may.str == "all" }
     /// Only where the list isn't next to it: in a narrow window, or when two of them need the room of the list.
-    private var back: (() -> Void)? { if window <= 830 || (side.two && window <= 1079) { return { Store.shared.go(.groups) } }; return nil }
+    private var back: (() -> Void)? {
+        let left = store.route.section == .groups && store.route.id == id
+        guard window <= 830 || ((side.two || side.picking) && left && window <= 1079) else { return nil }
+        return { store.go(Route(.groups)) }
+    }
     private func toggle() { withAnimation(.spring(duration: 0.42, bounce: 0.1)) { info.toggle() } }
     private func close() { withAnimation(.spring(duration: 0.35)) { info = false } }
 
@@ -211,14 +215,14 @@ struct GroupView: View {
         } else if let e = feed.error {
             Empty(icon: "exclamationmark.triangle", title: "This group can’t be shown", text: e) { Button("Try again") { Task { await feed.load() } }.buttonStyle(.pill); if side.two { Button("Close this side", action: side.close).buttonStyle(.pill) } }
         } else {
-            ThreadHead(back: back) { Color.clear.frame(height: 1) } tools: { if side.two { SideButton(side: side) } }
+            ThreadHead(back: back, backName: "All groups") { Color.clear.frame(height: 1) } tools: { if side.two { SideButton(side: side) } }
             Waiting(rows: 5, bubbles: true).padding(18).frame(maxWidth: 780, maxHeight: .infinity, alignment: .bottom)
         }
     }
     private func head(_ room: JSON, _ running: Bool, _ compare: Bool) -> some View {
         let names = Rooms.names(room)
         let text: String = running ? room.stage.string ?? "Starting" : room.again.has ? Pause.line(room.again) : compare ? "Side by side: \(names)" : names
-        return ThreadHead(back: back) {
+        return ThreadHead(back: back, backName: "All groups") {
             Button(action: toggle) { HeadName(title: room.title.str, text: text) { GroupAvatar(ais: Rooms.ais(room), size: 40) }.contentShape(Rectangle()) }.buttonStyle(.plain).accessibilityHint("Group details")
         } tools: {
             if !side.two { SideButton(side: side) }
@@ -384,7 +388,7 @@ private struct RoomRounds: View {
         let ai = m.author.str, name = Words.name(ai), done = m.status.str == "done"
         return VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 9) { Avatar(ai: ai, size: 28).accessibilityHidden(true); Text(name).fontWeight(.semibold).lineLimit(1); Spacer(minLength: 4); if done, m.text.has { Keep(text: m.text.str, title: facts.title, repo: facts.repo, small: true).fixedSize() } }.frame(minHeight: 28)
-            if m.text.has { Markdown(text: m.text.str, size: 14.5) } else if m.status.str == "writing" { Dots(ai: ai).padding(.vertical, 8).accessibilityHidden(false).accessibilityElement().accessibilityLabel("\(name) is writing") }
+            if m.text.has { Markdown(text: m.text.str, size: 14.5) } else if m.status.str == "writing" { Dots(ai: ai).padding(.vertical, 8).accessibilityElement().accessibilityLabel("\(name) is writing") }
             RoomAfter(m: m, facts: facts, plain: true)
             if last, !facts.running, done { Button("Go on with \(name)") { goOn(ai) }.buttonStyle(.pill) }
         }.padding(.horizontal, 16).padding(.top, 14).padding(.bottom, 16).frame(maxWidth: .infinity, alignment: .topLeading).plate(22).accessibilityElement(children: .contain).accessibilityLabel(name)
@@ -468,9 +472,9 @@ private struct RoomDetails: View {
         heading("Members")
         ForEach(seats, id: \.provider.str) { s in
             let ai = s.provider.str
-            SeatEditor(seat: Seat(s), onChange: { (n: Seat) in save(["seats": seats.map { $0.provider.str == ai ? n.body : $0.any }]) }, onRemove: seats.count > 1 ? { save(["seats": seats.filter { $0.provider.str != ai }.map(\.any)]) } : nil)
+            SeatEditor(seat: Seat(s), onChange: { (n: Seat) in save(["seats": seats.map { (x: JSON) -> Any in x.provider.str == ai ? n.body as Any : x.any }]) }, onRemove: seats.count > 1 ? { save(["seats": seats.filter { $0.provider.str != ai }.map(\.any)]) } : nil)
         }
-        Join(seats: ais) { a in save(["seats": seats.map(\.any) + [Seat.blank(a).body]]) }
+        Wrap(gap: 8) { Join(seats: ais) { a in let all: [Any] = seats.map(\.any) + [Seat.blank(a).body as Any]; save(["seats": all]) } }
         if able.count > 1 { heading("Final answer by"); OneOf(label: "Final answer by", ais: able, value: room.lead.str, fill: true) { save(["lead": $0]) } }
     }
     @ViewBuilder private var places: some View {
@@ -498,7 +502,7 @@ private struct RoomDetails: View {
         }
     }
     private func ask() {
-        let id = id, side = side
+        let id = self.id, side = self.side
         question = Question(title: "Delete this group?", text: "“\(room.title.str)” and its \(Words.plural(count, "message")) are removed from this computer. This can’t be undone.", action: "Delete group", cancel: "Keep group") {
             try await API.call("room/delete", ["id": id]); if side.two { side.close() } else { Store.shared.go(.groups) }; Store.shared.toast("Group deleted.")
         }

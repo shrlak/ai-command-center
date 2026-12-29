@@ -88,6 +88,8 @@ struct ChatView: View {
     @State private var width: CGFloat = 800
     @State private var held = false
     @State private var handing = false
+    /// The window that shows how a chat at chatgpt.com starts to listen.
+    @State private var linking = false
     /// The menus show your choice at once, without waiting for the engine.
     @State private var picked: JSON?
     @State private var wish: [String: String] = [:]
@@ -103,6 +105,7 @@ struct ChatView: View {
         .modifier(InFront(id: id, there: talk.d != nil))
         .task(id: id) { await talk.follow(id) }.onChange(of: talk.feed.data, initial: true) { talk.take() }
         .task(id: knows) { await extras.follow(knows ? "extras" : nil) }.onChange(of: extras.data, initial: true) { skills = Skills.of(extras.data, [ai]) }
+        .sheet(isPresented: $linking) { Listen(id: id, ear: talk.d?.ear ?? .null) }
         .sheet(isPresented: $handing) { HandOver(chat: c) { to in side.open(.chat(to)) } }
     }
 
@@ -134,7 +137,7 @@ struct ChatView: View {
 
     // ---- Above ----
     private var head: some View {
-        ThreadHead(back: back) {
+        ThreadHead(back: back, backName: "All chats") {
             if c.has {
                 let about: [String] = [Words.sources[c.source.str] ?? name, Words.home(c), c.branch.str, c.source.str == "chatgpt-export" ? Pick.readable(c.model.string) : ""].filter { !$0.isEmpty }
                 HeadName(title: c.title.str, text: about.joined(separator: ", ")) { if width > 400 { Avatar(ai: face, size: 38) } }
@@ -251,7 +254,7 @@ struct ChatView: View {
             if let n = note(d) {
                 HStack(spacing: 5) { Text(n.text).multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true); if let to = n.next { Button("Open it") { side.open(.chat(to)) }.buttonStyle(.wordy).fixedSize() } }.font(.system(size: 12.5)).quiet().frame(maxWidth: 640).padding(.horizontal, 22).padding(.top, 10)
             }
-            Composer(placeholder: d.same.isTrue || source == "app" ? "Message \(name)" : "Continue with \(name)", draft: "chat-\(id)", skills: skills, files: source != "claude-cloud" && !source.hasPrefix("duet-"), running: mine != nil, stopLabel: "Stop \(name)",
+            Composer(placeholder: d.same.isTrue || source == "app" ? "Message \(name)" : "Continue with \(name)", draft: "chat-\(id)", label: "Message \(name)", skills: skills, files: source != "claude-cloud" && !source.hasPrefix("duet-"), running: mine != nil, stopLabel: "Stop \(name)",
                      hold: mine == nil ? nil : "\(name) is still answering. Send this when it’s done, or press Stop.", autofocus: side.fresh, onStop: { store.call("chat/stop", ["id": id]) }, onSend: { text, files in try await say(text, files, reader) }) {
                 if d.model.has { ModelMenu(who: [Who(ai: ai, picked: picked ?? d.model.picked, noted: d.model.noted)], running: mine != nil || working) { _, choice in pick(choice) } }
             }
@@ -286,6 +289,7 @@ struct ChatView: View {
     private static func title(_ p: JSON) -> String { p.unnamed.isTrue && p.hint.has ? "\(p.name.str) (\(p.hint.str))" : p.name.str }
     @ViewBuilder private func ways(_ d: JSON) -> some View {
         if c.resume.has { Button("Copy command for Terminal") { copy(d) }.buttonStyle(.wordy).fixedSize() }
+        if d.ear.has, !d.ear.on.isTrue { Button("Write in the real chat") { linking = true }.buttonStyle(.wordy).fixedSize().help("Connects this chat, so your messages and ChatGPT’s answers are in the same chat here and at chatgpt.com") }
         if c.url.has { Out("Open website", c.url.str).fixedSize() }
     }
     /// What you should know before you write. One thing at a time, the most important first.
@@ -295,6 +299,7 @@ struct ChatView: View {
         if d.elsewhere.str == "busy" { return ("\(who) is working in this chat in another window. You can write here once it’s done there.", nil) }
         if d.elsewhere.str == "open" { return (source == "codex" ? "This chat is open in Codex. Close it there before you write here." : "This chat is also open in another \(tool) window. That window won’t show what you write here.", nil) }
         if d.archived.isTrue { return ("This chat is in \(tool)’s archive. Your message brings it back.", nil) }
+        if d.ear.on.isTrue { return ("Connected. What you write here goes into the real chat at chatgpt.com, and ChatGPT answers there and here.", nil) }
         if source == "app" { if d.from.clipped.isTrue { return ("This chat is long, so \(who) reads only its newest part.", nil) }; return nil }
         if d.same.isTrue { return nil }
         if let next = d.next.string { return ("You went on with this chat here in the app.", next) }
@@ -397,4 +402,39 @@ private struct Fetching: View {
         }.frame(maxWidth: 420, alignment: .leading)
     }
     private func step<V: View>(_ n: Int, @ViewBuilder _ content: () -> V) -> some View { HStack(alignment: .firstTextBaseline, spacing: 8) { Text("\(n).").monospacedDigit().quiet(); VStack(alignment: .leading, spacing: 6) { content() } } }
+}
+
+/// How a chat at chatgpt.com starts to take what you write here: one sentence, sent once in that chat.
+private struct Listen: View {
+    let id: String, ear: JSON
+    @Environment(Store.self) private var store
+    @Environment(\.dismiss) private var dismiss
+    @State private var on = false
+    var body: some View {
+        Paper(title: on ? "This chat is connected" : "Write in the real chat") {
+            VStack(alignment: .leading, spacing: 18) {
+                if on {
+                    Label("From now on, what you write here goes into this chat at chatgpt.com. ChatGPT answers there, and its answer shows up here.", systemImage: "checkmark.circle.fill").symbolRenderingMode(.multicolor)
+                } else if ear.old.isTrue {
+                    Text("Your private mailbox in ChatGPT was made before it could do this. Bring it up to date once in Settings, Sync. Then come back here.")
+                } else {
+                    Text("Then your messages and ChatGPT’s answers are in the same chat, here and at chatgpt.com. ChatGPT has to agree to it once in that chat.").quiet()
+                    step(1, "Copy this sentence") { VStack(alignment: .leading, spacing: 8) { Text(ear.say.str).font(.system(size: 12.5)).quiet().lineLimit(3).textSelection(.enabled); Button("Copy sentence") { store.copy(ear.say.str, "Copied. Send it in the chat at chatgpt.com.") }.buttonStyle(.smallPill) } }
+                    step(2, "Send it in the same chat at chatgpt.com") { Out("Open ChatGPT", "https://chatgpt.com/") }
+                    step(3, "Wait until ChatGPT says it’s listening") { HStack(spacing: 8) { ProgressView().controlSize(.small); Text("This window changes by itself.").quiet() } }
+                    Text("OpenAI allows 30 messages an hour this way, and an answer can take a few minutes. ChatGPT renews the connection by itself.").font(.system(size: 12.5)).quiet()
+                }
+            }.fixedSize(horizontal: false, vertical: true)
+        } foot: {
+            if on { Button("Done") { dismiss() }.buttonStyle(.primary).keyboardShortcut(.defaultAction) }
+            else { Button("Close") { dismiss() }.buttonStyle(.pill).keyboardShortcut(.cancelAction); if ear.old.isTrue { Button("Open Settings") { dismiss(); store.go(.settings, "sync") }.buttonStyle(.primary).keyboardShortcut(.defaultAction) } }
+        }
+        .onChange(of: ear.on.isTrue, initial: true) { _, now in withAnimation(.smooth) { on = now } }
+    }
+    private func step<V: View>(_ n: Int, _ title: String, @ViewBuilder _ more: () -> V) -> some View {
+        HStack(alignment: .top, spacing: 12) {
+            Text("\(n)").font(.system(size: 12.5, weight: .semibold)).frame(width: 24, height: 24).background(Look.hush, in: Circle())
+            VStack(alignment: .leading, spacing: 6) { Text(title).fontWeight(.semibold); more() }
+        }
+    }
 }

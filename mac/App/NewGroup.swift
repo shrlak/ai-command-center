@@ -21,7 +21,9 @@ struct Seat: Identifiable, Equatable {
     /// The parts to choose from, in the order the engine has them.
     static var roles: [(id: String, name: String)] {
         let all = Store.shared.s.roles.fields, order = ["planner", "builder", "critic", "researcher", "designer", "editor"], more = all.keys.filter { !order.contains($0) }.sorted()
-        return (order + more).compactMap { k in all[k].map { (id: k, name: $0.name.str) } } + [(id: "custom", name: "Own role")]
+        var out: [(id: String, name: String)] = []
+        for k in order + more { if let r = all[k] { out.append((id: k, name: r.name.str)) } }
+        out.append((id: "custom", name: "Own role")); return out
     }
 }
 
@@ -173,12 +175,12 @@ private struct NewDraft: View {
         }
     }
     private var head: some View {
-        let back: (() -> Void)? = room <= 830 ? { store.go(.groups) } : nil, title = later != nil ? "Schedule a task" : single ? "New chat with \(Words.name(seats[0].provider))" : "New group"
-        return ThreadHead(back: back) { Text(title).font(.system(size: 15.5, weight: .semibold)).lineLimit(1).frame(maxWidth: .infinity).accessibilityAddTraits(.isHeader) } tools: { EmptyView() }
+        let back: (() -> Void)? = room <= 830 ? { store.go(.groups) } : nil, title: String = later != nil ? "Schedule a task" : single ? "New chat with \(Words.name(seats[0].provider))" : "New group"
+        return ThreadHead(back: back, backName: "Cancel") { Text(title).font(.system(size: 15.5, weight: .semibold)).lineLimit(1).frame(maxWidth: .infinity).accessibilityAddTraits(.isHeader) } tools: { EmptyView() }
     }
     private var composer: some View {
         let ais = seats.map(\.provider), say = single ? "Message" : "What should they work on?"
-        return Composer(placeholder: say, draft: alone.map { "new-\($0)" } ?? "new-group", ais: ais, skills: skilled ? Skills.of(extras.data, ais) : [], autofocus: true, onSend: start) { EmptyView() }
+        return Composer(placeholder: say, draft: alone.map { "new-\($0)" } ?? "new-group", ais: ais, skills: skilled ? Skills.of(extras.data, ais) : [], autofocus: true, onSend: send) { EmptyView() }
             .frame(maxWidth: 780).padding(.horizontal, 18).padding(.top, 8).padding(.bottom, 14)
     }
 
@@ -203,10 +205,10 @@ private struct NewDraft: View {
     private var options: some View {
         VStack(spacing: 0) {
             if seats.count > 1 { together }
-            start
+            begins
             if seats.contains(where: { $0.provider != "duet" }) { models }
-            open
-            if seats.count > 1, !compare, Seat.able(seats).count > 1 { final }
+            openable
+            if seats.count > 1, !compare, Seat.able(seats).count > 1 { answer }
             earlier
         }
     }
@@ -215,7 +217,7 @@ private struct NewDraft: View {
             Segments("How they work", $mode, [Choice("talk", "Together"), Choice("compare", "Side by side")])
         }
     }
-    private var start: some View {
+    private var begins: some View {
         OptionRow(name: "Start", text: later != nil ? "This Mac has to be on then" : "As soon as you send it", wide: wide, top: later != nil) {
             VStack(alignment: wide ? .trailing : .leading, spacing: 10) {
                 Segments("Start", later == nil ? "now" : "later", [Choice("now", "Now"), Choice("later", "Later")]) { v in if v == "now" { later = nil } else if later == nil { later = When.soon() } }
@@ -230,8 +232,8 @@ private struct NewDraft: View {
             } }
         }
     }
-    private var open: some View {
-        let p = places, text = p.isEmpty ? "Folders, GitHub repositories and Cloudflare" : everything ? "They change it without asking" : "They can read it. Nothing changes without your say."
+    private var openable: some View {
+        let p = places, text: String = p.isEmpty ? "Folders, GitHub repositories and Cloudflare" : everything ? "They change it without asking" : "They can read it. Nothing changes without your say."
         return OptionRow(name: "What they can open", text: text, wide: wide) {
             Wrap(gap: 6, end: wide) {
                 PlaceTokens(places: p, onChange: { n in withAnimation(.spring(duration: 0.35)) { chosen = n } }, onMore: { opening = true })
@@ -239,7 +241,7 @@ private struct NewDraft: View {
             }
         }.sheet(isPresented: $opening) { PlacesSheet(places: p) { chosen = $0 } }
     }
-    private var final: some View {
+    private var answer: some View {
         let able = Seat.able(seats), pick: (String) -> Void = { leader = $0 }
         return OptionRow(name: "Final answer by", text: "", wide: wide) {
             if able.count > 4 { Pop("Final answer by", lead, able.map { (id: $0.provider, name: Words.name($0.provider)) }, pick: pick) } else { Segments("Final answer by", lead, able.map { Choice($0.provider, Words.name($0.provider)) }, pick: pick) }
@@ -262,7 +264,7 @@ private struct NewDraft: View {
         for s in seats { let p = Words.name(s.provider == "duet" ? "claude" : s.provider); if !plans.contains(p) { plans.append(p) } }
         return "They read each other’s replies and talk for as long as someone has something to add. Then \(Words.name(lead)) writes the final answer. You can stop them or ask for it at any time. Every reply counts against your \(Words.list(plans)) plans."
     }
-    private func start(_ text: String, _ files: [String]) async throws {
+    private func send(_ text: String, _ files: [String]) async throws {
         var body: [String: Any] = ["seats": seats.map { $0.body }, "lead": lead, "places": places.map { $0.any }, "contextChats": context.map { $0["id"].str }, "text": text, "files": files]
         body["projectId"] = chosen == nil && project.has ? project["id"].any : NSNull()
         body["mode"] = compare ? "compare" as Any : NSNull()

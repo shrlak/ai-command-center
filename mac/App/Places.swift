@@ -133,12 +133,12 @@ struct PlacesSheet: View {
     }
     private var lists: some View {
         let f = folders, r = repos, c = sites, on = Set(mine.map { Places.key($0) }), free = search.isEmpty
-        let found = (shows("folder") ? f.count : 0) + (shows("repo") ? r.count : 0) + (shows("cloudflare") ? c.count : 0)
+        let none = !(shows("folder") && !f.isEmpty) && !(shows("repo") && !r.isEmpty) && !(shows("cloudflare") && !c.isEmpty)
         return LazyVStack(alignment: .leading, spacing: 2) {
             if shows("folder"), free || !f.isEmpty { group("Folders on this computer", f, on, none: nil) { adder } }
             if shows("repo"), free || !r.isEmpty { group("GitHub repositories", r, on, none: github.data == nil || github.error != nil ? nil : "Your GitHub account has no repositories yet.") { githubNote } }
             if shows("cloudflare"), free || !c.isEmpty { group("Cloudflare", c, on, none: cloudflare.data?.connected.isTrue == true && cloudflare.error == nil ? "This account has nothing deployed yet." : nil) { cloudflareNote } }
-            if !free, found == 0, !waits(github), !waits(cloudflare) { Text("Nothing matches “\(search)”.").quiet().frame(maxWidth: .infinity).padding(.vertical, 18) }
+            if !free, none, !waits(github), !waits(cloudflare) { Text("Nothing matches “\(search)”.").quiet().frame(maxWidth: .infinity).padding(.vertical, 18) }
         }
     }
     @ViewBuilder private func group<Top: View>(_ title: String, _ rows: [PlaceRow], _ on: Set<String>, none: String?, @ViewBuilder top: () -> Top) -> some View {

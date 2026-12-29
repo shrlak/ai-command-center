@@ -187,6 +187,7 @@ for (const real of [false, true]) test(`what you write here goes into the real c
   answers = () => 200; await a.post('chat/retry', { id, turn: full.id }); await until(async () => (await chat(id)).turns[0]?.activity); await a.post('chat/stop', { id }); await until(async () => (await chat(id)).turns[0]?.state === 'stopped'); await a.post('chat/drop', { id, turn: (await chat(id)).turns[0].id });
   answers = () => 410; await a.post('chat/say', { id, text: 'Fourth' }); assert.match((await until(async () => { const t = (await chat(id)).turns[0]; return t?.state === 'failed' && t; }, 8000)).error, /Connect it again/); assert.equal((await chat(id)).ear.on, false);
   answers = () => 200; const again = await listen(); assert.ok(again.result, JSON.stringify(again)); await until(async () => (await chat(id)).ear.on, 9000); await box.mcp('events/unsubscribe', { name: 'message.sent', arguments: { chat: native }, delivery: { url: 'https://receiver.example/cb/1' } });
+  assert.equal((await a.get('site')).renew, null);
   await box.note({ title, chat: native, reply: 'Bye.' }); await until(async () => (await chat(id)).ear.on === false, 9000); await a.post('site/off', {}); assert.equal((await chat(id)).ear, null);
 });
 
@@ -194,4 +195,12 @@ test('events only ever go to addresses on the open internet', async () => {
   const { open } = await import('../server/ears.mjs');
   for (const ip of ['127.0.0.1', '10.1.2.3', '192.168.1.5', '172.20.0.1', '169.254.169.254', '100.64.3.3', '0.0.0.0', '224.0.0.1', '::1', 'fe80::1', 'fd00::1', '::ffff:127.0.0.1', '2001:db8::1', 'nonsense']) assert.equal(open(ip), false, ip);
   for (const ip of ['8.8.8.8', '104.18.32.47', '2606:4700::6812:202f']) assert.equal(open(ip), true, ip);
+});
+
+test('a mailbox from before can be brought up to date without losing anything', async () => {
+  const text = (await a.get('site')).text, box = await host(codeIn(text).replace(/version: '2\.\d+\.\d+'/, "version: '1.0.0'"));
+  await a.post('site/setup', { text: `Address: ${box.url}\nKey: ${TOKEN}` }); await until(async () => (await a.get('site')).renew);
+  const { renew } = await a.get('site'); assert.equal(codeIn(renew), codeIn(text)); assert.match(renew, /Keep the Site, its address/); assert.ok(!renew.includes(TOKEN) && !renew.includes(config.settings().chatgptSite.key));
+  await box.note({ title: 'Old mailbox', reply: 'Hello.' }); const c = await until(async () => (await chats()).find((x) => x.title === 'Old mailbox'), 8000), d = await a.get(`chat?id=${encodeURIComponent(c.id)}`);
+  assert.deepEqual([d.same, d.ear], [false, { on: false, old: true }]); await a.post('site/off', {});
 });
