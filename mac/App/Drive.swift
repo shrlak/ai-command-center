@@ -65,8 +65,8 @@ enum Drive {
         case "press": guard let s = await find(j) else { return ["ok": false, "why": "not there"] }; return ["ok": j.action.str == "menu" ? Eyes.menu(s) : Eyes.press(s), "on": s.on]
         case "type": guard let s = await find(j) else { return ["ok": false, "why": "not there"] }; return type(j.text.str, at: s.frame, more: j.more.isTrue)
         case "key": return key(j.key.str, j.mods.list.map(\.str), j.window.string)
-        case "pick": guard let s = await find(j) else { return ["ok": false, "why": "not there"] }; return pick(j.item.list.map(\.str), s)
-        case "items": guard let s = await find(j) else { return ["ok": false, "why": "not there"] }; return items(s)
+        case "pick": guard let s = await find(j) else { return ["ok": false, "why": "not there"] }; return await pick(j.item.list.map(\.str), s)
+        case "items": guard let s = await find(j) else { return ["ok": false, "why": "not there"] }; return await items(s)
         case "windows": return ["windows": NSApp.windows.filter(\.isVisible).map { ["title": $0.title, "kind": "\(Swift.type(of: $0))", "x": $0.frame.minX, "y": $0.frame.minY, "w": $0.frame.width, "h": $0.frame.height, "alpha": $0.alphaValue] as [String: Any] }]
         case "about": return ["about": Eyes.look().filter { $0.role == j.role.str && $0.label.isEmpty }.prefix(6).map { s in
             let names = ["Label", "Title", "Value", "Help", "ValueDescription", "RoleDescription", "Identifier", "TitleUIElement", "AttributedLabel", "Children", "ChildrenInNavigationOrder", "CustomContent", "Subrole", "Parent", "LinkedUIElements"]
@@ -115,16 +115,16 @@ enum Drive {
     }
     /// A menu that would open on the screen is only noted here.
     private static var caught: NSMenu?
-    private static func opened(_ s: Seen) -> NSMenu? {
+    private static func opened(_ s: Seen) async -> NSMenu? {
         var m = nearest(NSPopUpButton.self, s.frame)?.menu
-        if m == nil { caught = nil; if s.role == "MenuButton" { Eyes.press(s) } else { _ = Eyes.menu(s) }; m = caught }
+        if m == nil { caught = nil; if s.role == "MenuButton" { Eyes.press(s) } else { _ = Eyes.menu(s) }; for _ in 0..<10 where caught == nil { try? await Task.sleep(for: .milliseconds(50)) }; m = caught }
         if let m { m.delegate?.menuNeedsUpdate?(m); m.delegate?.menuWillOpen?(m); m.update() }
         return m
     }
     private static func list(_ m: NSMenu) -> [[String: Any]] { m.items.filter { !$0.isSeparatorItem && !$0.isHidden }.map { ["title": $0.title, "on": $0.isEnabled, "chosen": $0.state == .on, "more": $0.submenu.map { s in s.delegate?.menuNeedsUpdate?(s); return list(s) } ?? []] } }
-    private static func items(_ s: Seen) -> [String: Any] { opened(s).map { ["ok": true, "items": list($0)] } ?? ["ok": false, "why": "no menu there"] }
-    private static func pick(_ path: [String], _ s: Seen) -> [String: Any] {
-        guard var m = opened(s) else { return ["ok": false, "why": "no menu there"] }
+    private static func items(_ s: Seen) async -> [String: Any] { let m = await opened(s); return m.map { ["ok": true, "items": list($0)] } ?? ["ok": false, "why": "no menu there", "near": views(NSControl.self).map { "\(Swift.type(of: $0))" }.joined(separator: " ")] }
+    private static func pick(_ path: [String], _ s: Seen) async -> [String: Any] {
+        guard var m = await opened(s) else { return ["ok": false, "why": "no menu there"] }
         for (n, t) in path.enumerated() {
             guard let i = m.items.firstIndex(where: { $0.title == t }) ?? m.items.firstIndex(where: { $0.title.hasPrefix(t) }) else { return ["ok": false, "why": "no item “\(t)”", "items": m.items.map(\.title)] }
             if n == path.count - 1 { if let b = nearest(NSPopUpButton.self, s.frame), !b.pullsDown, path.count == 1 { b.selectItem(at: i) }; m.performActionForItem(at: i); m.delegate?.menuDidClose?(m); return ["ok": true] }

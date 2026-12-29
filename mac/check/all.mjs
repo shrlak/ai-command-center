@@ -75,7 +75,7 @@ check('chats: two side by side, and closing one', async (a) => {
   await a.press('Close this side'); await a.misses({ role: 'Button', label: 'Close this side' });
 });
 check('chats: which model answers next', async (a) => {
-  const c = await open(a, 'Tests for the CSV'), m = await a.sees({ role: 'MenuButton', label: /^Model of Claude/ }), all = (await a.ask({ do: 'items', label: m.label })).items; yes(all?.length > 1, 'the menu is empty');
+  const c = await open(a, 'Tests for the CSV'), m = await a.sees({ role: 'MenuButton', label: /^Model of Claude/ }), r = await a.ask({ do: 'items', label: m.label }), all = r.items; yes(all?.length > 1, `the menu is empty: ${r.why} ${r.near}`);
   const other = all.find((x) => x.on && !x.chosen && !x.more.length); await a.pick(m.label, other.title);
   await a.sees({ role: 'MenuButton', label: new RegExp(`^Model of Claude: ${esc(other.title)}`) }); same((await a.api(`chat?id=${encodeURIComponent(c.id)}`)).chat.id, c.id, 'the chat');
 });
