@@ -108,7 +108,7 @@ jobs:
     name: Update the last release
     needs: app
     if: always() && (inputs.from != '' || needs.app.result == 'success')
-    runs-on: macos-26
+    runs-on: xcode-27 # macOS 27
     timeout-minutes: 15
     permissions:
       contents: read
@@ -135,7 +135,7 @@ jobs:
     name: Use the app
     needs: app
     if: always() && inputs.rounds > 0 && (inputs.from != '' || needs.app.result == 'success')
-    runs-on: macos-26
+    runs-on: xcode-27 # macOS 27
     timeout-minutes: 60
     strategy:
       fail-fast: false
