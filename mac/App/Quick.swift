@@ -150,8 +150,8 @@ struct QuickView: View {
         let state = ask.group || ask.auto ? "" : store.ai(ask.who).status.state.str, off = !state.isEmpty && state != "ready" && state != "checking"
         VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 8) {
-                Segments("Who answers", ask.who, options, snug: true) { ask.choose($0) }
-                Color.clear.frame(height: 30).contentShape(Rectangle()).gesture(WindowDragGesture())
+                Segments("Who answers", ask.who, options, snug: true) { ask.choose($0) }.fixedSize().layoutPriority(1)
+                Color.clear.frame(minWidth: 0, maxWidth: .infinity).frame(height: 30).contentShape(Rectangle()).gesture(WindowDragGesture())
                 Button { Quick.shared.close() } label: { Image(systemName: "xmark") }.buttonStyle(Round(size: 28)).help("Close (Esc)").accessibilityLabel("Close")
             }
             if let feed = ask.feed { QuickAnswer(feed: feed).id(ask.id) }

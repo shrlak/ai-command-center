@@ -1,5 +1,8 @@
 // Uses the whole app the way a person does, out of sight and with sample data, and compares what it shows with what the engine knows.
 //   node all.mjs [rounds] [words of a check] … every round starts the app anew. The last line counts what passed.
+import { mkdtemp, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
 import { App, wait } from './app.mjs';
 
 const checks = [];
@@ -161,6 +164,58 @@ check('quick question: asked and answered in the small window', async (a) => {
 check('widget: there while you’re in another app, gone here and when it’s off', async (a) => {
   const there = async () => (await a.ask({ do: 'windows' })).windows.some((w) => /widget/.test(w.title)); await a.api('settings', { ui: { widget: true } }); yes(!(await there()), 'it covers the app itself');
   await a.ask({ do: 'front', on: false }); await a.until(there, 'the widget'); await a.api('settings', { ui: { widget: false } }); await a.until(async () => !(await there()), 'no widget'); await a.api('settings', { ui: { widget: true } }); await a.until(there, 'the widget again'); await a.ask({ do: 'front', on: true }); await a.until(async () => !(await there()), 'the app in front again');
+});
+
+// ---- Files ----
+const files = async (...names) => { const dir = await mkdtemp(path.join(tmpdir(), 'acc-check-')); return Promise.all(names.map(async (n) => { const f = path.join(dir, n); await writeFile(f, n.endsWith('.png') ? Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64') : 'a,b\n1,2\n'); return f; })); };
+check('files: added, still there after another page, one taken away, sent, and the picture opens', async (a) => {
+  const c = await open(a, 'Tests for the CSV importer'), box = `chat-${c.id}`, all = await files('readings.csv', 'wiring plan.png', 'notes.txt'); await a.ask({ do: 'attach', box, files: all });
+  await a.go('#/usage'); await a.sees({ role: 'Heading', label: /^Usage/ }); await a.go(`#/chats/${encodeURIComponent(c.id)}`); for (const f of all) await a.sees({ role: 'Button', label: `Remove ${path.basename(f)}` });
+  await a.press('Remove notes.txt'); await a.misses({ role: 'Button', label: 'Remove notes.txt' }); await a.type('Message Claude', 'What do these say?'); await a.press('Send'); await a.misses({ role: 'Button', label: /^Remove / });
+  await a.until(async () => { const d = await a.api(`chat?id=${encodeURIComponent(c.id)}`); return !d.turns?.length && d.messages.at(-1).role === 'assistant'; }, 'the answer', 20e3); await a.misses({ role: 'StaticText', value: /attachments\// });
+  await a.press('Open wiring plan.png'); await a.sees({ role: 'Heading', label: 'wiring plan.png' }); await a.press('Close'); await a.misses({ role: 'Heading', label: 'wiring plan.png' });
+});
+check('files: a folder and too many say why', async (a) => {
+  const c = await open(a, 'One file for each week'), [f] = await files('x.csv'); await a.ask({ do: 'attach', box: `chat-${c.id}`, files: [path.dirname(f)] }); await a.sees({ text: /Folders can’t be attached/ }); await a.type('Message ChatGPT', 'Look.'); await a.press('Send'); await a.sees({ text: /couldn’t be added/ });
+  await a.press(`Remove ${path.basename(path.dirname(f))}`); await a.type('Message ChatGPT', '');
+});
+
+// ---- Typing ----
+check('typing: “@” finishes a name and “/” a skill', async (a) => {
+  const r = (await a.api('rooms')).find((x) => x.title.includes('newsletter')); await a.go(`#/groups/${encodeURIComponent(r.id)}`); await a.type('Message the group', '@gem'); await a.sees({ role: 'Button', label: /^Gemini, / }); await a.key('return'); await a.until(async () => /^@Gemini /.test((await a.all({ role: 'TextArea', label: 'Message the group' }))[0]?.value), 'the name'); await a.type('Message the group', '');
+  await open(a, 'Tests for the CSV importer'); await a.type('Message Claude', '/'); const s = await a.until(async () => { const l = await a.all({ role: 'Button', label: /./ }); const at = l.filter((x) => x.y > 200 && x.x > 380 && x.h > 30 && x.w > 300); return at.length > 1 && at; }, 'the skills'); yes(s.length > 1, 'no skills'); await a.key('escape'); await a.type('Message Claude', '');
+});
+check('chats: stop an answer, and ask again', async (a) => {
+  const c = await open(a, 'Find the calibration notes'), id = encodeURIComponent(c.id); await a.type('Message Grok', 'Write slowly about pumps.'); await a.press('Send'); await a.press('Stop'); await a.until(async () => !(await a.api(`chat?id=${id}`)).turns?.some((t) => t.status === 'running'), 'the stop');
+  const n = (await a.api(`chat?id=${id}`)).messages.length; await a.press('Ask again', { part: true }); await a.until(async () => { const d = await a.api(`chat?id=${id}`); return d.messages.length >= n && !d.turns?.length && d.messages.at(-1).role === 'assistant'; }, 'the answer', 20e3);
+});
+check('chats: the same words in the search find what was said', async (a) => {
+  await a.go('#/chats'); await a.type('Search every message', 'ring buffer'); const want = (await chats(a, '&search=ring%20buffer')).map((c) => c.title); yes(want.length, 'nothing to find'); for (const t of want.slice(0, 4)) await a.sees({ role: 'Button', label: new RegExp(esc(t)) }); await a.type('Search every message', 'zzzz'); await a.sees({ text: /No chats|Nothing/ }); await a.type('Search every message', '');
+});
+
+// ---- Projects ----
+check('projects: a new one, renamed, and removed', async (a) => {
+  const dir = path.dirname((await files('x.csv'))[0]), n = (await a.api('state')).projects.length; await a.go('#/projects'); await a.press('New project', { part: true }); await a.sees({ role: 'Heading', label: /project/i }); await quiet(a);
+  await a.press('Cancel'); const p = await a.api('projects', { name: 'Check pump', folder: dir }); await a.until(async () => (await a.api('state')).projects.length > n, 'the project'); await a.go('#/projects'); await a.sees({ role: 'Button', label: /Check pump/ });
+  const id = p.id ?? (await a.api('state')).projects.find((x) => x.name === 'Check pump').id; await a.go(`#/projects/${encodeURIComponent(id)}`); await a.sees({ role: 'Heading', label: 'Check pump' }); await a.api('project/delete', { id }); await a.go('#/projects'); await a.misses({ role: 'Button', label: /^Check pump/ });
+});
+
+// ---- New in 3.0 ----
+check('new: what an AI changed, line by line', async (a) => {
+  await a.go(`#/chats/${encodeURIComponent((await chats(a, '&provider=claude')).find((x) => x.title === 'Rename the calibration constants').id)}`); await a.press('See what changed', { part: true }); for (const f of ['calibration.h', 'logger.c', 'README.md', 'test_calibration.c']) await a.sees({ role: 'Button', label: new RegExp(esc(f)) });
+  await a.sees({ text: /4 files, \d+ lines? added/ }); await a.sees({ text: /PRESSURE_GAIN_KPA/ }); await quiet(a); await a.press('Close'); await a.misses({ text: /4 files, \d+ lines? added/ });
+});
+check('new: a chat in its own window, and it answers there', async (a) => {
+  const c = await open(a, 'One file for each week'), id = encodeURIComponent(c.id), count = async () => (await a.ask({ do: 'windows' })).windows.length, n = await count(); await a.menu('File', 'Open Chat in a New Window'); await a.until(async () => (await count()) > n, 'the window'); await a.go('#/home');
+  await a.sees({ role: 'Heading', label: new RegExp(esc(c.title)) }); const k = (await a.api(`chat?id=${id}`)).messages.length; await a.type('Message ChatGPT', 'And for leap weeks?'); await a.press('Send', { nth: 1 }); await a.until(async () => { const d = await a.api(`chat?id=${id}`); return d.messages.length >= k + 2 && !d.turns?.length; }, 'the answer', 20e3); await a.sees({ role: 'StaticText', value: 'And for leap weeks?' });
+  await a.press('Keep on top'); await a.key('w', ['command'], c.title); await a.until(async () => (await count()) <= n, 'the window closes');
+});
+check('new: the quick question picks an AI by itself', async (a) => {
+  await a.go('#/home'); await a.menu('File', 'Quick Question'); await a.press('Automatic'); await a.sees({ role: 'TextArea', label: /^Ask / }); await a.sees({ text: /% left/ }); const n = (await chats(a)).length + (await a.api('rooms')).length; await a.type((await a.all({ role: 'TextArea', label: /^Ask / }))[0].label, 'How far is the Moon?'); await a.press('Send', { nth: 1 });
+  await a.until(async () => (await chats(a)).length + (await a.api('rooms')).length > n, 'the new chat', 20e3); await a.sees({ role: 'StaticText', value: 'How far is the Moon?' }); await a.key('escape', [], 'Floating');
+});
+check('new: quiet during calendar events', async (a) => {
+  await a.go('#/settings/notifications'); await a.press('Quiet during calendar events'); await a.sees({ text: /Church|School/ }); await quiet(a); await a.press('Quiet during calendar events'); await a.misses({ role: 'CheckBox', label: 'Church' });
 });
 
 // ---- Settings ----

@@ -73,6 +73,7 @@ enum Drive {
         case "key": return key(j.key.str, j.mods.list.map(\.str), j.window.string)
         case "pick": guard let s = await find(j) else { return ["ok": false, "why": "not there"] }; return await pick(j.item.list.map(\.str), s)
         case "items": guard let s = await find(j) else { return ["ok": false, "why": "not there"] }; return await items(s)
+        case "attach": NotificationCenter.default.post(name: .attach, object: j.box.str, userInfo: ["files": j.files.list.map { URL(filePath: $0.str) }]); return ["ok": true]
         case "front": front = j.on.isTrue; System.shared.arrange(); return ["ok": true]
         case "windows": return ["windows": NSApp.windows.filter(\.isVisible).map { ["title": $0.title, "kind": "\(Swift.type(of: $0))", "x": $0.frame.minX, "y": $0.frame.minY, "w": $0.frame.width, "h": $0.frame.height, "alpha": $0.alphaValue] as [String: Any] }]
         case "about": return ["about": Eyes.look().filter { $0.role == j.role.str && $0.label.isEmpty }.prefix(6).map { s in
@@ -107,7 +108,7 @@ enum Drive {
     }
     private static func key(_ k: String, _ mods: [String], _ title: String?) -> [String: Any] {
         let codes: [String: (UInt16, String)] = ["return": (36, "\r"), "tab": (48, "\t"), "space": (49, " "), "escape": (53, "\u{1b}"), "left": (123, "\u{f702}"), "right": (124, "\u{f703}"), "down": (125, "\u{f701}"), "up": (126, "\u{f700}")]
-        let (code, chars) = codes[k] ?? (0, k), w = title.flatMap { t in NSApp.windows.first { $0.isVisible && "\(Swift.type(of: $0))".contains(t) } } ?? stage
+        let (code, chars) = codes[k] ?? (0, k), w = title.flatMap { t in NSApp.windows.first { $0.isVisible && $0 != stage && ("\(Swift.type(of: $0))".contains(t) || $0.title.contains(t)) } } ?? stage
         var m: NSEvent.ModifierFlags = []; for x in mods { switch x { case "command": m.insert(.command); case "shift": m.insert(.shift); case "option": m.insert(.option); default: m.insert(.control) } }
         guard let w, let e = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: m, timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: w.windowNumber, context: nil, characters: chars, charactersIgnoringModifiers: chars, isARepeat: false, keyCode: code) else { return ["ok": false] }
         if m.contains(.command), NSApp.mainMenu?.performKeyEquivalent(with: e) == true { return ["ok": true] }
