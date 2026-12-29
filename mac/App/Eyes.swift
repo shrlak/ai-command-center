@@ -8,8 +8,10 @@ struct Seen {
     var line: String { String(repeating: " ", count: depth) + "\(role) “\(label.prefix(90))”" + (value.isEmpty ? "" : " = “\(value.prefix(60))”") + (chosen ? " *" : "") + (on ? "" : " off") }
 }
 enum Eyes {
-    private static func ask(_ o: NSObject, _ name: String) -> Any? { let s = Selector((name)); return o.responds(to: s) ? o.perform(s)?.takeUnretainedValue() : nil }
+    private static let loud = ProcessInfo.processInfo.environment["EYES"] != nil
+    private static func ask(_ o: NSObject, _ name: String) -> Any? { if loud { FileHandle.standardError.write(Data("\(type(of: o)) \(name)\n".utf8)) }; let s = Selector((name)); return o.responds(to: s) ? o.perform(s)?.takeUnretainedValue() : nil }
     private static func yes(_ o: NSObject, _ name: String) -> Bool? {
+        if loud { FileHandle.standardError.write(Data("\(type(of: o)) \(name)\n".utf8)) }
         let s = Selector((name)); guard o.responds(to: s) else { return nil }
         typealias F = @convention(c) (NSObject, Selector) -> Bool; return unsafeBitCast(o.method(for: s), to: F.self)(o, s)
     }
