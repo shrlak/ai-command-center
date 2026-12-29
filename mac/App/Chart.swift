@@ -6,6 +6,7 @@ struct DayChart: View {
     let days: [JSON]; var height: CGFloat = 200, only: String?
     @State private var at: Date?
     private struct Part: Identifiable { let id: String, day: Date, ai: String, n: Double }
+    private func said(_ d: JSON, _ ais: [String]) -> String { let all = ais.filter { d[$0].int > 0 }; return all.isEmpty ? "Nothing counted" : Words.list(all.map { "\(Words.name($0)) \(Words.short(d[$0].double ?? 0))" }) }
     static func date(_ s: String) -> Date { let p = s.split(separator: "-").compactMap { Int($0) }; return p.count == 3 ? Calendar.current.date(from: DateComponents(year: p[0], month: p[1], day: p[2], hour: 12)) ?? .now : .now }
     var body: some View {
         let ais = only.map { [$0] } ?? Store.shared.ais, parts = days.flatMap { d in ais.compactMap { a in d[a].double.flatMap { $0 > 0 ? Part(id: d.day.str + a, day: DayChart.date(d.day.str), ai: a, n: $0) : nil } } }
@@ -26,6 +27,8 @@ struct DayChart: View {
                 .chartYAxis { AxisMarks(position: .trailing, values: .automatic(desiredCount: 3)) { v in AxisGridLine().foregroundStyle(Look.line); AxisValueLabel { if let n = v.as(Double.self) { Text(Words.short(n)).monospacedDigit() } } } }
                 .chartXSelection(value: $at).chartOverlay { p in GeometryReader { g in Color.clear.contentShape(Rectangle()).onContinuousHover { h in if case .active(let q) = h, let f = p.plotFrame { at = p.value(atX: q.x - g[f].minX) } else { at = nil } } } }
                 .frame(height: height)
+                // A screen reader gets one element for each day, with every AI's part.
+                .accessibilityElement(children: .ignore).accessibilityLabel("Tokens per day").accessibilityChildren { HStack { ForEach(days, id: \.day.str) { d in Rectangle().accessibilityLabel(Words.dayTitle(DayChart.date(d.day.str))).accessibilityValue(said(d, ais)) } } }
                 if ais.count > 1 { HStack(spacing: 16) { ForEach(ais, id: \.self) { a in HStack(spacing: 6) { Circle().fill(Look.ai(a)).frame(width: 8, height: 8); Text(Words.name(a)) } } }.font(.system(size: 12)).quiet() }
             }
         }

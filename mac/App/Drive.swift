@@ -63,8 +63,11 @@ enum Drive {
         case "key": return key(j.key.str, j.mods.list.map(\.str), j.window.string)
         case "pick": guard let s = await find(j) else { return ["ok": false, "why": "not there"] }; return pick(j.item.list.map(\.str), at: s.frame)
         case "items": guard let s = await find(j) else { return ["ok": false, "why": "not there"] }; return items(at: s.frame)
-        case "windows": return ["windows": NSApp.windows.filter(\.isVisible).map { ["title": $0.title, "kind": "\(Swift.type(of: $0))", "x": $0.frame.minX, "y": $0.frame.minY, "w": $0.frame.width, "h": $0.frame.height, "alpha": $0.alphaValue] as [String: Any] }, "status": NSStatusBar.system.isVertical]
-        case "paste": NSPasteboard.general.clearContents(); return ["ok": true]
+        case "windows": return ["windows": NSApp.windows.filter(\.isVisible).map { ["title": $0.title, "kind": "\(Swift.type(of: $0))", "x": $0.frame.minX, "y": $0.frame.minY, "w": $0.frame.width, "h": $0.frame.height, "alpha": $0.alphaValue] as [String: Any] }]
+        case "about": return ["about": Eyes.look().filter { $0.role == j.role.str && $0.label.isEmpty }.prefix(6).map { s in
+            let names = (s.element.perform(NSSelectorFromString("accessibilityAttributeNames"))?.takeUnretainedValue() as? [String]) ?? []
+            return "\(Swift.type(of: s.element)): " + names.map { n in "\(n)=\(String(describing: s.element.perform(NSSelectorFromString("accessibilityAttributeValue:"), with: n)?.takeUnretainedValue()).prefix(80))" }.joined(separator: " | ")
+        }]
         default: return ["ok": false, "why": "unknown"]
         }
     }
