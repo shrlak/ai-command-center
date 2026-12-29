@@ -207,17 +207,16 @@ struct StripView: View {
 /// What there is to show right now in one sentence, for VoiceOver.
 enum Glance {
     static func summary(_ store: Store) -> String {
-        let l = store.l, w = l.waiting.int, m = store.now.memory, level = m.level.str
+        let l = store.l, w = l.waiting.int, m = store.full, level = m.level
         guard l.has else { return "Loading" }
         let plans: [String] = store.plans.map { a -> String in
             let p = l.limits[a]; guard let n = p.now.left.double else { return "\(Words.name(a)) not known" }
             return "\(Words.name(a)) \(Int(n))% left" + (p.long.has && p.now.label == p.long.label ? " this week" : "")
         }
         let pressure = level.isEmpty || level == "normal" ? "" : ", pressure \(Words.levels[level] ?? level)"
-        let memory = Strip.showsMac ? " Memory \(used(m))% used\(pressure)." : ""
+        let memory = Strip.showsMac ? " Memory \(m.percent ?? 0)% used\(pressure)." : ""
         return "\(l.working.int > 0 ? "\(l.working.int) working" : "Nothing running"), \(w > 0 ? Words.plural(w, "new reply", "new replies") : "nothing new"). \(plans.joined(separator: ", ")).\(memory)"
     }
-    static func used(_ m: JSON) -> Int { Int(((m.used.double ?? 0) / max(1, m.total.double ?? 1) * 100).rounded()) }
 }
 
 private enum Alarm { case low, out }
@@ -229,7 +228,7 @@ private struct StripRings: View {
         VStack(spacing: 5) {
             Turn(sessions: l.sessions.list) { s in Doing(s: s, waiting: l.waiting.int) }.frame(width: 20, height: 20).padding(.bottom, 2)
             ForEach(store.plans, id: \.self) { plan($0, l.limits[$0].now.left.double) }
-            if Strip.showsMac { mac(store.now.memory) }
+            if Strip.showsMac { mac(store.full) }
         }
         .padding(.top, 3).padding(.bottom, 9).frame(width: 26).fixedSize()
         .accessibilityElement(children: .ignore).accessibilityLabel("Status: \(Glance.summary(store))").accessibilityAddTraits(.isButton)
@@ -239,10 +238,10 @@ private struct StripRings: View {
         if let left { alarm = left <= 0 ? .out : left < 15 ? .low : nil }
         return Share(color: Look.ai(a), value: left, alarm: alarm) { logo(a).opacity(alarm == .out ? 0.4 : 1) }
     }
-    private func mac(_ m: JSON) -> some View {
-        let level = m.level.str, alarm: Alarm? = level == "critical" ? .out : level == "warning" ? .low : nil
+    private func mac(_ m: Store.Full) -> some View {
+        let level = m.level, alarm: Alarm? = level == "critical" ? .out : level == "warning" ? .low : nil
         let color = alarm == .out ? Color(0xff8078) : alarm == .low ? Color(0xf5b14c) : Color(0xa9a9b1)
-        return Share(color: color, value: Double(Glance.used(m)), alarm: alarm) { Image(systemName: alarm == nil ? "memorychip" : "exclamationmark.triangle.fill").font(.system(size: 9.5, weight: .medium)).foregroundStyle(alarm == nil ? Color(0xc4c4ca) : color) }
+        return Share(color: color, value: Double(m.percent ?? 0), alarm: alarm) { Image(systemName: alarm == nil ? "memorychip" : "exclamationmark.triangle.fill").font(.system(size: 9.5, weight: .medium)).foregroundStyle(alarm == nil ? Color(0xc4c4ca) : color) }
     }
     /// The logos have different margins and weights. These sizes make them look equally large.
     private func logo(_ ai: String) -> some View {

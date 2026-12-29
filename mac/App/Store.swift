@@ -46,7 +46,13 @@ struct Picture: Identifiable { let id: String }
     let state = Feed("settings", "limits", "projects", "chats", "rooms"), live = Feed("live", "chats", "limits", "rooms", "room", "room-message", "settings"), updates = Feed("updates", "settings")
     /// The last minutes of this Mac's memory and network, and the newest reading.
     private(set) var readings: [JSON] = []
-    private(set) var now = JSON.null
+    private(set) var now = JSON.null { didSet {
+        let m = now.memory, f = Full(percent: m.used.double.map { Int(($0 / max(1, m.total.double ?? 1) * 100).rounded()) }, level: m.level.str)
+        if f != full { full = f }
+    } }
+    /// The memory as a whole percentage. What shows only this isn't drawn again for every reading.
+    struct Full: Equatable { var percent: Int?; var level = "" }
+    private(set) var full = Full()
     private(set) var macName = "This Mac"
     var toasts: [Toast] = []
     var picture: Picture?
@@ -100,7 +106,7 @@ struct Picture: Identifiable { let id: String }
             }
         }
         Task { // Only a longer break is worth a word.
-            while true { try? await Task.sleep(for: .seconds(2.5)); if !Bus.shared.online { try? await Task.sleep(for: .seconds(2)); offline = !Bus.shared.online } else { offline = false } }
+            while true { try? await Task.sleep(for: .seconds(2.5)); var off = !Bus.shared.online; if off { try? await Task.sleep(for: .seconds(2)); off = !Bus.shared.online }; if off != offline { offline = off } }
         }
         ready = true
     }

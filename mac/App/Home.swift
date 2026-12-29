@@ -150,15 +150,20 @@ struct Cluster: View {
         VStack(spacing: 0) {
             if width > 800 { HStack(alignment: .top, spacing: 0) { ForEach(Store.order, id: \.self) { Dial(ai: $0) } } } else { Grid { GridRow { Dial(ai: "claude"); Dial(ai: "chatgpt") }; GridRow { Dial(ai: "gemini"); Dial(ai: "grok") } } }
             Rectangle().fill(.white.opacity(0.09)).frame(height: 0.75).padding(.horizontal, 22)
-            Button { store.go(.usage, "mac") } label: {
-                let m = store.now.memory, level = m.level.str
-                HStack(spacing: 24) {
-                    VStack(alignment: .leading, spacing: 3) { Text(store.macName).fontWeight(.semibold); if !level.isEmpty { Text("Pressure \(Words.levels[level] ?? level)").font(.system(size: 12.5)).foregroundStyle(level == "normal" ? Look.ink2 : Look.level(level)) } }
-                    Trace(points: store.series("pressure"), color: Look.level(level)).frame(height: 44).frame(maxWidth: .infinity)
-                    VStack(alignment: .trailing, spacing: 3) { if m.used.has { Text("\(Words.gb(m.used.double)) of \(Int((m.total.double ?? 0) / 1_073_741_824)) GB used").monospacedDigit() }; Flow() }
-                }.padding(.horizontal, 26).padding(.vertical, 15)
-            }.buttonStyle(RowStyle(radius: 26))
+            Button { store.go(.usage, "mac") } label: { MacRow() }.buttonStyle(RowStyle(radius: 26))
         }.foregroundStyle(Look.ink).slab(30)
+    }
+}
+/// A view of its own, because a new reading comes every second or two and only this has to be drawn again for it.
+private struct MacRow: View {
+    @Environment(Store.self) private var store
+    var body: some View {
+        let m = store.now.memory, level = m.level.str
+        HStack(spacing: 24) {
+            VStack(alignment: .leading, spacing: 3) { Text(store.macName).fontWeight(.semibold); if !level.isEmpty { Text("Pressure \(Words.levels[level] ?? level)").font(.system(size: 12.5)).foregroundStyle(level == "normal" ? Look.ink2 : Look.level(level)) } }
+            Trace(points: store.series("pressure"), color: Look.level(level)).frame(height: 44).frame(maxWidth: .infinity)
+            VStack(alignment: .trailing, spacing: 3) { if m.used.has { Text("\(Words.gb(m.used.double)) of \(Int((m.total.double ?? 0) / 1_073_741_824)) GB used").monospacedDigit() }; Flow() }
+        }.padding(.horizontal, 26).padding(.vertical, 15)
     }
 }
 private struct Dial: View {

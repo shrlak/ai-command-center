@@ -14,7 +14,7 @@ struct Island: View {
     @Environment(Store.self) private var store
     @State private var open = false
     var body: some View {
-        let l = store.l, waiting = l.waiting.int, m = store.now.memory, level = m.level.str
+        let l = store.l, waiting = l.waiting.int
         Button { open.toggle() } label: {
             HStack(spacing: 14) {
                 Turn(sessions: l.sessions.list) { s in
@@ -31,9 +31,9 @@ struct Island: View {
                     let left = l.limits[a].now.left.double
                     HStack(spacing: 5) { Gauge(ai: a, left: left, size: 24, busy: store.busy.contains(a)); if width > 1220 || (width > 960 && width <= 1180) { Text(left.map { "\(Int($0))%" } ?? "–").fontWeight(.semibold).monospacedDigit().contentTransition(.numericText()).fixedSize() } }
                 } } }
-                if width > 1340, l.ui.widgetMac != .bool(false), m.used.has {
-                    HStack(spacing: 5) { Image(systemName: level == "normal" || level.isEmpty ? "memorychip" : "exclamationmark.triangle.fill").foregroundStyle(Look.level(level)); Text("\(Int((m.used.double! / max(1, m.total.double ?? 1) * 100).rounded()))%").fontWeight(.semibold).monospacedDigit().fixedSize() }
-                }
+                if width > 1340, l.ui.widgetMac != .bool(false) { let m = store.full; if let n = m.percent {
+                    HStack(spacing: 5) { Image(systemName: m.level == "normal" || m.level.isEmpty ? "memorychip" : "exclamationmark.triangle.fill").foregroundStyle(Look.level(m.level)); Text("\(n)%").fontWeight(.semibold).monospacedDigit().fixedSize() }
+                } }
             }.font(.system(size: 12.5)).padding(.leading, 8).padding(.trailing, 13).frame(height: 38).foregroundStyle(Look.ink).slab(19).contentShape(Capsule())
         }
         .buttonStyle(.plain).accessibilityLabel("Status: \(Glance.summary(store))").help("What’s running and what’s left")
@@ -74,7 +74,7 @@ struct Details: View {
                 let w = Words.ending(l.limits[a])!
                 Button { pick(Route(.usage, a)) } label: { Label("\(Words.name(a)), \(Words.windowTitle(w.label.str) == "Weekly" ? "week" : Words.windowTitle(w.label.str)): \(Words.pace(w)!.replacingOccurrences(of: "At", with: "at", options: .anchored))", systemImage: "clock").font(.system(size: 12)).quiet().frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 10).padding(.vertical, 6) }.buttonStyle(RowStyle())
             }
-            if l.ui.widgetMac != .bool(false), store.now.memory.used.has { Button { pick(Route(.usage, "mac")) } label: { MacLine().padding(.horizontal, 10).padding(.vertical, 8) }.buttonStyle(RowStyle()) }
+            if l.ui.widgetMac != .bool(false), store.full.percent != nil { Button { pick(Route(.usage, "mac")) } label: { MacLine().padding(.horizontal, 10).padding(.vertical, 8) }.buttonStyle(RowStyle()) }
         }.padding(12).foregroundStyle(Look.ink).environment(\.colorScheme, .dark).background { EllipticalGradient(colors: [Color(0x45454b), Color(0x1d1d20), Color(0x0a0a0c)], center: UnitPoint(x: 0.5, y: -0.4), startRadiusFraction: 0, endRadiusFraction: 1.2).ignoresSafeArea() }
     }
     private func line(_ n: String, _ text: String, quiet: Bool = false, _ run: @escaping () -> Void) -> some View {
