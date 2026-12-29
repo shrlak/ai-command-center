@@ -143,7 +143,7 @@ enum Drive {
         var m = nearest(NSPopUpButton.self, s.frame)?.menu
         if m == nil, RunLoop.main.currentMode == .eventTracking, caughtAt == s.label { m = caught }
         caughtAt = s.label
-        if m == nil { caught = nil; if ["MenuButton", "PopUpButton"].contains(s.role) { Eyes.press(s) } else { _ = Eyes.menu(s) }; for _ in 0..<10 where caught == nil || tracking > 0 || RunLoop.main.currentMode == .eventTracking { nudge(); try? await Task.sleep(for: .milliseconds(50)) }; m = caught }
+        if m == nil { caught = nil; if ["MenuButton", "PopUpButton"].contains(s.role) { Eyes.press(s) } else { _ = Eyes.menu(s) }; for _ in 0..<60 where caught == nil { try? await Task.sleep(for: .milliseconds(50)) }; for _ in 0..<40 where tracking > 0 || RunLoop.main.currentMode == .eventTracking { nudge(); try? await Task.sleep(for: .milliseconds(50)) }; m = caught }
         if let m { m.delegate?.menuNeedsUpdate?(m); m.delegate?.menuWillOpen?(m); m.update() }
         return m
     }

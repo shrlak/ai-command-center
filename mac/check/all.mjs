@@ -162,7 +162,7 @@ check('quick question: asked and answered in the small window', async (a) => {
   await a.until(async () => (await chats(a)).length + (await a.api('rooms')).length > n, 'the new chat', 20e3); await a.sees({ role: 'StaticText', value: 'How long is one Mars day?' }); await a.key('escape', [], 'Floating');
 });
 check('widget: there while you’re in another app, gone here and when it’s off', async (a) => {
-  const there = async () => (await a.ask({ do: 'windows' })).windows.some((w) => /widget/.test(w.title)); await a.api('settings', { ui: { widget: true } }); yes(!(await there()), 'it covers the app itself');
+  const there = async () => (await a.ask({ do: 'windows' })).windows.some((w) => /widget/.test(w.title)); await a.api('settings', { ui: { widget: true } }); await a.until(async () => !(await there()), 'the app without it').catch(async (e) => { throw new Error(`${e.message} ${JSON.stringify((await a.ask({ do: 'windows' })).windows.map((w) => `${w.kind} ${w.title}`))}`); });
   await a.ask({ do: 'front', on: false }); await a.until(there, 'the widget'); await a.api('settings', { ui: { widget: false } }); await a.until(async () => !(await there()), 'no widget'); await a.api('settings', { ui: { widget: true } }); await a.until(there, 'the widget again'); await a.ask({ do: 'front', on: true }); await a.until(async () => !(await there()), 'the app in front again');
 });
 
@@ -237,7 +237,7 @@ check('light and dark, wide and narrow', async (a) => {
 });
 
 // ---- Run them ----
-const [rounds = '1', ...words] = process.argv.slice(2), only = words.join(' '), list = checks.filter((c) => c.name.includes(only)), port = Number(process.env.ACC_PORT) || 4873;
+const [rounds = '1', ...words] = process.argv.slice(2), only = words.join(' '), list = checks.filter((c) => only.split('|').some((o) => c.name.includes(o))), port = Number(process.env.ACC_PORT) || 4873;
 let ok = 0, bad = 0;
 for (let n = 1; n <= Number(rounds); n++) {
   let a = await new App(port).start(); const from = Date.now();
