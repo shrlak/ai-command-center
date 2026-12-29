@@ -1,5 +1,5 @@
 // Tells you on the Mac what you would otherwise only see by looking: an AI has answered or asks something, a group is done, a limit runs low or is
-// back, a build failed on GitHub. The Mac app shows it (app/main.mjs). In your quiet hours nothing comes, and afterwards one summary.
+// back, a build failed on GitHub. The Mac app shows it (app/main.mjs). In your quiet hours, and while you’re busy, nothing comes, and afterwards one summary.
 import { MEMBERS, PROVIDERS, settings } from './config.mjs';
 import { kvGet, kvSet } from './db.mjs';
 import { emit, listen } from './events.mjs';
@@ -23,12 +23,16 @@ export function quietNow(list = settings().notify.quiet, now = new Date()) {
     return (r.days.includes(day) && at >= from) || (r.days.includes((day + 6) % 7) && at < to);
   });
 }
+/** The Mac app says until when something in your calendar goes on, and never what it is. After that time it's over, even if the app is gone by then. */
+let busy = 0;
+export const busyUntil = (at) => { busy = at || 0; };
+const hushed = (now = new Date()) => +now < busy || quietNow(settings().notify.quiet, now);
 /** What came while it was quiet: how many of each kind. Kept, so a restart loses nothing. */
 const HELD = 'notices:held';
 const WORDS = { replies: ['new reply', 'new replies'], questions: ['question for you', 'questions for you'], groups: ['group is done', 'groups are done'], limits: ['change to a limit', 'changes to your limits'], github: ['failed build', 'failed builds'], tasks: ['scheduled task', 'scheduled tasks'] };
 function afterQuiet() {
   const held = kvGet(HELD);
-  if (!held || quietNow()) return;
+  if (!held || hushed()) return;
   kvSet(HELD, null);
   const parts = Object.entries(held).map(([k, n]) => `${n} ${WORDS[k][n === 1 ? 0 : 1]}`);
   if (parts.length) emit('notice', { id: 'quiet', title: 'While it was quiet', body: parts.join(', '), to: '#/home/today' });
@@ -37,7 +41,7 @@ function afterQuiet() {
 export function notify(kind, n, count = kind) {
   const s = settings().notify;
   if (!s.on || !s[kind]) return;
-  if (quietNow(s.quiet)) { const held = kvGet(HELD) || {}; held[count] = (held[count] || 0) + 1; kvSet(HELD, held); return; }
+  if (hushed()) { const held = kvGet(HELD) || {}; held[count] = (held[count] || 0) + 1; kvSet(HELD, held); return; }
   emit('notice', n);
 }
 let last = null; // how the Mac took the last one
@@ -129,10 +133,10 @@ export async function lookAtBuilds(now = Date.now()) {
 let summary = null;
 export const summedUp = (fn) => { summary = fn; };
 function daily(now = new Date()) {
-  const { on, daily: at, quiet } = settings().notify, day = now.toDateString();
+  const { on, daily: at } = settings().notify, day = now.toDateString();
   if (!on || !at || !summary || kvGet('notices:daily') === day) return;
   const late = now.getHours() * 60 + now.getMinutes() - minutes(at);
-  if (late < 0 || late > 180 || quietNow(quiet, now)) return;
+  if (late < 0 || late > 180 || hushed(now)) return;
   kvSet('notices:daily', day);
   emit('notice', { id: 'daily', title: 'Since yesterday', body: summary(), to: '#/home/today' });
 }

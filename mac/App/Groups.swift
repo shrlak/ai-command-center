@@ -213,7 +213,7 @@ struct GroupView: View {
             talk(room, running, compare)
             RoomFoot(feed: feed, room: room.put(["messages": .null]), extras: skills ? extras.data : nil, unfinished: !running && !room.again.has && !compare && Rooms.unfinished(room), fresh: side.fresh)
         } else if let e = feed.error {
-            Empty(icon: "exclamationmark.triangle", title: "This group can’t be shown", text: e) { Button("Try again") { Task { await feed.load() } }.buttonStyle(.pill); if side.two { Button("Close this side", action: side.close).buttonStyle(.pill) } }
+            Empty(icon: "exclamationmark.triangle", title: "This group can’t be shown", text: e) { Button("Try again") { Task { await feed.load() } }.buttonStyle(.pill); if side.two { Button(side.closing, action: side.close).buttonStyle(.pill) } }
         } else {
             ThreadHead(back: back, backName: "All groups") { Color.clear.frame(height: 1) } tools: { if side.two { SideButton(side: side) } }
             Waiting(rows: 5, bubbles: true).padding(18).frame(maxWidth: 780, maxHeight: .infinity, alignment: .bottom)
@@ -225,6 +225,7 @@ struct GroupView: View {
         return ThreadHead(back: back, backName: "All groups") {
             Button(action: toggle) { HeadName(title: room.title.str, text: text) { GroupAvatar(ais: Rooms.ais(room), size: 40) }.contentShape(Rectangle()) }.buttonStyle(.plain).accessibilityHint("Group details")
         } tools: {
+            SumUp(room: room)
             if !side.two { SideButton(side: side) }
             Button(action: toggle) { Image(systemName: "info.circle") }.buttonStyle(Round(on: info)).help("Group details").accessibilityLabel("Group details").accessibilityValue(info ? "Open" : "Closed")
             if side.two { SideButton(side: side) }

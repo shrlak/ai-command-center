@@ -4,36 +4,82 @@ import SwiftUI
 
 /// Who is asked, and the chat the answers come from.
 @Observable final class QuickAsk {
-    static let all = Store.order + ["group"]
+    static let all = ["auto"] + Store.order + ["group"]
     private(set) var who = QuickAsk.last()
     private(set) var id: String?
     private(set) var feed: RoomFeed?
     private(set) var round = 0
     @ObservationIgnored private var used = Date.now
+    /// With “Automatic” it's the one with the most left right now. Once you've asked, it stays the one that answered.
+    private var chosen: String?
     var group: Bool { who == "group" }
+    var auto: Bool { who == "auto" }
+    var ai: String? { auto ? chosen ?? Auto.pick(Store.shared.s)?.ai : who }
     private static func last() -> String { let v = UserDefaults.standard.string(forKey: "quickAi") ?? ""; return all.contains(v) ? v : "claude" }
 
     func choose(_ v: String) { who = v; UserDefaults.standard.set(v, forKey: "quickAi"); clear(); Quick.shared.focus() }
     func anew() { clear(); round += 1; Quick.shared.focus() }
     /// Ten minutes after your last question the window starts over.
     func wake() { if Date.now.timeIntervalSince(used) > 600 { clear() } }
-    private func clear() { id = nil; feed = nil }
+    private func clear() { id = nil; feed = nil; chosen = nil }
     func send(_ text: String, _ files: [String]) async throws {
         used = .now
         if let feed { try await feed.say(["text": text, "files": files]); return }
-        let ai = who
+        let mine = who
         var state = Store.shared.s
         if !state.setup.has { state = try await API.call("state") }
         let setup = state.setup
+        guard let ai = auto ? Auto.pick(state)?.ai : who else { throw Trouble(Auto.nobody(state)) }
         var body: [String: Any] = ["text": text, "files": files]
         if group { let last = setup.any as? [String: Any] ?? [:]; body.merge(last) { mine, _ in mine } }
-        else {
-            let known = setup.seats.list.first(where: { $0.provider.str == ai }), seat: Any = known?.any ?? Seat.blank(ai).body
-            body["seats"] = [seat]; body["lead"] = ai; body["places"] = [Any](); body["one"] = true
-        }
+        else { body.merge(QuickAsk.alone(ai, setup)) { $1 } }
         let new = try await API.call("rooms", body)
-        guard who == ai else { return }
-        id = new["id"].str; feed = RoomFeed(new["id"].str)
+        guard who == mine else { return }
+        chosen = ai; id = new["id"].str; feed = RoomFeed(new["id"].str)
+    }
+    /// A chat with just this one, with the model it had in your last group. Shortcuts asks the same way.
+    static func alone(_ ai: String, _ setup: JSON) -> [String: Any] {
+        let known = setup.seats.list.first(where: { $0.provider.str == ai }), seat: Any = known?.any ?? Seat.blank(ai).body
+        return ["seats": [seat], "lead": ai, "places": [Any](), "one": true]
+    }
+}
+
+/// Who answers when you leave the choice to the app. The rules, in this order:
+/// 1. Only an AI that's ready can answer: never one whose tool is missing, signed out or broken.
+/// 2. Of an AI's known limits the tightest one counts, because that's the one that stops it. With 80% of the 5 hours and 5% of the week left, it has 5%.
+///    A limit that has reset since it was last read isn't known.
+/// 3. An AI with a limit that's used up never answers.
+/// 4. The one with the most left answers. If two have the same, it's the one that comes first in the app.
+/// 5. An AI without a known limit comes last: it answers only if there's no other one.
+enum Auto {
+    struct Pick: Equatable { let ai: String, left: Int? }
+    /// state: what the engine says about the AIs. Nothing else plays a part.
+    static func pick(_ state: JSON) -> Pick? {
+        var best: Pick?, unknown: Pick?
+        for ai in Store.order where ready(state, ai) {
+            guard let left = tightest(state.providers[ai].limits)?.left.int else { unknown = unknown ?? Pick(ai: ai, left: nil); continue }
+            if left > best?.left ?? 0 { best = Pick(ai: ai, left: left) }
+        }
+        return best ?? unknown
+    }
+    static func tightest(_ limits: JSON) -> JSON? { let w = Words.windows(limits); return [w.short, w.long].compactMap { $0 }.min { $0.left.int < $1.left.int } }
+    private static func ready(_ state: JSON, _ ai: String) -> Bool { state.providers[ai].status.state.str == "ready" }
+
+    /// "Claude, 64% left"
+    static func words(_ state: JSON, _ ai: String) -> String { "\(Words.name(ai)), " + (tightest(state.providers[ai].limits).map { "\($0.left.int)% left" } ?? "limit not known yet") }
+    /// Why nobody can answer, and which one is back first. An AI is back once the last of its used-up limits has reset.
+    static func nobody(_ state: JSON) -> String {
+        guard Store.order.contains(where: { ready(state, $0) }) else {
+            let looking = Store.order.contains { let s = state.providers[$0].status.state.str; return s.isEmpty || s == "checking" }
+            return looking ? "The app is still looking which AIs are ready. Try again in a moment." : "None of your AIs is ready. See Settings, AIs."
+        }
+        var first: (ai: String, at: Date)?
+        for ai in Store.order where ready(state, ai) {
+            let w = Words.windows(state.providers[ai].limits), empty = [w.short, w.long].compactMap { $0 }.filter { $0.left.int <= 0 }
+            guard let at = empty.compactMap({ $0.resetsAt.date }).max(), at < first?.at ?? .distantFuture else { continue }
+            first = (ai, at)
+        }
+        return "The limits of all your AIs are used up." + (first.map { " \(Words.name($0.ai)) is back \(Words.atTime($0.at))." } ?? "")
     }
 }
 
@@ -47,7 +93,7 @@ final class Quick: NSObject, NSWindowDelegate {
 
     func toggle() { if isOpen { close() } else { show() } }
     /// On the display where the pointer is, a little above the middle.
-    private func show() {
+    func show() {
         guard Store.shared.ready else { return }
         let p = panel ?? make(); panel = p; ask.wake()
         let d = NSScreen.screens.first(where: { NSMouseInRect(NSEvent.mouseLocation, $0.frame, false) }) ?? NSScreen.main
@@ -73,7 +119,7 @@ final class Quick: NSObject, NSWindowDelegate {
         for s in v.subviews { if let t = field(s) { return t } }
         return nil
     }
-    /// Escape puts it away. Command 1 to 5 pick who answers.
+    /// Escape puts it away. Command 1 to 6 pick who answers.
     private func key(_ e: NSEvent) -> Bool {
         let mods = e.modifierFlags.intersection([.command, .control, .option, .shift]), typed = e.charactersIgnoringModifiers ?? ""
         if e.keyCode == 53, mods.isEmpty { if (panel?.firstResponder as? NSTextView)?.hasMarkedText() == true { return false }; close(); return true }
@@ -96,18 +142,21 @@ final class Quick: NSObject, NSWindowDelegate {
 struct QuickView: View {
     let ask: QuickAsk
     @Environment(Store.self) private var store
-    private var name: String { Words.name(ask.who) }
-    private var options: [Choice<String>] { Store.order.map { Choice($0, Words.name($0), ai: $0) } + [Choice("group", "Group", icon: "bubble.left.and.bubble.right")] }
+    private var name: String { ask.ai.map(Words.name) ?? "an AI" }
+    /// Set if “Automatic” finds nobody who can answer.
+    private var nobody: String? { ask.auto && ask.ai == nil ? Auto.nobody(store.s) : nil }
+    private var options: [Choice<String>] { [Choice("auto", "Automatic", icon: "wand.and.stars")] + Store.order.map { Choice($0, Words.name($0), ai: $0) } + [Choice("group", "Group", icon: "bubble.left.and.bubble.right")] }
     var body: some View {
-        let state = ask.group ? "" : store.ai(ask.who).status.state.str, off = !state.isEmpty && state != "ready" && state != "checking"
+        let state = ask.group || ask.auto ? "" : store.ai(ask.who).status.state.str, off = !state.isEmpty && state != "ready" && state != "checking"
         VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 8) {
-                Segments("Who answers", ask.who, options) { ask.choose($0) }
+                Segments("Who answers", ask.who, options, snug: true) { ask.choose($0) }
                 Color.clear.frame(height: 30).contentShape(Rectangle()).gesture(WindowDragGesture())
                 Button { Quick.shared.close() } label: { Image(systemName: "xmark") }.buttonStyle(Round(size: 28)).help("Close (Esc)").accessibilityLabel("Close")
             }
             if let feed = ask.feed { QuickAnswer(feed: feed).id(ask.id) }
-            composer(off ? "\(name) isn’t set up yet. See Settings, AIs." : nil).id(ask.round).padding(.vertical, 4)
+            CaptureNotes()
+            composer(off ? "\(name) isn’t set up yet. See Settings, AIs." : nobody).id(ask.round).padding(.vertical, 4)
             foot(off ? "\(name) isn’t set up yet" : left)
         }
         .padding(.horizontal, 12).padding(.vertical, 10).frame(width: Quick.width).fixedSize(horizontal: false, vertical: true)
@@ -118,7 +167,7 @@ struct QuickView: View {
     }
     private func composer(_ hold: String?) -> some View {
         let hint = ask.feed != nil ? "Ask more" : ask.group ? "What should they work on?" : "Ask \(name)"
-        return Composer(placeholder: hint, draft: "quick", running: running, stopLabel: "Stop", hold: hold, autofocus: true, onStop: { stop() }, onSend: { t, f in try await ask.send(t, f) })
+        return Composer(placeholder: hint, draft: "quick", running: running, stopLabel: "Stop", hold: hold, autofocus: true, onStop: { stop() }, onSend: { t, f in try await ask.send(Capture.shared.with(t), f); Capture.shared.drop() }) { CaptureButton() }
     }
     private func foot(_ text: String) -> some View {
         HStack(spacing: 14) {
@@ -128,7 +177,7 @@ struct QuickView: View {
         }.font(.system(size: 12.5)).frame(minHeight: 24).padding(.horizontal, 8)
     }
     private var running: Bool { guard let id = ask.id else { return false }; return store.l.sessions.list.contains { $0.kind.str == "group" && $0["id"].str == id } }
-    private var left: String { guard !ask.group else { return "" }; let w = Words.windows(store.ai(ask.who).limits), n = (w.short ?? w.long)?.left.double; return n.map { "\(Int($0))% left" } ?? "" }
+    private var left: String { guard !ask.group else { return "" }; if ask.auto { return nobody ?? ask.ai.map { "Automatic: \(Auto.words(store.s, $0))" } ?? "" }; let w = Words.windows(store.ai(ask.who).limits), n = (w.short ?? w.long)?.left.double; return n.map { "\(Int($0))% left" } ?? "" }
     private func stop() { guard let id = ask.id else { return }; Task { _ = try? await API.call("room/stop", ["id": id]) } }
 }
 
@@ -144,7 +193,7 @@ private struct QuickAnswer: View {
         }.padding(.horizontal, 8).padding(.top, 6).padding(.bottom, 8).frame(maxWidth: .infinity, alignment: .leading).accessibilityElement(children: .contain).accessibilityLabel("Answer").task { await feed.follow() }
     }
     private func talk(_ room: JSON) -> some View {
-        let all = room.messages.list, i = all.lastIndex(where: { $0.author.str == "you" }), mine = i.map { Attached.apart(all[$0].text.str).text } ?? "", from = i.map { $0 + 1 } ?? 0
+        let all = room.messages.list, i = all.lastIndex(where: { $0.author.str == "you" }), mine = i.map { Capture.bare(Attached.apart(all[$0].text.str).text) } ?? "", from = i.map { $0 + 1 } ?? 0
         let after: [JSON] = all[from...].filter { $0.author.str != "you" && $0.stage.str != "pass" }
         let group = room.seats.list.count > 1, busy = room.status.str == "running", final = group ? after.last(where: { $0.kind.str == "final" }) : nil
         return VStack(alignment: .leading, spacing: 8) {

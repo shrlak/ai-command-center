@@ -89,6 +89,7 @@ private struct GeneralPane: View {
                 Setting("Appearance") { Segments("Appearance", look ?? appearance, [Choice("auto", "Auto"), Choice("light", "Light"), Choice("dark", "Dark")]) { show($0) } }
                 Setting("Open at login", "Starts with your Mac, so the widget is always there") { Switch("Open at login", login) { System.shared.openAtLogin = $0; login = System.shared.openAtLogin } }
                 QuickKeys()
+                Setting("Find chats with Spotlight", "⌘Space also finds your chats and groups, by title, project and last message") { Switch("Find chats with Spotlight", Spotlight.shared.on) { Spotlight.shared.turn($0) } }
             }
             Inset("Your data", foot: "Chats, settings and tokens stay in that folder. What you write goes to the AIs in that chat or group, through their own apps, signed in as you.") { Setting("Stored on this computer only", s.dataDir.str).textSelection(.enabled) }
         }
@@ -104,7 +105,7 @@ private struct QuickKeys: View {
     @State private var refused: String?
     var body: some View {
         let now = store.settings.ui.quick.str, name = QuickKeys.keys.first { $0.id == now }?.name ?? now, taken = !now.isEmpty && System.shared.quickRefused
-        Setting("Quick question", refused.map { "Another app already uses \($0). Pick different keys." } ?? (taken ? "Another app already uses \(name). Pick different keys." : "These keys open a small window over any app, where you ask an AI")) {
+        Setting("Quick question", refused.map { "Another app already uses \($0). Pick different keys." } ?? (taken ? "Another app already uses \(name). Pick different keys." : "These keys open a small window over any app, where you ask an AI. For words you selected, right-click them and choose Services, Ask AI Command Center")) {
             HStack(spacing: 8) {
                 if taken || refused != nil { Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(Look.amber).accessibilityHidden(true) }
                 Pop("Keys for a quick question", now, QuickKeys.keys) { k in

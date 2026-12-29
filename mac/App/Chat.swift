@@ -88,6 +88,8 @@ struct ChatView: View {
     @State private var width: CGFloat = 800
     @State private var held = false
     @State private var handing = false
+    /// How many files were changed in this chat.
+    @State private var changed = Feed("chats")
     /// The window that shows how a chat at chatgpt.com starts to listen.
     @State private var linking = false
     /// The menus show your choice at once, without waiting for the engine.
@@ -98,13 +100,14 @@ struct ChatView: View {
     var body: some View {
         ZStack {
             if talk.d == nil, let e = talk.feed.error {
-                Empty(icon: "exclamationmark.triangle", title: "This chat can’t be shown", text: e) { Button("Try again") { Task { await talk.reload() } }.buttonStyle(.pill); if side.two { Button("Close this side", action: side.close).buttonStyle(.pill) } }
+                Empty(icon: "exclamationmark.triangle", title: "This chat can’t be shown", text: e) { Button("Try again") { Task { await talk.reload() } }.buttonStyle(.pill); if side.two { Button(side.closing, action: side.close).buttonStyle(.pill) } }
             } else { page }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity).onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
         .modifier(InFront(id: id, there: talk.d != nil))
         .task(id: id) { await talk.follow(id) }.onChange(of: talk.feed.data, initial: true) { talk.take() }
         .task(id: knows) { await extras.follow(knows ? "extras" : nil) }.onChange(of: extras.data, initial: true) { skills = Skills.of(extras.data, [ai]) }
+        .task(id: id) { await changed.follow(Changes.path(id, count: true)) }
         .sheet(isPresented: $linking) { Listen(id: id, ear: talk.d?.ear ?? .null) }
         .sheet(isPresented: $handing) { HandOver(chat: c) { to in side.open(.chat(to)) } }
     }
@@ -145,8 +148,10 @@ struct ChatView: View {
         } tools: {
             if c.has {
                 let pinned = c.pinned.isTrue, done = c.status.str == "done"
+                if width > 460 { SumUp(chat: c, messages: talk.messages) }
                 if !side.two { SideButton(side: side) }
                 Button { handing = true } label: { Image(systemName: "arrow.right.to.line") }.buttonStyle(.round).help("Hand to another AI or a group").accessibilityLabel("Hand to another AI or a group")
+                if let n = changed.data?["count"].int, n > 0 { ChangesButton(id: id, ai: ai, files: n) }
                 Button { store.call("chat/mark", ["id": id, "pinned": !pinned]) } label: { Image(systemName: pinned ? "pin.fill" : "pin") }.buttonStyle(Round(on: pinned)).help(pinned ? "Unpin chat" : "Pin chat").accessibilityLabel(pinned ? "Unpin chat" : "Pin chat").accessibilityAddTraits(pinned ? .isSelected : [])
                 if width > 620 { Button { mark(!done) } label: { Label(done ? "Not done" : "Mark as done", systemImage: "checkmark").labelStyle(Tight()) }.buttonStyle(.pill).fixedSize().padding(.leading, 4) }
                 else { Button { mark(!done) } label: { Image(systemName: "checkmark") }.buttonStyle(Round(on: done)).help(done ? "Not done" : "Mark as done").accessibilityLabel(done ? "Not done" : "Mark as done") }

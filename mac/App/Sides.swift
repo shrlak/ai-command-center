@@ -73,6 +73,8 @@ import UniformTypeIdentifiers
         guard let l = left else { Store.shared.toast("Open a chat first. The second one then goes next to it."); return }
         if right != nil { close(!two || on == .left ? .right : .left) } else { go(l, SidesState.pick) }
     }
+    /// The chat on the side you're in gets a window of its own.
+    fileprivate func apart() { if let r = (active == .right ? right : nil).flatMap(Route.init(spot:)) ?? left.flatMap(Route.init(spot:)) { Windows.shared.open(r) } }
     /// A chat was dropped on this half. The one that was there makes room, or they change places.
     fileprivate func drop(_ route: Route, on half: Half) {
         guard let s = SidesState.spot(route) else { return }
@@ -109,7 +111,7 @@ struct Sides<List: View>: View {
         }
         .padding(.horizontal, 12).padding(.bottom, 12)
         .onChange(of: narrow, initial: true) { if s.wide == narrow { s.wide = !narrow } }
-        .onReceive(NotificationCenter.default.publisher(for: .split)) { _ in s.split() }
+        .onReceive(NotificationCenter.default.publisher(for: .split)) { _ in s.split() }.onReceive(NotificationCenter.default.publisher(for: .apart)) { _ in s.apart() }
     }
 }
 

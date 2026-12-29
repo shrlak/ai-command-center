@@ -5,6 +5,7 @@ import { randomUUID } from 'node:crypto';
 import * as again from './again.mjs';
 import * as attach from './attach.mjs';
 import * as appUpdate from './app-update.mjs';
+import { changes } from './changes.mjs';
 import { inUse, providerBin } from './cli.mjs';
 import { DATA_DIR, IMPORT_DIR, MAY, MEMBERS, PROVIDERS, publicSettings, saveSettings, settings } from './config.mjs';
 import { cancelDuet, connectDuet, duetChats, duetSync, forgetDuet, quietDuet, renewDuet, startDuet, thisIsDuet } from './duet.mjs';
@@ -19,7 +20,7 @@ import { extras } from './extras.mjs';
 import { lookAgain, startLive, syncState } from './live.mjs';
 import * as mail from './mailbox.mjs';
 import { setUpSite, site, startSite, turnOffSite, wakeSite } from './site.mjs';
-import { lastShown, startNotices } from './notices.mjs';
+import { busyUntil, lastShown, startNotices } from './notices.mjs';
 import * as places from './places.mjs';
 import { tidyCopies } from './access.mjs';
 import * as projects from './projects.mjs';
@@ -145,6 +146,7 @@ const routes = {
     return r;
   },
   'GET /api/chat': ({ query }) => ({ ...need(getChat(query.id, { before: query.before ? +query.before : undefined }), 'This chat no longer exists.'), ...(!query.before && go.continued(query.id)) }),
+  'GET /api/changes': async ({ query }) => need(await changes(query.id, { count: !!query.count }), 'This chat no longer exists.'),
   'POST /api/chat/say': ({ body }) => go.say(body.id, withFiles(body.text, body.files), { may: body.may, fresh: body.fresh === true }),
   'POST /api/chat/hand': ({ body }) => go.handOver(String(body.id), body.to, body.text),
   'POST /api/chat/may': ({ body }) => { go.allow(body.id, body.may); emit('chats'); return {}; },
@@ -162,6 +164,7 @@ const routes = {
   'POST /api/room/say': ({ body }) => { rooms.say(body.id, withFiles(body.text, body.files)); return {}; },
   'POST /api/room/keep': ({ body }) => ({ id: rooms.keepOne(String(body.id), provider(body.provider)) }),
   'POST /api/attach/drop': ({ body }) => { attach.drop(body.path); return {}; },
+  'POST /api/busy': ({ body }) => { need(body.until === null || Number.isFinite(body.until), 'Say until when, as a time.'); busyUntil(body.until); return {}; },
   'GET /api/schedule': () => schedule.listSchedule(),
   'POST /api/schedule': ({ body }) => ({ id: schedule.addTask({ ...body, text: withFiles(body.text, body.files) }) }),
   'POST /api/schedule/when': ({ body }) => { schedule.moveTask(body.id, body.when); return {}; },

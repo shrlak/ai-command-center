@@ -18,16 +18,21 @@ final class Main: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuItemV
         else { begin(quietly) }
     }
     private func begin(_ quietly: Bool) {
-        System.shared.start()
+        System.shared.start(); Capture.shared.start()
         // After an update that went in by itself it's as it was before: the same page, or only the widget.
         if !Drive.on, let was = System.shared.cameBack() { if let page = was.page { comeBack(page, full: was.full) } } else if !quietly { open() }
-        Task { await run() }
+        Task { await run(quietly) }
     }
-    private func run() async {
-        do { try await Engine.shared.start(); store.begin(); Snapshot.start(); Drive.start() }
+    private func run(_ quietly: Bool = false) async {
+        do { try await Engine.shared.start(); store.begin(); Agenda.shared.start(); Snapshot.start(); Drive.start(); Spotlight.shared.start(); if !quietly { Windows.shared.comeBack() } }
         catch { store.problem = error.localizedDescription; if Snapshot.folder != nil { print("failed: \(error.localizedDescription)"); NSApp.terminate(nil) } else { open() } }
     }
     func applicationShouldHandleReopen(_ a: NSApplication, hasVisibleWindows: Bool) -> Bool { open(); return false }
+    /// A chat you picked in Spotlight.
+    func application(_ a: NSApplication, continue activity: NSUserActivity, restorationHandler: @escaping ([any NSUserActivityRestoring]) -> Void) -> Bool {
+        guard let to = Spotlight.route(activity) else { return false }
+        System.shared.open(to); return true
+    }
     func applicationShouldTerminateAfterLastWindowClosed(_ a: NSApplication) -> Bool { false }
     func applicationWillTerminate(_ n: Notification) { System.shared.leaving(); Engine.shared.stop() }
     func applicationSupportsSecureRestorableState(_ a: NSApplication) -> Bool { true }
@@ -39,7 +44,7 @@ final class Main: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuItemV
         if let to { store.go(to) }
         if w.isMiniaturized { w.deminiaturize(nil) }
         // Also when you clicked the widget while another app was in front.
-        NSApp.activate(ignoringOtherApps: true); w.makeKeyAndOrderFront(nil)
+        NSApp.activate(ignoringOtherApps: true); w.makeKeyAndOrderFront(nil); Windows.shared.leave(); Windows.shared.comeBack()
     }
     private func ready() -> NSWindow { if let window { return window }; let w = Main.window(); w.delegate = self; window = w; return w }
     /// Shows the window without coming to the front.
@@ -62,7 +67,7 @@ final class Main: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuItemV
     // The three buttons stand in the middle of the header, and stay there while the window changes.
     func windowDidResize(_ n: Notification) { window.map(Lights.place) }
     func windowDidExitFullScreen(_ n: Notification) { window.map(Lights.place); if closing { closing = false; window?.orderOut(nil) }; System.shared.arrange() }
-    func windowDidBecomeKey(_ n: Notification) { window.map(Lights.place); System.shared.arrange() }
+    func windowDidBecomeKey(_ n: Notification) { window.map(Lights.place); Windows.shared.leave(); System.shared.arrange() }
     func windowDidResignKey(_ n: Notification) { window.map(Lights.place); System.shared.arrange() }
     // The widget steps aside on the display where this window is in front, and the engine works less when nobody can see it.
     func windowDidMiniaturize(_ n: Notification) { System.shared.arrange() }
@@ -76,7 +81,7 @@ final class Main: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuItemV
     }
     private final class Run { let go: () -> Void; init(_ go: @escaping () -> Void) { self.go = go } }
     @objc private func menu(_ i: NSMenuItem) { (i.representedObject as? Run)?.go() }
-    func validateMenuItem(_ i: NSMenuItem) -> Bool { if i.title == "Back" { return store.canGoBack }; if i.title == "Show Widget" { i.state = store.l.ui.widget.isTrue ? .on : .off }; return true }
+    func validateMenuItem(_ i: NSMenuItem) -> Bool { if i.title == "Back" { return store.canGoBack }; if i.title == "Open Chat in a New Window" { return Windows.shared.front == nil && window?.isVisible == true && store.route.spot != nil }; if i.title == "Show Widget" { i.state = store.l.ui.widget.isTrue ? .on : .off }; return true }
     private lazy var question = item("Quick Question") { Quick.shared.toggle() }
     private lazy var restart = item("Restart to Update") { [self] in store.call("updates/restart", ["on": true]) }
     /// The keys for a quick question stand in the menu if they work, and a new version shows up there once it's ready.
@@ -102,7 +107,7 @@ final class Main: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuItemV
         main.items = [
             sub("AI Command Center", [own("About AI Command Center", #selector(NSApplication.orderFrontStandardAboutPanel(_:))), item("Check for Updates…") { [self] in open(Route(.settings, "updates", ["check": "now"])) }, restart, line(), item("Settings…", ",") { [self] in open(Route(.settings)) }, line(),
                 own("Hide AI Command Center", #selector(NSApplication.hide(_:)), "h"), own("Hide Others", #selector(NSApplication.hideOtherApplications(_:)), "h", [.command, .option]), own("Show All", #selector(NSApplication.unhideAllApplications(_:))), line(), own("Quit AI Command Center", #selector(NSApplication.terminate(_:)), "q")]),
-            sub("File", [item("New Group", "n") { [self] in open(Route(.groups, "new")) }, question, item("Connect or Import Chats…") { [self] in open(Route(.settings, "sync")) }, line(), own("Close", #selector(NSWindow.performClose(_:)), "w")]),
+            sub("File", [item("New Group", "n") { [self] in open(Route(.groups, "new")) }, question, item("Open Chat in a New Window", "n", [.command, .shift]) { NotificationCenter.default.post(name: .apart, object: nil) }, item("Connect or Import Chats…") { [self] in open(Route(.settings, "sync")) }, line(), own("Close", #selector(NSWindow.performClose(_:)), "w")]),
             sub("Edit", [own("Undo", Selector(("undo:")), "z"), own("Redo", Selector(("redo:")), "z", [.command, .shift]), line(), own("Cut", #selector(NSText.cut(_:)), "x"), own("Copy", #selector(NSText.copy(_:)), "c"), own("Paste", #selector(NSText.paste(_:)), "v"), own("Paste and Match Style", #selector(NSTextView.pasteAsPlainText(_:)), "v", [.command, .option, .shift]), own("Select All", #selector(NSText.selectAll(_:)), "a"), line(), item("Find in Chats…", "f") { [self] in find() }]),
             sub("View", all.enumerated().map { n, s in item(s.title, "\(n + 1)") { [self] in open(nil); store.tab(s) } } + [line(), item("Back", "[") { [self] in store.back() }, item("Split Screen", "\\") { [self] in split() }, item("Show Widget") { [self] in store.set(["ui": ["widget": !store.l.ui.widget.isTrue]]) }, line(), own("Enter Full Screen", #selector(NSWindow.toggleFullScreen(_:)), "f", [.command, .control])]),
             sub("Window", [own("Minimize", #selector(NSWindow.performMiniaturize(_:)), "m"), own("Zoom", #selector(NSWindow.performZoom(_:))), line(), item("AI Command Center", "0") { [self] in open() }]),
@@ -126,15 +131,16 @@ enum Lights {
 struct Root: View {
     @Environment(Store.self) private var store
     var body: some View {
-        @Bindable var store = store
+        // Messages and pictures show in the window you're in.
+        let here = Windows.shared.front == nil
         ZStack(alignment: .top) {
             Look.bg.overlay(alignment: .top) { EllipticalGradient(colors: [Look.lamp, Look.lamp.opacity(0)], center: UnitPoint(x: 0.5, y: -0.1), startRadiusFraction: 0, endRadiusFraction: 0.75).frame(height: 760) }.ignoresSafeArea()
             if let p = store.problem { Empty(icon: "exclamationmark.triangle", title: "AI Command Center couldn’t start", text: p) { Button("Quit") { NSApp.terminate(nil) }.buttonStyle(.pill) } }
             else if store.ready { Pages().padding(.top, Lights.height) }
             Header()
         }
-        .overlay(alignment: .bottom) { VStack(spacing: 8) { ForEach(store.toasts) { t in ToastView(t: t).transition(.move(edge: .bottom).combined(with: .opacity)) } }.padding(.bottom, 26) }
-        .sheet(item: $store.picture) { p in PictureView(path: p.id) }
+        .overlay(alignment: .bottom) { if here { Toasts() } }
+        .sheet(item: Binding<Picture?> { here ? store.picture : nil } set: { store.picture = $0 }) { p in PictureView(path: p.id) }
         .font(.system(size: 13.5)).foregroundStyle(Look.ink).tint(Look.blue).preferredColorScheme(scheme).ignoresSafeArea()
     }
     private var scheme: ColorScheme? { switch store.settings.ui.appearance.str { case "light": .light; case "dark": .dark; default: nil } }
@@ -161,7 +167,7 @@ private struct Pages: View {
         }
     }
 }
-private struct ToastView: View {
+struct ToastView: View {
     let t: Toast
     @Environment(Store.self) private var store
     var body: some View {

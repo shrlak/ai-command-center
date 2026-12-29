@@ -323,9 +323,11 @@ private struct Row<Face: View, Below: View>: View {
         return parts.filter { !$0.isEmpty }.joined(separator: ", ")
     }
 }
+/// A row can be dragged onto a side, and a right click opens it in a window of its own.
 struct Dragged: ViewModifier {
     let on: Bool, hash: String, title: String
-    func body(content: Content) -> some View {
+    func body(content: Content) -> some View { row(content).contextMenu { OpenApart(hash: hash) } }
+    @ViewBuilder private func row(_ content: Content) -> some View {
         if on { content.draggable(hash) { Text(title).fontWeight(.medium).lineLimit(1).foregroundStyle(Look.ink).padding(.horizontal, 14).padding(.vertical, 8).background(Look.face1, in: Capsule()) } } else { content }
     }
 }

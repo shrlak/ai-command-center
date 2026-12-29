@@ -187,6 +187,10 @@ async function play(id, sid, cwd, newest) {
     p = await page(from);
   }
 }
+/** Every step of a chat, one after the other, without keeping any. */
+export async function replay(sid, cwd, each) {
+  for (let from = 0, p; (p = await ask(PLAY, { sessionId: sid, cwd, offset: from, limit: PAGE }))?.updates?.length; from += p.updates.length) { p.updates.forEach(each); if (!p.hasMore) return; await breathe(); }
+}
 /** Puts what was played back in the place of what the app had from that turn on. */
 function replace(id, messages, first) {
   // What you sent again was in the old Grok's file under another name. It's the same turn, so its first try stays out here too.

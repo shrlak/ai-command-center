@@ -46,7 +46,7 @@ struct Line<Face: View, End: View>: View {
     }
 }
 struct Clock: View { let at: Date?; var color = Look.ink3; var body: some View { TimelineView(.everyMinute) { _ in Text(Words.ago(at)).font(.system(size: 12)).monospacedDigit().foregroundStyle(color).lineLimit(1).fixedSize() } } }
-struct ChatLine: View { let c: JSON; var body: some View { Line(title: c.title.str, text: Mark.plain(c.lastText.str), lines: 2) { Store.shared.go(.chat(c["id"].str)) } face: { Avatar(ai: Words.face(c), size: 34) } end: { Clock(at: c.updatedAt.date) } } }
+struct ChatLine: View { let c: JSON; var body: some View { Line(title: c.title.str, text: Mark.plain(c.lastText.str), lines: 2) { Store.shared.go(.chat(c["id"].str)) } face: { Avatar(ai: Words.face(c), size: 34) } end: { Clock(at: c.updatedAt.date) }.contextMenu { OpenApart(hash: Route.chat(c["id"].str).hash) } } }
 
 struct HomePage: View {
     @Environment(Store.self) private var store

@@ -69,9 +69,10 @@ import UserNotifications
     }
 
     // ---- Windows ----
-    func open(_ to: Route?) { Main.shared?.open(to) }
+    /// A chat that has a window of its own opens there.
+    func open(_ to: Route?) { if let to, Windows.shared.forward(to) { return }; Main.shared?.open(to) }
     /// The main window is what you're looking at.
-    var inFront: Bool { guard NSApp.isActive || Drive.on, !Quick.shared.isKey, let w = Main.shared?.window else { return false }; return w.isVisible && !w.isMiniaturized }
+    var inFront: Bool { guard NSApp.isActive || Drive.on, !Quick.shared.isKey, Windows.shared.front == nil, let w = Main.shared?.window else { return false }; return w.isVisible && !w.isMiniaturized }
     /// After anything about the windows, the displays or the settings has changed. Several changes in a row count once.
     func arrange() {
         guard started, !arranging else { return }
@@ -82,7 +83,7 @@ import UserNotifications
         let w = Main.shared?.window, seen = w.map { $0.isVisible && ($0.occlusionState.contains(.visible) || Drive.on) } ?? false, on = live.has && live.ui.widget != .bool(false)
         Widgets.shared.show(on, hidden: inFront ? w?.screen : nil)
         // The engine looks around less often when nobody is watching.
-        Bus.shared.watch(seen ? "main" : on || Quick.shared.isOpen || Engine.shared.borrowed || !live.has ? "widget" : nil)
+        Bus.shared.watch(seen || Windows.shared.seen ? "main" : on || Quick.shared.isOpen || Engine.shared.borrowed || !live.has ? "widget" : nil)
     }
 
     // ---- Opens at login ----
@@ -110,7 +111,7 @@ import UserNotifications
     // ---- Notifications ----
     func testNotice() async -> String? { if Drive.on { return nil }; return await notices.show(JSON(["id": "test", "title": "Notifications work", "body": "This is how AI Command Center tells you that an answer is ready.", "to": "#/home"] as [String: Any])) }
     /// The page that shows this is in front right now.
-    func looking(_ to: String) -> Bool { guard inFront, let r = Route(to) else { return false }; let now = Store.shared.route; return now.section == r.section && now.id == r.id }
+    func looking(_ to: String) -> Bool { guard let r = Route(to) else { return false }; if Windows.shared.looking(r) { return true }; guard inFront else { return false }; let now = Store.shared.route; return now.section == r.section && now.id == r.id }
 
     // ---- A new version of the app ----
     /// Starts the new version's installer. It waits until this app has quit, exchanges the two, and opens the new one if asked to: "open", or "quiet" for behind everything else.

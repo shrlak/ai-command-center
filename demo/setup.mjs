@@ -72,12 +72,20 @@ export async function prepare({ dir = ownFolder(), live = true } = {}) {
   write(at('cloud.json'), JSON.stringify(live ? sampleCloud(now) : { chats: [] }));
 
   // Claude Code
-  const cc = (cwd, title, start, turns, extra = []) => {
+  const cc = (cwd, title, start, turns, extra = [], work = []) => {
     const sid = randomUUID();
     let t = start;
     const base = () => ({ sessionId: sid, cwd, gitBranch: 'main', timestamp: iso(t), uuid: randomUUID() }), effort = 'high';
     const out = [{ type: 'ai-title', aiTitle: title, sessionId: sid }];
-    for (const [who, text] of turns) {
+    /** A file it changed: the step, and the answer of its tool with the finished comparison. from: null for a new file. */
+    const edit = ([name, from, ...rows]) => {
+      const id = randomUUID(), file = path.join(cwd, name), side = (sign) => rows.filter((l) => l[0] !== sign).map((l) => l.slice(1)).join('\n'), input = from === null ? { file_path: file, content: `${side('-')}\n` } : { file_path: file, old_string: side('+'), new_string: side('-') };
+      const patch = from === null ? [] : [{ oldStart: from, oldLines: rows.filter((l) => l[0] !== '+').length, newStart: from, newLines: rows.filter((l) => l[0] !== '-').length, lines: rows }];
+      return [{ ...base(), type: 'assistant', effort, message: { id: randomUUID(), role: 'assistant', model: 'claude-opus-9-6', stop_reason: 'tool_use', content: [{ type: 'tool_use', id, name: from === null ? 'Write' : 'Edit', input }] } },
+        { ...base(), type: 'user', message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: id, content: from === null ? `File created successfully at: ${file}` : `The file ${file} has been updated.` }] }, toolUseResult: { filePath: file, ...(from === null ? { type: 'create', content: input.content } : { oldString: input.old_string, newString: input.new_string }), originalFile: null, structuredPatch: patch } }];
+    };
+    for (const [i, [who, text]] of turns.entries()) {
+      if (i === turns.length - 1) out.push(...work.flatMap(edit));
       out.push(who === 'you' ? { ...base(), type: 'user', message: { role: 'user', content: text } }
         : { ...base(), type: 'assistant', effort, message: { id: randomUUID(), role: 'assistant', model: 'claude-opus-9-6', stop_reason: 'end_turn', content: [{ type: 'text', text }], usage: { input_tokens: 21000, cache_creation_input_tokens: 14000, cache_read_input_tokens: 90000, output_tokens: 5200 } } });
       t += 3 * MIN;
@@ -86,13 +94,13 @@ export async function prepare({ dir = ownFolder(), live = true } = {}) {
     for (const [name, input] of extra) { out.push(tool(name, input)); t += 20_000; }
     const file = at('claude', 'projects', cwd.replace(/[^\w]/g, '-'), `${sid}.jsonl`);
     write(file, lines(out));
-    return { file, tool, say: (text) => { t = Date.now(); return { ...base(), timestamp: iso(t), type: 'assistant', effort, message: { id: randomUUID(), role: 'assistant', model: 'claude-opus-9-6', stop_reason: 'end_turn', content: [{ type: 'text', text }], usage: { input_tokens: 9000, output_tokens: 1200 } } }; }, touch: () => { t = Date.now(); } };
+    return { file, tool, edit, say: (text) => { t = Date.now(); return { ...base(), timestamp: iso(t), type: 'assistant', effort, message: { id: randomUUID(), role: 'assistant', model: 'claude-opus-9-6', stop_reason: 'end_turn', content: [{ type: 'text', text }], usage: { input_tokens: 9000, output_tokens: 1200 } } }; }, touch: () => { t = Date.now(); } };
   };
   const todo = (done) => ['TodoWrite', { todos: ['Find where the menu closes', 'Reproduce it on a phone', 'Fix the click target', 'Check every page', 'Write a test'].map((content, i) => ({ content, status: i < done ? 'completed' : 'pending' })) }];
   const working = cc(site, 'Fix the menu that closes too early', now - 7 * MIN, [
     ['you', 'On phones the menu closes before I can tap anything. Please find out why and fix it.'],
     ['ai', 'I can reproduce it. The page listens for any tap to close the menu, and it counts the tap that opened it. I’m changing that now.'],
-  ], [todo(3)]);
+  ], [todo(3)], [['menu.js', 12, ' const menu = document.querySelector("nav");', ' ', '-document.addEventListener("click", () => close());', '+document.addEventListener("click", (e) => {', '+  if (!menu.contains(e.target)) close();', '+});', ' ', ' function close() {']]);
   cc(csv, 'Tests for the CSV importer', now - 52 * MIN, [
     ['you', 'Write tests for importer.py. Cover empty files and missing columns.'],
     ['ai', 'I wrote 14 tests and 13 pass. The last one found a real bug: a file with only a header row crashes the importer.\n\nShould I return an empty table for those files, or raise a clear error?'],
@@ -100,6 +108,12 @@ export async function prepare({ dir = ownFolder(), live = true } = {}) {
   cc(logger, 'Rename the calibration constants', now - 4 * DAY, [
     ['you', 'Rename the calibration constants so the unit is in the name.'],
     ['ai', 'Renamed 9 constants in 4 files, for example `P_GAIN` to `PRESSURE_GAIN_KPA`. The firmware still builds.'],
+  ], [], [
+    ['src/calibration.h', 4, ' // Pressure sensor', '-#define P_GAIN 2.31f', '-#define P_ZERO 0.482f', '+#define PRESSURE_GAIN_KPA 2.31f', '+#define PRESSURE_ZERO_V 0.482f', ' ', ' // Temperature sensor', '-#define T_GAIN 0.0195f', '+#define TEMPERATURE_GAIN_C 0.0195f'],
+    ['src/logger.c', 31, ' static float to_kpa(float volts) {', '-  return (volts - P_ZERO) * P_GAIN;', '+  return (volts - PRESSURE_ZERO_V) * PRESSURE_GAIN_KPA;', ' }'],
+    ['src/logger.c', 58, '   if (sample.ready) {', '-    log_value(sample.volts * T_GAIN);', '+    log_value(sample.volts * TEMPERATURE_GAIN_C);', '   }'],
+    ['README.md', 3, ' Logs pressure at 1 kHz to an SD card.', '+', '+The calibration is in `src/calibration.h`. Each name ends with its unit.'],
+    ['test/test_calibration.c', null, '+#include "calibration.h"', '+#include "unity.h"', '+', '+void test_zero_point(void) {', '+  TEST_ASSERT_FLOAT_WITHIN(0.001f, 0.0f, (0.482f - PRESSURE_ZERO_V) * PRESSURE_GAIN_KPA);', '+}'],
   ]);
   // Claude Code worked on this one in a worktree of its own, which is gone by now.
   cc(path.join(logger, '.claude', 'worktrees', 'battery'), 'Log the battery voltage too', now - 7 * DAY, [
@@ -134,13 +148,13 @@ export async function prepare({ dir = ownFolder(), live = true } = {}) {
   ]);
 
   // Codex
-  const cx = (cwd, title, start, turns, { busy, archived } = {}) => {
+  const cx = (cwd, title, start, turns, { busy, archived, patch } = {}) => {
     const sid = randomUUID();
     let t = start;
     const out = [{ timestamp: iso(t), type: 'session_meta', payload: { id: sid, cwd, source: 'cli', git: { branch: 'main' } } }, { timestamp: iso(t), type: 'turn_context', payload: { model: 'gpt-9.6', effort: 'high' } }];
     for (const [who, text] of turns) {
       if (who === 'you') out.push({ timestamp: iso(t), type: 'event_msg', payload: { type: 'task_started' } }, { timestamp: iso(t), type: 'response_item', payload: { type: 'message', role: 'user', content: [{ type: 'input_text', text }] } });
-      else out.push({ timestamp: iso(t), type: 'response_item', payload: { type: 'message', role: 'assistant', content: [{ type: 'output_text', text }] } }, { timestamp: iso(t), type: 'event_msg', payload: { type: 'token_count', info: { last_token_usage: { input_tokens: 30000, cached_input_tokens: 8000, output_tokens: 3100 } } } }, { timestamp: iso(t), type: 'event_msg', payload: { type: 'task_complete' } });
+      else out.push(...(patch ? [{ timestamp: iso(t), type: 'response_item', payload: { type: 'custom_tool_call', status: 'completed', call_id: 'call_1', name: 'apply_patch', input: patch } }, { timestamp: iso(t), type: 'response_item', payload: { type: 'custom_tool_call_output', call_id: 'call_1', output: 'Exit code: 0\nWall time: 0.1 seconds\nOutput:\nSuccess. Updated the following files:\nM src/upload.c\nA src/retry.h\n' } }] : []), { timestamp: iso(t), type: 'response_item', payload: { type: 'message', role: 'assistant', content: [{ type: 'output_text', text }] } }, { timestamp: iso(t), type: 'event_msg', payload: { type: 'token_count', info: { last_token_usage: { input_tokens: 30000, cached_input_tokens: 8000, output_tokens: 3100 } } } }, { timestamp: iso(t), type: 'event_msg', payload: { type: 'task_complete' } });
       t += 4 * MIN;
     }
     if (busy) out.push({ timestamp: iso(t), type: 'event_msg', payload: { type: 'task_started' } });
@@ -150,7 +164,7 @@ export async function prepare({ dir = ownFolder(), live = true } = {}) {
   cx(logger, 'Add retry to the sensor upload', now - 3 * HOUR, [
     ['you', 'Uploads fail when the Wi-Fi drops. Add a retry with a growing delay.'],
     ['ai', 'Added. It tries 5 times and waits 1, 2, 4, 8 and 16 seconds. I opened pull request 14.\n\nDo you want failed uploads kept on the SD card, so they can be sent later?'],
-  ]);
+  ], { patch: ['*** Begin Patch', '*** Add File: src/retry.h', '+#pragma once', '+#define RETRIES 5', '+// Waits 1, 2, 4, 8 and 16 seconds.', '+#define RETRY_DELAY_MS(n) (1000u << (n))', '*** Update File: src/upload.c', '@@ bool upload(const char *name) {', '-  return send_file(name);', '+  for (int n = 0; n < RETRIES; n++) {', '+    if (send_file(name)) return true;', '+    HAL_Delay(RETRY_DELAY_MS(n));', '+  }', '+  return false;', ' }', '*** End Patch'].join('\n') });
   cx(site, 'Build the firmware on every push', now - 6 * DAY, [
     ['you', 'Set up GitHub Actions so the firmware is built on every push.'],
     ['ai', 'The workflow is in `.github/workflows/build.yml`. The first run passed in 1 minute 40 seconds.'],
@@ -304,7 +318,7 @@ export async function prepare({ dir = ownFolder(), live = true } = {}) {
     const timer = setInterval(() => {
       working.touch();
       done++;
-      fs.appendFileSync(working.file, lines(done > 5 ? [working.say('Fixed. The menu now ignores the tap that opened it. I checked all 6 pages and added a test.\n\nShall I commit it?')] : [working.tool(...todo(done))]));
+      fs.appendFileSync(working.file, lines(done > 5 ? [working.say('Fixed. The menu now ignores the tap that opened it. I checked all 6 pages and added a test.\n\nShall I commit it?')] : [...(done === 4 ? working.edit(['test/menu.test.js', null, '+// The tap that opens the menu must not close it.', '+test("stays open on the tap that opens it", () => {', '+  tap(button);', '+  expect(menu.open).toBe(true);', '+});']) : []), working.tool(...todo(done))]));
       if (done > 5) clearInterval(timer);
     }, 40_000);
     timer.unref();

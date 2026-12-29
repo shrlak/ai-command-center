@@ -77,8 +77,9 @@ export function createRoom({ seats, lead, projectId, places, contextChats, text,
   const id = randomUUID();
   const now = Date.now();
   const last = leadOf(clean, lead);
+  // The title is what you ask, not the passage you quote above it.
   q('INSERT INTO rooms (id, title, project_id, places, seats, rounds, lead, context_chats, status, created_at, updated_at) VALUES (?, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?)')
-    .run(id, titleFrom(text.replace(/^\/[\w:.-]+\s+(?=\S)/, '')), project?.id || projectOf(where), JSON.stringify(where), JSON.stringify(clean), last, JSON.stringify((contextChats || []).slice(0, 5)), 'idle', now, now);
+    .run(id, titleFrom(text.replace(/^(?:>.*\n+)+(?=[^>\s])/, '').replace(/^\/[\w:.-]+\s+(?=\S)/, '')), project?.id || projectOf(where), JSON.stringify(where), JSON.stringify(clean), last, JSON.stringify((contextChats || []).slice(0, 5)), 'idle', now, now);
   if (mode === 'compare' && clean.length > 1) q("UPDATE rooms SET mode = 'compare' WHERE id = ?").run(id);
   if (!one) kvSet('last-seats', { seats: clean, lead: last });
   emit('rooms');

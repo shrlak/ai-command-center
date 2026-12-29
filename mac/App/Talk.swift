@@ -226,7 +226,7 @@ struct HandOver: View {
 /// How a chat or a group opens another one, and whether there's one next to it.
 struct Side {
     var can = false, two = false, picking = false, fresh = false
-    var open: (Route) -> Void = { Store.shared.go($0) }, split: () -> Void = {}, close: () -> Void = {}
+    var open: (Route) -> Void = { Store.shared.go($0) }, split: () -> Void = {}, close: () -> Void = {}, closing = "Close this side"
 }
 struct SideButton: View {
     let side: Side

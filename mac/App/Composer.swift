@@ -61,6 +61,7 @@ struct Composer<Tools: View>: View {
         }
         .dropDestination(for: URL.self) { u, _ in guard files else { return false }; tray?.add(u.filter(\.isFileURL)); return true } isTargeted: { over = $0 && files }
         .onAppear { load(); if autofocus { focus += 1 } }.onChange(of: draft) { load() }
+        .onReceive(NotificationCenter.default.publisher(for: .attach)) { n in if files, n.object as? String == draft, let u = n.userInfo?["files"] as? [URL] { tray?.add(u); focus += 1 } }
         .onChange(of: text) { UserDefaults.standard.set(text.isEmpty ? nil : text, forKey: "draft-\(draft)") }.onChange(of: hold == nil) { error = nil }
     }
     private func load() { guard loaded != draft else { return }; loaded = draft; text = UserDefaults.standard.string(forKey: "draft-\(draft)") ?? ""; tray = Tray(draft); error = nil; at = nil }

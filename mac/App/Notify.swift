@@ -41,6 +41,7 @@ struct NotifyPane: View {
             }
             if edit == -1 { QuietEdit(nil, onSave: { v in put(all.map(\.any) + [v as Any]) { edit = nil } }, onClose: { edit = nil }) }
             else { Button { edit = -1 } label: { Setting("Add a quiet time") { Image(systemName: "plus").font(.system(size: 14, weight: .medium)).foregroundStyle(Look.ink3) } }.buttonStyle(RowStyle(radius: 20)) }
+            AgendaRows()
         }
     }
     private func row(_ i: Int, _ r: JSON, _ all: [JSON]) -> some View {

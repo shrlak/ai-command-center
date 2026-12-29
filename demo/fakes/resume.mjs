@@ -69,14 +69,14 @@ export async function claude(args) {
   const mid = randomUUID(), event = (e) => print({ type: 'stream_event', event: e });
   let yes = true, said = '';
   const use = async (name, given) => { const block = { type: 'tool_use', id: randomUUID(), name, input: given }; line('assistant', { id: mid, role: 'assistant', model, stop_reason: 'tool_use', content: [block], usage }); print({ type: 'assistant', message: { content: [block] } }); await wait(1400); return block.id; };
-  const result = (id, content) => line('user', { role: 'user', content: [{ type: 'tool_result', tool_use_id: id, content }] });
+  const result = (id, content, more) => line('user', { role: 'user', content: [{ type: 'tool_result', tool_use_id: id, content }] }, more);
   for (const [i, s] of steps.entries()) {
     if (s.say !== undefined) {
       said = yes ? s.say : s.no;
       event({ type: 'message_start' }); event({ type: 'content_block_start', index: 0, content_block: { type: 'text', text: '' } });
       await speak(said, (t) => event({ type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text: t } }));
       line('assistant', { id: mid, role: 'assistant', model, stop_reason: i === steps.length - 1 ? 'end_turn' : 'tool_use', content: [{ type: 'text', text: said }], usage });
-    } else if (s.file) { const id = await use('Edit', { file_path: path.resolve(s.file) }); save(s); result(id, 'ok'); }
+    } else if (s.file) { const filePath = path.resolve(s.file), was = fs.existsSync(s.file) ? fs.readFileSync(s.file, 'utf8') : '', id = await use('Edit', { file_path: filePath, old_string: was, new_string: s.text }); save(s); result(id, 'ok', { toolUseResult: { filePath, oldString: was, newString: s.text, originalFile: was || null, structuredPatch: [] } }); }
     else {
       const given = { command: s.run, description: s.why }, id = await use('Bash', given);
       let a = null;

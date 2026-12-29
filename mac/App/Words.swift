@@ -2,9 +2,9 @@
 import Foundation
 
 enum Words {
-    static let names = ["claude": "Claude", "chatgpt": "ChatGPT", "gemini": "Gemini", "grok": "Grok", "duet": "Duet", "you": "You"]
+    nonisolated static let names = ["claude": "Claude", "chatgpt": "ChatGPT", "gemini": "Gemini", "grok": "Grok", "duet": "Duet", "you": "You"]
     static func name(_ ai: String) -> String { names[ai] ?? ai }
-    static let sources = ["claude-code": "Claude Code", "claude-cloud": "Claude Code in the cloud", "cowork": "Claude Cowork", "codex": "Codex", "antigravity": "Antigravity", "grok": "Grok Build", "chatgpt-export": "ChatGPT", "claude-export": "Claude", "gemini-export": "Gemini", "grok-export": "Grok", "claude-live": "Claude", "chatgpt-live": "ChatGPT", "gemini-live": "Gemini", "grok-live": "Grok", "duet-live": "Claude Duet", "app": "AI Command Center"]
+    nonisolated static let sources = ["claude-code": "Claude Code", "claude-cloud": "Claude Code in the cloud", "cowork": "Claude Cowork", "codex": "Codex", "antigravity": "Antigravity", "grok": "Grok Build", "chatgpt-export": "ChatGPT", "claude-export": "Claude", "gemini-export": "Gemini", "grok-export": "Grok", "claude-live": "Claude", "chatgpt-live": "ChatGPT", "gemini-live": "Gemini", "grok-live": "Grok", "duet-live": "Claude Duet", "app": "AI Command Center"]
     static let sites = ["claude": "https://claude.ai", "chatgpt": "https://chatgpt.com", "gemini": "https://gemini.google.com", "grok": "https://grok.com"]
     static let may = [("read", "Only read"), ("edit", "Edit files"), ("run", "Edit files and run commands"), ("all", "Everything, without asking")]
     static let levels = ["normal": "normal", "warning": "high", "critical": "critical"]
@@ -36,9 +36,9 @@ enum Words {
 
     // ---- Places ----
     /// A worktree that Claude Code made belongs to its project.
-    static func folder(_ p: String) -> String { p.replacing(/\/\.claude\/worktrees\/.*$/, with: "").split(separator: "/").last.map(String.init) ?? "" }
+    nonisolated static func folder(_ p: String) -> String { p.replacing(/\/\.claude\/worktrees\/.*$/, with: "").split(separator: "/").last.map(String.init) ?? "" }
     /// Where a chat is at home, in a word: its folder, its project on the website, or its repository.
-    static func home(_ c: JSON) -> String { let f = folder(c.cwd.str); return !f.isEmpty ? f : c.project.string ?? c.repo.string?.split(separator: "/").last.map(String.init) ?? "" }
+    nonisolated static func home(_ c: JSON) -> String { let f = folder(c.cwd.str); return !f.isEmpty ? f : c.project.string ?? c.repo.string?.split(separator: "/").last.map(String.init) ?? "" }
     /// Whose picture a chat shows. Duet's chats run on your Claude account, but Duet is who you talked to.
     static func face(_ c: JSON) -> String { c.source.str.hasPrefix("duet-") ? "duet" : c.provider.str }
     static func readable(_ model: String) -> String { model.replacing(/^claude-/, with: "").replacingOccurrences(of: "-", with: " ").capitalized }
