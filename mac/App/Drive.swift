@@ -137,7 +137,7 @@ enum Drive {
         return m
     }
     private static func list(_ m: NSMenu) -> [[String: Any]] { m.items.filter { !$0.isSeparatorItem && !$0.isHidden }.map { ["title": $0.title, "on": $0.isEnabled, "chosen": $0.state == .on, "more": $0.submenu.map { s in s.delegate?.menuNeedsUpdate?(s); return list(s) } ?? []] } }
-    private static func items(_ s: Seen) async -> [String: Any] { let m = await opened(s); return m.map { ["ok": true, "items": list($0)] } ?? ["ok": false, "why": "no menu there", "near": views(NSControl.self).map { "\(Swift.type(of: $0))" }.joined(separator: " ")] }
+    private static func items(_ s: Seen) async -> [String: Any] { let m = await opened(s); return m.map { ["ok": true, "items": list($0)] } ?? ["ok": false, "why": "no menu there", "near": views(NSView.self).filter { v in v.window.map { w in v.convert(v.bounds, to: nil).offsetBy(dx: w.frame.minX, dy: w.frame.minY).intersects(s.frame) } ?? false }.suffix(12).map { "\(Swift.type(of: $0))" }.joined(separator: " ")] }
     private static func pick(_ path: [String], _ s: Seen) async -> [String: Any] {
         guard var m = await opened(s) else { return ["ok": false, "why": "no menu there, \(tracking) open, in \(RunLoop.main.currentMode?.rawValue ?? "none"), \(s.role) on \(s.on)"] }
         for (n, t) in path.enumerated() {
@@ -157,5 +157,5 @@ enum Drive {
 private extension NSWindow {
     // A window that can't be seen at all isn't there for a screen reader either.
     func vanish() { alphaValue = 0.01; ignoresMouseEvents = true }
-    @objc var drivenKey: Bool { true }
+    @objc var drivenKey: Bool { isVisible }
 }

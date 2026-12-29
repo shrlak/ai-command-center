@@ -109,7 +109,7 @@ check('chats: hand over to another AI', async (a) => {
   await a.press('Hand to ChatGPT'); await a.until(async () => (await chats(a)).length > n, 'a new chat', 20e3); await a.sees({ role: 'Heading', label: /^ChatGPT/ }); await quiet(a);
 });
 check('chats: a second one next to it, and both answer', async (a) => {
-  const one = await chat(a, 'Rename the calibration constants'), two = await chat(a, 'One file for each week'); await a.go(`#/chats/${encodeURIComponent(one.id)}?beside=${encodeURIComponent(`chats/${two.id}`)}`);
+  const one = yes((await chats(a, '&provider=claude')).find((x) => x.title === 'Rename the calibration constants'), 'no such chat'), two = await chat(a, 'One file for each week'); await a.go(`#/chats/${encodeURIComponent(one.id)}?beside=${encodeURIComponent(`chats/${two.id}`)}`);
   await a.sees({ role: 'Heading', label: new RegExp(esc(one.title)) }); await a.sees({ role: 'Heading', label: new RegExp(esc(two.title)) }); const n = [one, two].map(async (c) => (await a.api(`chat?id=${encodeURIComponent(c.id)}`)).messages.length), [x, y] = await Promise.all(n);
   await a.type('Message Claude', 'First side?'); await a.press('Send', { nth: 0 }); await a.type('Message ChatGPT', 'Second side?'); await a.press('Send', { nth: 1 });
   for (const [c, k] of [[one, x], [two, y]]) await a.until(async () => { const d = await a.api(`chat?id=${encodeURIComponent(c.id)}`); return d.messages.length >= k + 2 && !d.turns?.length; }, `the answer in “${c.title}”`, 20e3);
