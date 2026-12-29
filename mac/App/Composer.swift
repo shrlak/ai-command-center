@@ -52,7 +52,6 @@ struct Composer<Tools: View>: View {
     @State private var tray: Tray?
     @State private var busy = false
     @State private var error: String?
-    @State private var over = false
     @Environment(\.area) private var area
     @State private var at: At?
     @State private var focus = 0
@@ -67,7 +66,7 @@ struct Composer<Tools: View>: View {
         return at.sign == "/" ? Skills.find(skills, at.word).map { Match(name: $0.name, about: $0.about, ais: $0.ais) } : ais.filter { Words.name($0).lowercased().hasPrefix(at.word.lowercased()) }.map { Match(name: Words.name($0), about: "answers alone", ais: [$0]) }
     }
     var body: some View {
-        let empty = text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && (tray?.files.isEmpty ?? true), drop = files && (over || area?.over == true)
+        let empty = text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && (tray?.files.isEmpty ?? true), drop = files && area?.over == true
         VStack(alignment: .leading, spacing: 8) {
             if let error { Text(error).foregroundStyle(Look.red).padding(.horizontal, 12) }
             if !matches.isEmpty { menu }
@@ -83,7 +82,6 @@ struct Composer<Tools: View>: View {
             .padding(6).frame(minHeight: 44).background { RoundedRectangle(cornerRadius: 22, style: .circular).fill(Look.face1).shadow(color: .black.opacity(0.1), radius: 10, y: 4) }.overlay { RoundedRectangle(cornerRadius: 22, style: .circular).strokeBorder(drop ? Look.blue : Look.line, lineWidth: drop ? 2 : 0.75) }
             .overlay { if drop { Text("Drop to attach").fontWeight(.semibold).foregroundStyle(Look.blueText).frame(maxWidth: .infinity, maxHeight: .infinity).background(Look.face1.opacity(0.94), in: RoundedRectangle(cornerRadius: 22, style: .circular)) } }
         }
-        .dropDestination(for: URL.self) { u, _ in guard files else { return false }; tray?.add(u.filter(\.isFileURL)); return true } isTargeted: { over = $0 }
         .modifier(InArea(draft: files ? draft : nil))
         .onAppear { load(); if autofocus { focus += 1 } }.onChange(of: draft) { load() }
         .onReceive(NotificationCenter.default.publisher(for: .attach)) { n in if files, n.object as? String == draft, let u = n.userInfo?["files"] as? [URL] { tray?.add(u); focus += 1 } }
@@ -219,16 +217,18 @@ struct TypeBox: NSViewRepresentable {
 }
 
 // ---- Files dropped next to the box ----
-/// The page around a message box takes files, too, so you don't have to aim for the small box.
-@Observable final class DropArea { var over = false; @ObservationIgnored var draft: String? }
+/// The whole page around a message box takes files, so you don't have to aim for the small box.
+@Observable final class DropArea {
+    var over = false; @ObservationIgnored var draft: String?
+    func take(_ files: [URL]) -> Bool { guard let draft, !files.isEmpty else { return false }; NotificationCenter.default.post(name: .attach, object: draft, userInfo: ["files": files]); return true }
+}
 extension EnvironmentValues { @Entry var area: DropArea? = nil }
+/// Next to each other, chats get their area from the two sides. Those take files and chats alike: a second area on top would turn chats away.
 struct TakesFiles: ViewModifier {
+    @Environment(\.area) private var given
     @State private var area = DropArea()
     func body(content: Content) -> some View {
-        content.environment(\.area, area).dropDestination(for: URL.self) { u, _ in
-            let files = u.filter(\.isFileURL); guard let to = area.draft, !files.isEmpty else { return false }
-            NotificationCenter.default.post(name: .attach, object: to, userInfo: ["files": files]); return true
-        } isTargeted: { area.over = $0 }
+        if given != nil { content } else { content.environment(\.area, area).dropDestination(for: URL.self) { u, _ in area.take(u.filter(\.isFileURL)) } isTargeted: { area.over = $0 } }
     }
 }
 /// Which box the files of a page go to. nil: this chat takes none.

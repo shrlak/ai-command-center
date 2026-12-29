@@ -164,13 +164,15 @@ private struct Stage: View {
 
 // ---- One or two plates ----
 private let gap: CGFloat = 10, narrowest: CGFloat = 340
+/// How wide the left side is, with the divider at this percentage.
+private func middle(_ width: CGFloat, _ at: CGFloat) -> CGFloat { let room = max(0, width - gap); return max(min(narrowest, room / 2), min(room - narrowest, room * at / 100)) }
 nonisolated private struct Slot: LayoutValueKey { static let defaultValue = 0 }
 /// Slot 0 is the left side, 1 the right one, 2 the divider between them.
 private struct SideBySide: Layout {
     let at: CGFloat, two: Bool
     func sizeThatFits(proposal p: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize { p.replacingUnspecifiedDimensions() }
     func placeSubviews(in b: CGRect, proposal p: ProposedViewSize, subviews: Subviews, cache: inout ()) {
-        let room = max(0, b.width - gap), left = two ? max(min(narrowest, room / 2), min(room - narrowest, room * at / 100)) : b.width
+        let room = max(0, b.width - gap), left = two ? middle(b.width, at) : b.width
         for v in subviews {
             let slot = v[Slot.self]
             let x: CGFloat = slot == 0 ? 0 : slot == 1 ? left + gap : left
@@ -184,19 +186,20 @@ private struct Halves: View {
     let s: SidesState, shown: [Shown]
     @State private var at: Double = Halves.kept
     @State private var over: Over?
+    @State private var areas = Areas()
     private static var kept: Double { let v = UserDefaults.standard.double(forKey: "splitAt"); return v > 0 && v < 100 ? v : 50 }
     var body: some View {
         GeometryReader { g in
             let two = shown.count > 1
             SideBySide(at: CGFloat(at), two: two) {
                 ForEach(0..<shown.count, id: \.self) { i in Pane { Color.clear }.transition(.opacity).layoutValue(key: Slot.self, value: i) }
-                ForEach(shown) { p in inside(p, two).layoutValue(key: Slot.self, value: p.half == .left ? 0 : 1) }
+                ForEach(shown) { p in inside(p, two).environment(\.area, areas[p.id]).layoutValue(key: Slot.self, value: p.half == .left ? 0 : 1) }
                 ForEach(0..<shown.count, id: \.self) { i in Ring(s: s, half: i == 0 ? .left : .right).layoutValue(key: Slot.self, value: i) }
                 if two { Grip(at: $at, width: g.size.width).layoutValue(key: Slot.self, value: 2) }
             }
             .coordinateSpace(.named("sides"))
-            .overlay(alignment: .topLeading) { if let over { Here(over: over, line: (g.size.width - gap) * CGFloat(at) / 100, width: g.size.width) } }
-            .onDrop(of: [UTType.plainText], delegate: Landing(s: s, width: g.size.width, at: CGFloat(at), over: $over))
+            .overlay(alignment: .topLeading) { if let over { Here(over: over, line: middle(g.size.width, CGFloat(at)), width: g.size.width) } }
+            .onDrop(of: [UTType.plainText, UTType.fileURL], delegate: Landing(s: s, line: middle(g.size.width, CGFloat(at)), areas: shown.map { areas[$0.id] }, over: $over))
         }
     }
     private func inside(_ p: Shown, _ two: Bool) -> some View {
@@ -270,19 +273,38 @@ private struct Here: View {
             .allowsHitTesting(false).accessibilityHidden(true).transition(.opacity)
     }
 }
+/// Where the files for each chat go. It stays the same while a chat is moved to the other side.
+private final class Areas {
+    private var kept: [String: DropArea] = [:]
+    subscript(id: String) -> DropArea { if let a = kept[id] { return a }; let a = DropArea(); kept[id] = a; return a }
+}
+/// Takes chats from the list for one of the sides, and files for the chat under them.
 /// Rows are dragged as the text of their address. Text with a look of its own comes from somewhere else.
 private struct Landing: DropDelegate {
-    let s: SidesState, width: CGFloat, at: CGFloat
+    let s: SidesState, line: CGFloat, areas: [DropArea]
     @Binding var over: Over?
-    private func half(_ i: DropInfo) -> Over { s.left == nil ? .all : i.location.x / max(1, width) < at / 100 ? .left : .right }
+    private func half(_ i: DropInfo) -> Over { s.left == nil ? .all : i.location.x < line + gap / 2 ? .left : .right }
+    private func files(_ i: DropInfo) -> Bool { i.hasItemsConforming(to: [UTType.fileURL]) }
+    /// The page under the files, if it takes any.
+    private func area(_ i: DropInfo) -> DropArea? { let a = areas.count > 1 && i.location.x >= line + gap / 2 ? areas[1] : areas.first; return a?.draft == nil ? nil : a }
+    private func hint(_ a: DropArea?) { for x in areas where x.over != (x === a) { x.over = x === a } }
     private func show(_ o: Over?) { if over != o { withAnimation(.snappy(duration: 0.2)) { over = o } } }
-    func validateDrop(info: DropInfo) -> Bool { s.wide && info.hasItemsConforming(to: [UTType.plainText]) && !info.hasItemsConforming(to: [UTType.rtf, UTType.html, UTType.url, UTType.fileURL]) }
-    func dropEntered(info: DropInfo) { show(half(info)) }
-    func dropUpdated(info: DropInfo) -> DropProposal? { show(half(info)); return DropProposal(operation: .copy) }
-    func dropExited(info: DropInfo) { show(nil) }
+    func validateDrop(info: DropInfo) -> Bool { files(info) ? areas.contains { $0.draft != nil } : s.wide && info.hasItemsConforming(to: [UTType.plainText]) && !info.hasItemsConforming(to: [UTType.rtf, UTType.html, UTType.url, UTType.fileURL]) }
+    func dropEntered(info: DropInfo) { if files(info) { hint(area(info)) } else { show(half(info)) } }
+    func dropUpdated(info: DropInfo) -> DropProposal? {
+        guard files(info) else { show(half(info)); return DropProposal(operation: .copy) }
+        let a = area(info); hint(a); return DropProposal(operation: a == nil ? .forbidden : .copy)
+    }
+    func dropExited(info: DropInfo) { show(nil); hint(nil) }
     func performDrop(info: DropInfo) -> Bool {
         let side: SidesState.Half = half(info) == .right ? .right : .left, state = s
-        show(nil)
+        show(nil); hint(nil)
+        if files(info) {
+            guard let a = area(info) else { return false }
+            let all = info.itemProviders(for: [UTType.fileURL])
+            Task { @MainActor in var f: [URL] = []; for p in all { if let u = await address(p) { f.append(u) } }; _ = a.take(f) }
+            return true
+        }
         guard let p = info.itemProviders(for: [UTType.plainText]).first else { return false }
         _ = p.loadObject(ofClass: NSString.self) { @Sendable text, _ in
             guard let hash = text as? String, hash.hasPrefix("#/") else { return }
@@ -290,6 +312,7 @@ private struct Landing: DropDelegate {
         }
         return true
     }
+    private func address(_ p: NSItemProvider) async -> URL? { await withCheckedContinuation { c in _ = p.loadObject(ofClass: URL.self) { @Sendable u, _ in c.resume(returning: u?.isFileURL == true ? u : nil) } } }
 }
 
 // ---- The empty second side ----
