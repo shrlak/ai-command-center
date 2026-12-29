@@ -77,7 +77,7 @@ nonisolated enum Mark {
     }
 
     // ---- Formulas in a line ----
-    static let inline = /\$\$((?:(?!\n\s*\n)[\s\S])+?)\$\$|\\\[((?:(?!\n\s*\n)[\s\S])+?)\\\]|\\\(((?:(?!\n\s*\n)[\s\S])+?)\\\)|\$(?![\s$])((?:\\[^\n`]|[^\\$\n`])*?[^\s\\$`])\$(?![\w$])/
+    static let inline = /\$\$((?:(?!\n\s*\n)[\s\S])+?)\$\$|\\\[((?:(?!\n\s*\n)[\s\S])+?)\\\]|\\\(((?:(?!\n\s*\n)[\s\S])+?)\\\)|\$(?![\s$])((?:\\[^\n`]|[^\\$\n`])*?[^\s\\$`])\$(?![\w$])|\$([^$\n`]*\\[A-Za-z]{2,}[^$\n`]*)\$/
     static let signs: [String: String] = ["alpha": "α", "beta": "β", "gamma": "γ", "delta": "δ", "epsilon": "ε", "varepsilon": "ε", "zeta": "ζ", "eta": "η", "theta": "θ", "kappa": "κ", "lambda": "λ", "mu": "μ", "nu": "ν", "xi": "ξ", "pi": "π", "rho": "ρ", "sigma": "σ", "tau": "τ", "phi": "φ", "varphi": "φ", "chi": "χ", "psi": "ψ", "omega": "ω", "Gamma": "Γ", "Delta": "Δ", "Theta": "Θ", "Lambda": "Λ", "Pi": "Π", "Sigma": "Σ", "Phi": "Φ", "Psi": "Ψ", "Omega": "Ω", "times": "×", "cdot": "·", "div": "÷", "pm": "±", "approx": "≈", "neq": "≠", "ne": "≠", "leq": "≤", "le": "≤", "geq": "≥", "ge": "≥", "to": "→", "rightarrow": "→", "Rightarrow": "⇒", "infty": "∞", "partial": "∂", "nabla": "∇", "int": "∫", "sum": "∑", "prod": "∏", "sqrt": "√", "degree": "°", "circ": "°", "angle": "∠", "quad": " ", "qquad": " ", "ldots": "…", "dots": "…", "cdots": "…"]
     /// A formula written out in letters, for one line of a list and until the drawn one is ready.
     static func written(_ tex: String) -> String {
@@ -85,7 +85,7 @@ nonisolated enum Mark {
         for _ in 0..<6 { let was = s; s = s.replacing(/\\[dt]?frac\s*\{([^{}]*)\}\s*\{([^{}]*)\}/) { "\($0.1)/\($0.2)" }.replacing(/\\(?:text|mathrm|mathbf|mathit|operatorname|boxed|textbf|vec|hat|bar|dot|ddot|overline|tilde)\s*\{([^{}]*)\}/) { String($0.1) }.replacing(/[_^]\{([^{}]*)\}/) { String($0.1) }; if s == was { break } }
         return s.replacing(/\\([A-Za-z]+)/) { ["sin", "cos", "tan", "log", "ln", "exp", "lim", "max", "min", "det"].contains(String($0.1)) ? String($0.1) : "" }.replacing(/[{}\\_^]/, with: "")
     }
-    static func tex(_ m: Regex<(Substring, Substring?, Substring?, Substring?, Substring?)>.Match) -> String { String(m.1 ?? m.2 ?? m.3 ?? m.4 ?? "") }
+    static func tex(_ m: Regex<(Substring, Substring?, Substring?, Substring?, Substring?, Substring?)>.Match) -> String { String(m.1 ?? m.2 ?? m.3 ?? m.4 ?? m.5 ?? "") }
     /// One line of plain words, for lists.
     static func plain(_ s: String?) -> String { neat(String((s ?? "").prefix(2000))).replacing(/```[\s\S]*?(```|$)/, with: " ").replacing(inline) { written(tex($0)) }.replacing(/[#*`>_]/, with: "").replacing(/\s+/, with: " ").trimmingCharacters(in: .whitespaces) }
 }

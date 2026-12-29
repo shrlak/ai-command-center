@@ -8,6 +8,8 @@ import WebKit
     private(set) var drawn = 0
     struct Shape { let image: NSImage, below: CGFloat }
     @ObservationIgnored private var shapes: [String: Shape?] = [:]
+    /// These can't be read as a formula. They stay the way they were written.
+    @ObservationIgnored private(set) var odd: Set<String> = []
     @ObservationIgnored private var line: [(key: String, tex: String, block: Bool)] = []
     @ObservationIgnored private var web: WKWebView?
     @ObservationIgnored private var ready = false
@@ -20,7 +22,7 @@ import WebKit
         return nil
     }
     func inline(_ tex: String, _ size: CGFloat) -> Text {
-        guard let s = shape(tex, false) else { return Text(Mark.written(tex)).italic() }
+        guard let s = shape(tex, false) else { return odd.contains("i" + tex) ? Text(tex).monospaced() : Text(Mark.written(tex)).italic() }
         let i = s.image.copy() as! NSImage, k = size / 16; i.size = NSSize(width: s.image.size.width * k, height: s.image.size.height * k); i.isTemplate = true
         return Text(Image(nsImage: i)).baselineOffset(-s.below * k).accessibilityLabel(Mark.written(tex))
     }
@@ -39,7 +41,7 @@ import WebKit
             if let r = try? await web.callAsyncJavaScript("return show(tex, block)", arguments: ["tex": tex, "block": block], contentWorld: .page) as? [Double], r.count == 3, r[0] > 4 {
                 let c = WKPDFConfiguration(); c.rect = CGRect(x: 0, y: 0, width: r[0], height: r[1])
                 if let d = try? await web.pdf(configuration: c), let i = NSImage(data: d) { i.isTemplate = true; shapes[key] = Shape(image: i, below: r[2]) }
-            }
+            } else { odd.insert(key) }
             busy = false; if line.isEmpty || line.count % 8 == 0 { drawn += 1 }; work()
         }
     }
@@ -50,6 +52,7 @@ struct FormulaView: View {
     var body: some View {
         let f = Formulas.shared; let _ = f.drawn
         if let s = f.shape(tex, true) { let k = size / 15; ScrollView(.horizontal, showsIndicators: false) { Image(nsImage: s.image).resizable().renderingMode(.template).frame(width: s.image.size.width * k, height: s.image.size.height * k) }.accessibilityLabel(Mark.written(tex)) }
+        else if f.odd.contains("b" + tex) { Text(tex).font(.system(size: size * 0.93, design: .monospaced)) }
         else { Text(Mark.written(tex)).italic().font(.system(size: size)) }
     }
 }
