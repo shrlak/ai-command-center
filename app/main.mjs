@@ -1,5 +1,5 @@
-// The Mac app: one main window, a floating widget on every display, a small window for a quick question, notices, and a menu bar item.
-import { app, BrowserWindow, Menu, Notification, Tray, dialog, globalShortcut, ipcMain, nativeImage, nativeTheme, powerMonitor, screen, session, shell, systemPreferences, utilityProcess } from 'electron';
+// The Mac app: one main window, a floating widget on every display, a small window for a quick question, and notices.
+import { app, BrowserWindow, Menu, Notification, dialog, globalShortcut, ipcMain, nativeTheme, powerMonitor, screen, session, shell, systemPreferences, utilityProcess } from 'electron';
 import { execFile, spawn } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -18,7 +18,7 @@ if (!ASTRAY && !app.requestSingleInstanceLock()) app.exit(0);
 /** The app itself, as a new version would replace it. The sample never replaces anything. */
 const BUNDLE = DEMO ? '' : process.env.ACC_BUNDLE || (MAC && /^(\/.+\.app)\/Contents\/MacOS\/[^/]+$/.exec(process.execPath)?.[1]) || '';
 
-let origin = null, server = null, main = null, tray = null, live = null, update = null, quitting = false, crashes = 0;
+let origin = null, server = null, main = null, live = null, update = null, quitting = false, crashes = 0;
 const widgets = new Map();
 const STATE = path.join(app.getPath('userData'), 'windows.json');
 const saved = (() => { try { return JSON.parse(fs.readFileSync(STATE, 'utf8')); } catch { return {}; } })();
@@ -278,26 +278,12 @@ function appear() {
   ask.webContents.send('quick');
 }
 
-// ---- Menu bar and Dock ----
-const left = (l) => l?.now;
-const other = (l) => (l.short && l.long ? (l.now.label === l.long.label ? `, ${l.short.label} ${l.short.left}%` : `, week ${l.long.left}%`) : '');
-/** Only if one of the two limits won't last until its reset at this pace. */
-const ends = (l) => { const at = Math.min(...[l.short, l.long].map((w) => (w?.runsOutAt > Date.now() ? w.runsOutAt : Infinity))); return at < Infinity ? `, runs out around ${time(at)} at this pace` : ''; };
-const time = (at) => new Intl.DateTimeFormat(undefined, new Date(at).toDateString() === new Date().toDateString() ? { hour: 'numeric', minute: '2-digit' } : { weekday: 'short', hour: 'numeric', minute: '2-digit' }).format(at);
-const GB = 2 ** 30, speed = (n) => (n < 999_500 ? `${Math.round(n / 1000)} KB/s` : `${(n / 1e6).toFixed(1)} MB/s`);
-/** This computer's two lines in the menu. */
-const machine = () => {
-  const m = live.system?.memory, n = live.system?.network;
-  return [
-    m && `Memory: ${(m.used / GB).toFixed(1)} of ${Math.round(m.total / GB)} GB used${m.level ? `, pressure ${{ normal: 'normal', warning: 'high', critical: 'critical' }[m.level]}` : ''}`,
-    n && `Network: ${speed(n.down)} down, ${speed(n.up)} up`,
-  ].filter(Boolean);
-};
+// ---- Menus and Dock ----
 /** Settings opens, looks for new versions right away and says what it found. */
 const checkItem = () => ({ label: 'Check for Updates…', click: () => openMain('#/settings/updates?check=now') });
 /** Only there when a new version is waiting. */
 const restartItem = () => (update ? [{ label: 'Restart to Update', click: () => server?.postMessage({ restart: true }) }] : []);
-let shown = '', listed = '', menuOpen = false;
+let shown = '';
 function show() {
   if (!live) return;
   const base = JSON.stringify([live.ui, live.waiting, update?.version]);
@@ -305,53 +291,16 @@ function show() {
     shown = base;
     nativeTheme.themeSource = { light: 'light', dark: 'dark' }[live.ui.appearance] || 'system';
     if (MAC) app.dock?.setBadge(live.waiting ? String(live.waiting) : '');
-    buildMenu();
     placeWidgets();
     setKeys(live.ui.quick || '');
+    buildMenu();
   }
-  showTray();
-}
-/** The menu bar item. An open menu is left alone and catches up when it closes. */
-function showTray() {
-  const lines = machine();
-  const key = JSON.stringify([live.limits, live.ui, live.waiting, update?.version, live.sessions.map((s) => [s.id, s.title, s.detail, s.tasks]), lines]);
-  if (menuOpen || key === listed) return;
-  listed = key;
-  if (!tray) {
-    const icon = nativeImage.createFromPath(path.join(DIR, '..', 'assets', 'trayTemplate.png')); // picks up trayTemplate@2x.png too
-    icon.setTemplateImage(true);
-    tray = new Tray(icon);
-    tray.setToolTip('AI Command Center');
-  }
-  const three = Object.entries(live.limits);
-  if (MAC) tray.setTitle(live.ui.menuBar ? ` ${three.map(([, l]) => (left(l) ? `${left(l).left}%` : '–')).join('  ')}` : '', { fontType: 'monospacedDigit' });
-  const menu = Menu.buildFromTemplate([
-    ...three.map(([id, l]) => ({ label: `${l.name}: ${left(l) ? `${left(l).left}% left${left(l).resetsAt ? ` until ${time(left(l).resetsAt)}` : ''}${other(l)}${ends(l)}` : 'not known yet'}`, click: () => openMain(`#/usage/${id}`) })),
-    { type: 'separator' },
-    ...lines.map((label) => ({ label, click: () => openMain('#/usage/mac') })),
-    ...(lines.length ? [{ type: 'separator' }] : []),
-    ...live.sessions.slice(0, 5).map((s) => ({ label: `${s.title.length > 48 ? `${s.title.slice(0, 47).trimEnd()}…` : s.title}${s.tasks ? ` (${s.tasks.done} of ${s.tasks.total})` : ''}`, click: () => openMain(s.kind === 'group' ? `#/groups/${s.id}` : `#/chats/${encodeURIComponent(s.id)}`) })),
-    ...(live.waiting ? [{ label: live.waiting === 1 ? '1 new reply' : `${live.waiting} new replies`, click: () => openMain('#/chats?show=waiting') }] : []),
-    ...(live.sessions.length || live.waiting ? [{ type: 'separator' }] : []),
-    { label: 'Open AI Command Center', click: () => openMain() },
-    { label: 'Quick Question', ...(keysWork && { accelerator: keys, registerAccelerator: false }), click: toggleAsk },
-    { label: 'New Group', click: () => openMain('#/groups/new') },
-    { label: 'Show Widget', type: 'checkbox', checked: live.ui.widget, click: () => setUi({ widget: !live.ui.widget }) },
-    { label: 'Settings…', click: () => openMain('#/settings') },
-    checkItem(),
-    ...restartItem(),
-    { type: 'separator' },
-    { label: 'Quit AI Command Center', click: () => app.quit() },
-  ]);
-  menu.on('menu-will-show', () => { menuOpen = true; });
-  menu.on('menu-will-close', () => { menuOpen = false; setTimeout(show, 200); });
-  tray.setContextMenu(menu);
 }
 function buildMenu() {
   const tab = (label, hash, n) => ({ label, accelerator: `CmdOrCtrl+${n}`, click: () => openMain(hash) });
   Menu.setApplicationMenu(Menu.buildFromTemplate([
     ...(MAC ? [{ label: app.name, submenu: [{ role: 'about' }, checkItem(), ...restartItem(), { type: 'separator' }, { label: 'Settings…', accelerator: 'Cmd+,', click: () => openMain('#/settings') }, { type: 'separator' }, { role: 'hide' }, { role: 'hideOthers' }, { role: 'unhide' }, { type: 'separator' }, { role: 'quit' }] }] : []),
-    { label: 'File', submenu: [{ label: 'New Group', accelerator: 'CmdOrCtrl+N', click: () => openMain('#/groups/new') }, { label: 'Connect or Import Chats…', click: () => openMain('#/settings/sync') }, { type: 'separator' }, MAC ? { role: 'close' } : { role: 'quit' }] },
+    { label: 'File', submenu: [{ label: 'New Group', accelerator: 'CmdOrCtrl+N', click: () => openMain('#/groups/new') }, { label: 'Quick Question', ...(keysWork && keys && { accelerator: keys, registerAccelerator: false }), click: toggleAsk }, { label: 'Connect or Import Chats…', click: () => openMain('#/settings/sync') }, { type: 'separator' }, MAC ? { role: 'close' } : { role: 'quit' }] },
     { role: 'editMenu' },
     { label: 'View', submenu: [tab('Home', '#/home', 1), tab('Groups', '#/groups', 2), tab('Chats', '#/chats', 3), tab('Usage', '#/usage', 4), tab('Projects', '#/projects', 5), { type: 'separator' }, { label: 'Split Screen', accelerator: 'CmdOrCtrl+\\', click: () => openMain(main && !main.isDestroyed() ? 'split' : '#/chats') }, { label: 'Show Widget', type: 'checkbox', checked: live?.ui.widget !== false, click: () => setUi({ widget: !live?.ui.widget }) }, { type: 'separator' }, { role: 'reload' }, { role: 'resetZoom' }, { role: 'zoomIn' }, { role: 'zoomOut' }, { type: 'separator' }, { role: 'togglefullscreen' }] },
     { role: 'windowMenu' },
@@ -373,7 +322,7 @@ ipcMain.on('quick-close', (e) => { if (asks(e)) ask.hide(); });
 ipcMain.on('quick-hold', (e) => { if (asks(e)) holding = true; });
 ipcMain.handle('get-quick', (e) => (ours(e) ? { key: keys || '', works: keysWork } : null));
 /** Tries the keys first, so Settings can say at once if another app has them. Then the ones from before stay. */
-ipcMain.handle('set-quick', (e, key) => { if (!ours(e)) return false; const was = keys; if (setKeys(key) || !key) { listed = ''; showTray(); return true; } setKeys(was); return false; });
+ipcMain.handle('set-quick', (e, key) => { if (!ours(e)) return false; const was = keys; if (setKeys(key) || !key) { buildMenu(); return true; } setKeys(was); return false; });
 ipcMain.handle('test-notice', (e) => (ours(e) ? notice({ id: 'test', title: 'Notifications work', body: 'This is how AI Command Center tells you that an answer is ready.', to: '#/home' }) : null));
 ipcMain.handle('save-file', async (e, name, text) => {
   if (!ours(e)) return null;
@@ -411,7 +360,7 @@ app.whenReady().then(async () => {
   // While the Mac slept, the connection to the mailbox went stale without anyone noticing.
   powerMonitor.on('resume', () => server?.postMessage({ wake: true }));
   if (!DEMO) watchForAway();
-  // Opened by the login item: only the widget and the menu bar item, no window in the way. After an update that went in by itself
+  // Opened by the login item: only the widget, no window in the way. After an update that went in by itself
   // it's the same, unless the window was open.
   const { back } = saved;
   if (back) remember({ back: undefined });

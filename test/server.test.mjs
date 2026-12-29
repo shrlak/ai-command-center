@@ -95,9 +95,9 @@ test('projects: Git, GitHub and Cloudflare', async () => {
 });
 test('settings: widget switches, bad values refused', async () => {
   const s = await a.post('settings', { ui: { widget: false } });
-  assert.deepEqual(s.ui, { appearance: 'auto', widget: false, widgetTitles: true, widgetMac: true, menuBar: true, quick: 'Alt+Shift+Space' });
+  assert.deepEqual(s.ui, { appearance: 'auto', widget: false, widgetTitles: true, widgetMac: true, quick: 'Alt+Shift+Space' });
   assert.equal((await a.post('settings', { ui: { widgetMac: false } })).ui.widgetMac, false, 'memory and network can be hidden');
-  assert.equal((await a.get('live')).ui.widgetMac, false, 'and the widget and the menu bar hear about it');
+  assert.equal((await a.get('live')).ui.widgetMac, false, 'and the widget hears about it');
   await a.post('settings', { ui: { widgetMac: true } });
   await assert.rejects(a.post('settings', { ui: { appearance: 'pink' } }), /appearance/);
   await assert.rejects(a.post('settings', { plans: { claude: { price: -4 } } }), /./);

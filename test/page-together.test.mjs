@@ -45,13 +45,19 @@ test('they talk freely until you want the final answer, also after you stopped t
     await fine(p);
   } finally { delete process.env.ACC_FAKE_TALK; }
 });
+// The skills come from the engine after the page is there. So: write a slash, give the menu time to be drawn, and if there was nothing to show yet, empty the box and try again.
+const slash = (p, box) => p.until(async () => {
+  await p.type(box, '/');
+  for (let i = 0; i < 20; i++) { if (/lab-report/.test(await p.text('.mentions').catch(() => ''))) return true; await new Promise((r) => setTimeout(r, 50)); }
+  await p.run(() => { const t = document.querySelector('.composer textarea'); t.value = ''; t.dispatchEvent(new Event('input', { bubbles: true })); }); return false;
+});
 test('“/” shows the skills of everyone in the group, with the keyboard as well', NEEDS, async () => {
-  const p = await open('#/groups/new', BIG); await p.see('To:'); await p.until(async () => { await p.type('What should they work on?', '/'); const t = await p.text('.mentions').catch(() => ''); if (/lab-report/.test(t)) return true; await p.key('Backspace'); return false; });
+  const p = await open('#/groups/new', BIG); await p.see('To:'); await slash(p, 'What should they work on?');
   for (const s of ['docx', 'imagegen', 'sheets', 'Make and edit images']) await p.see(s, '.mentions'); assert.ok(!/x-search/.test(await p.text('.mentions')), 'Grok isn’t in this group');
   const picked = () => p.run(() => document.querySelector('.mentions [aria-selected="true"] b').innerText), first = await picked(); await p.key('ArrowDown'); await p.until(async () => (await picked()) !== first);
   await p.type('What should they work on?', 'rep'); await p.gone('imagegen', '.mentions'); await p.key('Enter'); assert.equal(await p.run(() => document.querySelector('.composer textarea').value), '/lab-report ');
   await p.type('What should they work on?', 'see a/b '); assert.equal(await p.run(() => !!document.querySelector('.mentions')), false, 'a slash inside a word isn’t a skill'); await fine(p);
-  const chat = (await a.get('chats?limit=200')).chats.find((c) => c.title === 'Tests for the CSV importer'), q = await open(`#/chats/${encodeURIComponent(chat.id)}`, BIG); await q.see('Tests for the CSV importer'); await q.until(async () => { await q.type('Message Claude', '/'); const t = await q.text('.mentions').catch(() => ''); if (/lab-report/.test(t)) return true; await q.key('Backspace'); return false; }); assert.ok(!/imagegen/.test(await q.text('.mentions'))); await fine(q);
+  const chat = (await a.get('chats?limit=200')).chats.find((c) => c.title === 'Tests for the CSV importer'), q = await open(`#/chats/${encodeURIComponent(chat.id)}`, BIG); await q.see('Tests for the CSV importer'); await slash(q, 'Message Claude'); assert.ok(!/imagegen/.test(await q.text('.mentions'))); await fine(q);
 });
 test('Settings lists what each AI has, and one switch turns it all off', NEEDS, async () => {
   const p = await open('#/settings/skills', BIG); for (const x of ['Skills and connectors', 'Google Drive', 'Gmail', 'Sign in first', '3 skills', 'The connectors at grok.com work only there.']) await p.see(x, 'main');

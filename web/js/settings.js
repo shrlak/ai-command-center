@@ -53,13 +53,12 @@ function useDesktop() {
   if (desktop && !asked.current) { asked.current = true; desktop.getLogin().then((login) => set({ login })); }
   return v && { ...v, setLogin: async (on) => set({ login: await desktop.setLogin(on) }) };
 }
-function WidgetPane({ state, live }) {
+function WidgetPane({ state }) {
   const ui = state.settings.ui, set = (patch) => save({ ui: patch });
   return html`<section class="inset"><div>
       <${Line} name="Float above other apps" hint=${desktop ? 'A tiny strip at the edge of every screen, also over full-screen apps. Drag it anywhere.' : 'Needs the Mac app. In a browser, the widget stays in the top corner of this page.'}><${Switch} label="Float above other apps" on=${ui.widget} onChange=${(widget) => set({ widget })} /><//>
       <${Line} name="Show chat titles" hint="Turn this off when others can see your screen"><${Switch} label="Show chat titles in the widget" on=${ui.widgetTitles} onChange=${(widgetTitles) => set({ widgetTitles })} /><//>
-      <${Line} name="Show memory and network" hint="How full this computer’s memory is, and how fast it’s downloading"><${Switch} label="Show memory and network in the widget" on=${ui.widgetMac} onChange=${(widgetMac) => set({ widgetMac })} /><//>
-      <${Line} name="Percentages in the menu bar" hint=${`What’s left for ${list((live ? plansOf(live) : AIS).map((a) => NAME[a]))}, in that order`}><${Switch} label="Percentages in the menu bar" on=${ui.menuBar} onChange=${(menuBar) => set({ menuBar })} /><//></div></section>`;
+      <${Line} name="Show memory and network" hint="How full this computer’s memory is, and how fast it’s downloading"><${Switch} label="Show memory and network in the widget" on=${ui.widgetMac} onChange=${(widgetMac) => set({ widgetMac })} /><//>></div></section>`;
 }
 
 /** What each choice means, in one line. */

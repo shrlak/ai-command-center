@@ -1,4 +1,4 @@
-// Renders the app icon and the menu bar image, and writes every size macOS wants. No dependencies: node tools/icons.mjs
+// Renders the app icon and writes every size macOS wants. No dependencies: node tools/icons.mjs
 // The icon is lit like a small object: a slab of black glass, three glowing tubes (one per AI) and a message bubble of milky glass.
 import fs from 'node:fs';
 import path from 'node:path';
@@ -130,16 +130,6 @@ function icon(size, { R = 286, tube = 25, half = 47, scale = 0.62, soft = 1 }) {
   }
   return png(size, size, px);
 }
-/** Black and transparent only: macOS colors it to suit the menu bar. */
-function tray(w, h) {
-  const shape = field(polygon(BUBBLE, 0.80, 0)), px = Buffer.alloc(w * h * 4), H = (44 * PI) / 180, ss = 8, k = 1040 / h;
-  for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) {
-    let al = 0;
-    for (let s = 0; s < ss * ss; s++) { const x = 512 + (i + ((s % ss) + 0.5) / ss - w / 2) * k, y = 512 + (j + (floor(s / ss) + 0.5) / ss - h / 2) * k; if ((x > 2 && y > 2 && x < 1022 && y < 1022 && read(shape.dist, x, y) < 0) || ARCS.some((a) => arc(x, y, a, 442, H).d < 46)) al++; }
-    px[(j * w + i) * 4 + 3] = (255 * al) / (ss * ss);
-  }
-  return png(w, h, px);
-}
 const table = Array.from({ length: 256 }, (_, n) => { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1; return c >>> 0; });
 const crc = (b) => { let c = 0xffffffff; for (const x of b) c = table[(c ^ x) & 255] ^ (c >>> 8); return (c ^ 0xffffffff) >>> 0; };
 function png(w, h, px) {
@@ -162,5 +152,3 @@ fs.mkdirSync(OUT, { recursive: true });
 fs.writeFileSync(path.join(OUT, 'icon.icns'), Buffer.concat([head, ...parts]));
 fs.writeFileSync(path.join(OUT, 'icon.png'), all[1024]);
 fs.writeFileSync(path.join(OUT, '..', 'web', 'icon.png'), all[256]);
-fs.writeFileSync(path.join(OUT, 'trayTemplate.png'), tray(18, 18));
-fs.writeFileSync(path.join(OUT, 'trayTemplate@2x.png'), tray(36, 36));

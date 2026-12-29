@@ -16,7 +16,7 @@ test('the engine says where it listens and what goes on, does what the app tells
   const api = async (p, body) => (await fetch(`http://127.0.0.1:${port}/api/${p}`, body && { method: 'POST', headers: { 'x-command-center': '1', 'content-type': 'application/json' }, body: JSON.stringify(body) })).json();
   // A line that makes no sense is left out, and what comes after it counts.
   say('not JSON'); say({ path: '' }); await until(() => got.at(-1).live?.sessions.length === 2, 30_000);
-  say({ settings: { ui: { menuBar: false } } }); await until(() => got.at(-1).live?.ui.menuBar === false); assert.equal((await api('state')).settings.ui.menuBar, false);
+  say({ settings: { ui: { widgetMac: false } } }); await until(() => got.at(-1).live?.ui.widgetMac === false); assert.equal((await api('state')).settings.ui.widgetMac, false);
   // A notification goes to the app, and the app says what became of it.
   const { chats } = await api('chats?limit=200'), c = chats.find((x) => x.title === 'Turn the minutes into tasks'); await api('chat/say', { id: c.id, text: 'Go on, please.' });
   const { notice } = await until(() => got.find((m) => m.notice), 30_000); assert.ok(notice.title && notice.body && notice.to.startsWith('#/chats/'), JSON.stringify(notice));
