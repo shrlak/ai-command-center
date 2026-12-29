@@ -67,6 +67,7 @@ struct ChatsPage: View {
             .onChange(of: show) { Chosen.show = show }.onChange(of: kind) { Chosen.kind = kind }.onChange(of: opened) { Chosen.opened = opened }
             // “Your turn” on Home and the capsule lead here with a choice. It counts once, and then the choice is yours again.
             .onChange(of: store.route.query["show"], initial: true) { if store.route.section == .chats, let q = store.route.query["show"] { show = q; store.route.query["show"] = nil } }
+            .onChange(of: store.route.query["kind"], initial: true) { if store.route.section == .chats, let k = store.route.query["kind"] { kind = k; store.route.query["kind"] = nil } }
             .onReceive(NotificationCenter.default.publisher(for: .find)) { _ in focus += 1 }
     }
     private func take() {

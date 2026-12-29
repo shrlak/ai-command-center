@@ -165,7 +165,7 @@ private enum Came {
     static func say(_ i: JSON) -> String {
         let n = count(i), added = i.ok.added.double.map { Int($0) }
         if n == 0, i.ok.projects.int > 0 { return Words.plural(i.ok.projects.int, "project") }
-        let news = added == nil || added == n ? "" : added! > 0 ? ", \(added!) new" : i.ok.changed.int > 0 ? ", \(i.ok.changed.int) with news" : ", nothing new"
+        let news: String = added == nil || added == n ? "" : added! > 0 ? ", \(added!) new" : i.ok.changed.int > 0 ? ", \(i.ok.changed.int) with news" : ", nothing new"
         return Words.plural(n, "chat") + news
     }
 }
