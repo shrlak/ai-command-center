@@ -18,7 +18,8 @@ const esc = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 const starts = (s) => new RegExp(`^${esc(s)}`);
 const chats = async (a, q = '') => (await a.api(`chats?limit=300${q}`)).chats;
 /** The chat itself, not one that goes on from it in the app. */
-const chat = async (a, words) => { const all = (await chats(a)).filter((c) => c.title.includes(words)); return yes(all.find((c) => !c.id.startsWith('app:')) || all[0], `no chat “${words}”`); };
+// Right after the start the engine is still reading the chats.
+const chat = (a, words) => a.until(async () => { const all = (await chats(a)).filter((c) => c.title.includes(words)); return all.find((c) => !c.id.startsWith('app:')) || all[0]; }, `the chat “${words}”`, 30e3);
 const open = async (a, words) => { const c = await chat(a, words); await a.go(`#/chats/${encodeURIComponent(c.id)}`); await a.sees({ role: 'Heading', label: new RegExp(esc(c.title)) }); return c; };
 const quiet = async (a) => { const all = (await a.look()).seen.filter((s) => /something went wrong|couldn’t|can’t be shown/i.test((s.label + s.value).replace('A task couldn’t start at its time', '')) && s.role !== 'Button'); yes(!all.length, `an error stands there: ${all.map((s) => s.label || s.value).join(' / ')}`); };
 const settings = async (a) => (await a.api('state')).settings;
