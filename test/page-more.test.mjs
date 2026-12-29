@@ -139,7 +139,11 @@ test('the forecast: Home, Usage and the widget say when a limit runs out, and wh
 
 test('everything that is being worked on stands in the list of chats, with what it is doing', NEEDS, async () => {
   const c = await chat('Turn the minutes into tasks'), p = await open('#/chats');
-  await held(async () => { await a.post('chat/say', { id: c.id, text: 'Go on, please.' }); const { id } = await a.post('rooms', { seats: [{ provider: 'gemini' }, { provider: 'claude' }], lead: 'claude', places: [], text: 'Pick a colour.' }); await p.see(c.title, '.at-work-now'); await p.see('Pick a colour.', '.at-work-now'); await p.see('Group', '.at-work-now'); await p.click(/^Pick a colour/, '.at-work-now'); assert.equal(await started(p), id); });
+  await held(async () => { await a.post('chat/say', { id: c.id, text: 'Go on, please.' }); const { id } = await a.post('rooms', { seats: [{ provider: 'gemini' }, { provider: 'claude' }], lead: 'claude', places: [], text: 'Pick a colour.' }); await p.see(c.title, '.at-work-now'); await p.see('Pick a colour.', '.at-work-now'); await p.see('Group', '.at-work-now');
+    // It stands there once, and it's marked while it's open.
+    const at = () => p.run((title) => [...document.querySelectorAll('aside .row')].filter((e) => e.innerText.includes(title)).map((e) => [!!e.closest('.at-work-now'), e.getAttribute('aria-current')]), c.title);
+    assert.deepEqual(await at(), [[true, null]]); await p.click(c.title, '.at-work-now'); await p.see(c.title, '.thread-head'); assert.deepEqual(await at(), [[true, 'true']]);
+    await p.click(/^Pick a colour/, '.at-work-now'); assert.equal(await started(p), id); });
   await until(async () => (await a.get('rooms')).every((r) => r.status !== 'running')); await fine(p);
 });
 

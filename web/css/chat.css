@@ -74,7 +74,7 @@
 .did > summary:hover { background: var(--fill); color: var(--ink); } .did-last { min-width: 0; overflow: hidden; text-overflow: ellipsis; font-weight: 400; } .did[open] .did-last { display: none; }
 .did ol { margin: 4px 0 6px; padding: 0 0 0 12px; border-left: 1.5px solid var(--line); list-style: none; display: grid; gap: 4px; max-height: 340px; overflow: auto; } .did li summary { display: inline-flex; align-items: center; gap: 7px; min-height: 24px; cursor: pointer; list-style: none; font-weight: 500; color: var(--ink); }
 .did-answer { margin: 4px 0 8px; padding: 10px 14px; border-radius: 14px; background: var(--card); color: var(--ink); font-size: 14px; }
-.at-work-now { padding-bottom: 6px; margin-bottom: 6px; border-bottom: 1px solid var(--line); }
+.at-work-now { padding-bottom: 6px; margin-bottom: 6px; border-bottom: 1px solid var(--line); } /* What they do changes all the time. On one line, the list below stays where it is. */ .at-work-now .row-text { display: block; white-space: nowrap; text-overflow: ellipsis; }
 
 /* Files and pictures on a message */
 .composer-field[data-files="true"] { padding-left: 5px; } .composer .clip { position: relative; width: 34px; height: 34px; min-width: 34px; min-height: 34px; margin-right: 3px; } .clip::after { content: ""; position: absolute; inset: -5px; border-radius: 50%; } .composer[data-over="true"] .composer-field { box-shadow: inset 0 0 0 2px var(--blue); }

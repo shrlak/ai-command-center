@@ -32,19 +32,24 @@ const say = async (p, name, text) => {
 test('every chat of every AI is in the list, under its repository, with the app it comes from', NEEDS, async () => {
   const p = await open('#/chats'), chats = await all(); await p.see('32 chats');
   const sections = () => p.run(() => { const out = []; for (const e of document.querySelectorAll('aside h2, aside a[href^="#/chats/"]')) { if (e.closest('.at-work-now')) continue; if (e.tagName === 'H2') out.push([e.innerText.replace(/\s+/g, ' ').trim(), []]); else (out.at(-1) || out[out.push(['', []]) - 1])[1].push([decodeURIComponent(e.hash.slice(8)), e.innerText.replace(/\s+/g, ' ')]); } return out; });
-  const repo = (await sections()).filter(([name]) => name); assert.equal(repo.reduce((n, [name]) => n + Number(/, (\d+) chats?$/.exec(name)[1]), 0), 32); assert.match(repo.map(([name]) => name).join('|'), /Robotics site , 4 chats/);
-  await p.click(/^Show all 6/, 'aside'); await p.see('Show fewer', 'aside');
+  // What's at work stands at the top, and only there.
+  const above = await p.until(async () => { const r = await p.run(() => [...document.querySelectorAll('.at-work-now a[href^="#/chats/"]')].map((e) => [decodeURIComponent(e.hash.slice(8)), e.innerText.replace(/\s+/g, ' ')])); return r.length === 2 && r; }), busy = new Set(above.map(([id]) => id)), rest = 32 - above.length;
+  assert.deepEqual([...busy].sort(), chats.filter((c) => c.status === 'working').map((c) => c.id).sort());
+  const repo = (await sections()).filter(([name]) => name), sum = repo.reduce((n, [name]) => n + Number(/, (\d+) chats?$/.exec(name)[1]), 0); assert.equal(sum, rest); assert.match(repo.map(([name]) => name).join('|'), /Robotics site , 3 chats/); assert.ok(repo.every(([, r]) => r.length && r.every(([id]) => !busy.has(id))));
+  await p.click(/^Show all 5/, 'aside'); await p.see('Show fewer', 'aside');
   for (const [name, r] of repo) { const of = new Set(r.map(([id]) => chats.find((c) => c.id === id).repo).filter(Boolean)); assert.ok(of.size < 2, `${name} holds one repository`); }
   const links = () => p.run(() => document.querySelectorAll('aside :not(.at-work-now) > ul a[href^="#/chats/"], aside .places a[href^="#/chats/"]').length);
-  await p.choose('Arrange chats', 'Newest'); await p.until(async () => (await links()) === 32);
+  await p.choose('Arrange chats', 'Newest'); await p.until(async () => (await links()) === rest);
   // A chat whose messages arrive just now moves up, so the times are asked for again until both agree.
-  let order; await p.until(async () => { const now = new Map((await all()).map((c) => [c.id, c.updatedAt])); order = (await sections()).flatMap(([, r]) => r.map(([id]) => now.get(id))); return order.length === 32 && order.every((t, i) => !i || order[i - 1] >= t); }, () => `Not the newest first: ${order}`);
-  const rows = new Map((await sections()).flatMap(([, r]) => r));
-  assert.deepEqual([...rows.keys()].sort(), chats.map((c) => c.id).sort());
+  let order; await p.until(async () => { const now = new Map((await all()).map((c) => [c.id, c.updatedAt])); order = (await sections()).flatMap(([, r]) => r.map(([id]) => now.get(id))); return order.length === rest && order.every((t, i) => !i || order[i - 1] >= t); }, () => `Not the newest first: ${order}`);
+  const listed = [...above, ...(await sections()).flatMap(([, r]) => r)], rows = new Map(listed);
+  assert.deepEqual(listed.map(([id]) => id).sort(), chats.map((c) => c.id).sort(), 'each of them once');
   const APP = { 'claude-code': 'Claude Code', 'claude-cloud': 'Claude Code in the cloud', cowork: 'Claude Cowork', codex: 'Codex', antigravity: 'Antigravity', grok: 'Grok Build', 'claude-export': 'Claude', 'chatgpt-export': 'ChatGPT', 'gemini-export': 'Gemini', 'grok-export': 'Grok' };
   assert.deepEqual([...new Set(chats.map((c) => c.source))].sort(), Object.keys(APP).sort(), 'the sample has a chat from everywhere');
   for (const c of chats) assert.ok(rows.get(c.id).includes(APP[c.source]), `${c.title}: ${rows.get(c.id)}`);
-  await p.choose('Arrange chats', 'By app'); await p.see('Claude Cowork', 'aside h2'); await fine(p);
+  await p.choose('Arrange chats', 'By app'); await p.see('Claude Cowork', 'aside h2'); assert.equal(await links(), rest);
+  // Once you narrow the list down, there's no part of its own for them, and they stand in their place again.
+  await p.click('Claude', 'aside'); await p.gone('Working now', 'aside'); await p.until(async () => { const r = (await sections()).flatMap(([, x]) => x.map(([id]) => id)); return [...busy].every((id) => r.filter((x) => x === id).length === 1); }); await fine(p);
 });
 
 test('the list narrows down by kind, by AI and by any word in a message', NEEDS, async () => {

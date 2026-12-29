@@ -119,7 +119,7 @@ export function live() {
     const short = view(l.find((w) => /hour|minute|daily/i.test(w.label))) || null, long = view(l.find((w) => /week|month/i.test(w.label))) || null;
     return [id, { name: PROVIDERS[id].name, short, long, now: limitNow(short, long) }];
   }));
-  return { sessions: [...groups, ...chats.chats.map((c) => ({ kind: 'chat', id: c.id, title: c.title, detail: folderName(c.cwd) || c.project || '', doing: go.doing(c.id), providers: [c.source.startsWith('duet-') ? 'duet' : c.provider], tasks: c.tasks }))], working: groups.length + chats.counts.working, waiting: chats.counts.unread, limits: limitsNow, system: systemNow(), update: appUpdate.announced(), ui: publicSettings().ui };
+  return { sessions: [...groups, ...chats.chats.map((c) => ({ kind: 'chat', id: c.id, source: c.source, title: c.title, detail: folderName(c.cwd) || c.project || c.repo?.split('/').pop() || '', doing: go.doing(c.id), providers: [c.source.startsWith('duet-') ? 'duet' : c.provider], tasks: c.tasks }))], working: groups.length + chats.counts.working, waiting: chats.counts.unread, limits: limitsNow, system: systemNow(), update: appUpdate.announced(), ui: publicSettings().ui };
 }
 
 /** Connecting Duet, step by step. How it goes shows in the state. */
