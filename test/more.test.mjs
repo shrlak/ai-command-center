@@ -133,6 +133,20 @@ test('notices: an answer, a question of quiet hours, and what you switched off',
   await a.post('settings', { notify: { daily: '' } });
 });
 
+test('notices: a question can be answered right there, but only if all of it can be read', async () => {
+  const { emit } = await import('../server/events.mjs'), news = []; listen((t, d) => { if (t === 'notice') news.push(d); });
+  const c = await find('Tests for the CSV importer'), ask = (what, id = Math.random().toString(36).slice(2)) => { news.length = 0; emit('chat-delta', { id: c.id, turn: { ask: { id, verb: 'run', what } } }); return news[0]; };
+  // The real way: the AI asks, the notice carries what the app needs for “Allow”, and the answer counts once.
+  await a.post('chat/say', { id: c.id, text: 'Run the tests, true', may: 'run' }); const n = await until(() => news.find((x) => x.id === `ask:${c.id}`));
+  assert.deepEqual([n.title, n.subtitle, n.body, n.to], [c.title, 'Claude wants to run a command', 'python -m pytest', `#/chats/${enc(c.id)}`]); assert.equal(n.ask, (await open(c.id)).turns[0].ask.id);
+  await new Promise((r) => setTimeout(r, 300)); assert.equal(news.filter((x) => x.id === n.id).length, 1, 'once');
+  await a.post('chat/answer', { id: c.id, ask: n.ask, yes: true }); await done(c.id); await assert.rejects(a.post('chat/answer', { id: c.id, ask: n.ask, yes: true }), /no longer open/);
+  // Cut off, or shown differently from what would run: no buttons, only the way to the chat.
+  assert.ok(ask('ls').ask); for (const what of [`echo ${'x'.repeat(300)}`, 'rm *.txt', 'ls  >  out', 'ls\nrm notes.txt', 'echo `whoami`']) { const x = ask(what); assert.equal(x.id, `ask:${c.id}`); assert.equal(x.ask, undefined, what); }
+  await a.post('settings', { notify: { text: false } }); const hidden = ask('ls'); assert.ok(!hidden.ask && !hidden.body, 'what isn’t shown can’t be allowed'); await a.post('settings', { notify: { text: true } });
+  await a.post('settings', { notify: { questions: false } }); assert.equal(ask('ls'), undefined); await a.post('settings', { notify: { questions: true } });
+});
+
 test('the forecast: when a limit runs out at this pace', async () => {
   const { keepReading, runsOut } = await import('../server/pace.mjs'), H = 3_600_000, now = Date.now(), reset = now + 3 * H, put = (key, list, r = reset) => list.forEach(([ago, used]) => keepReading('claude', { key, used, resetsAt: r }, now - ago * 60_000));
   put('t1', [[60, 40], [30, 55], [0, 70]]); assert.ok(Math.abs(runsOut('claude', 't1', now) - (now + H)) < 90_000, '30% in an hour, 30% left');
