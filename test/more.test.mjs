@@ -135,7 +135,8 @@ test('notices: an answer, a question of quiet hours, and what you switched off',
 
 test('notices: a question can be answered right there, but only if all of it can be read', async () => {
   const { emit } = await import('../server/events.mjs'), news = []; listen((t, d) => { if (t === 'notice') news.push(d); });
-  const c = await find('Tests for the CSV importer'), ask = (what, id = Math.random().toString(36).slice(2)) => { news.length = 0; emit('chat-delta', { id: c.id, turn: { ask: { id, verb: 'run', what } } }); return news[0]; };
+  // Handed over before, so there are two of that name.
+  const c = (await a.get('chats?limit=200')).chats.find((x) => x.title === 'Tests for the CSV importer' && x.source === 'claude-code'), ask = (what, id = Math.random().toString(36).slice(2)) => { news.length = 0; emit('chat-delta', { id: c.id, turn: { ask: { id, verb: 'run', what } } }); return news[0]; };
   // The real way: the AI asks, the notice carries what the app needs for “Allow”, and the answer counts once.
   await a.post('chat/say', { id: c.id, text: 'Run the tests, true', may: 'run' }); const n = await until(() => news.find((x) => x.id === `ask:${c.id}`));
   assert.deepEqual([n.title, n.subtitle, n.body, n.to], [c.title, 'Claude wants to run a command', 'python -m pytest', `#/chats/${enc(c.id)}`]); assert.equal(n.ask, (await open(c.id)).turns[0].ask.id);
