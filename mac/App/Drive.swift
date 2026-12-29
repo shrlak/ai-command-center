@@ -8,7 +8,7 @@ enum Drive {
 
     static func start() {
         guard on else { return }
-        stage = Main.shared?.window; stage?.setFrameAutosaveName("")
+        stage = Main.shared?.window; stage?.setFrameAutosaveName(""); stage?.setFrame(NSRect(x: -20000, y: -20000, width: 1280, height: 820), display: true)
         say(["ready": true, "port": API.base])
         Thread.detachNewThread {
             while let line = readLine() {
@@ -22,7 +22,7 @@ enum Drive {
     }
     private static func say(_ d: [String: Any]) { if let t = try? JSONSerialization.data(withJSONObject: d) { FileHandle.standardOutput.write(Data("@".utf8) + t + Data("\n".utf8)) } }
 
-    /// Every window of the app, also a small panel, is see-through and lets the mouse through before it's shown. The app you're using stays in front.
+    /// Every window of the app, also a small panel, is all but see-through and lets the mouse through before it's shown. The app you're using stays in front.
     static func hide() {
         let none: @convention(block) (NSApplication, Bool) -> Void = { _, _ in }
         if let m = class_getInstanceMethod(NSApplication.self, #selector(NSApplication.activate(ignoringOtherApps:))) { method_setImplementation(m, imp_implementationWithBlock(none)) }
@@ -130,6 +130,7 @@ enum Drive {
     }
 }
 private extension NSWindow {
-    func vanish() { alphaValue = 0; ignoresMouseEvents = true }
+    // A window that can't be seen at all isn't there for a screen reader either.
+    func vanish() { alphaValue = 0.01; ignoresMouseEvents = true }
     @objc var drivenKey: Bool { true }
 }

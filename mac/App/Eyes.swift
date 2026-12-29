@@ -22,7 +22,9 @@ nonisolated enum Eyes {
             var out: [Seen] = []
             func walk(_ e: AXUIElement, _ depth: Int) {
                 guard depth < 70, out.count < 6000 else { return }
-                let role = text(e, "AXRole"), title = text(e, "AXTitle"), about = text(e, "AXDescription"), value = read(e, "AXValue")
+                let role = text(e, "AXRole")
+                guard role != "AXApplication" else { return }
+                let title = text(e, "AXTitle"), about = text(e, "AXDescription"), value = read(e, "AXValue")
                 out.append(Seen(role: role, label: about.isEmpty ? title : about, value: (value as? String) ?? (value as? NSNumber).map { "\($0)" } ?? "", frame: frame(e), depth: depth, on: (read(e, "AXEnabled") as? Bool) ?? true, element: e))
                 for c in (read(e, "AXChildren") as? [AXUIElement]) ?? [] { walk(c, depth + 1) }
             }
