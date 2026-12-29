@@ -77,18 +77,40 @@ struct TalkScroll<Content: View>: View {
     }
 }
 
+/// A part of a long talk. Far away from what you see only its height is kept, so a talk with thousands of messages stays quick and needs little memory.
+struct Stretch<Content: View>: View {
+    @ViewBuilder let content: () -> Content
+    @State private var near = true
+    @State private var fresh = true
+    @State private var size = CGSize.zero
+    private static var margin: CGFloat { 2400 }
+    var body: some View {
+        Group { if near || fresh { VStack(alignment: .leading, spacing: 0) { content() } } else { Color.clear.frame(height: size.height) } }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .onGeometryChange(for: CGSize.self) { $0.size } action: { s in
+                // Another width needs another height, so it's laid out once more.
+                if near || fresh { let first = size == .zero; size = s; if first { settle() } } else if abs(s.width - size.width) > 0.5 { fresh = true; settle() }
+            }
+            .onGeometryChange(for: Bool.self) { p in p.bounds(of: .scrollView).map { $0.maxY > -Self.margin && $0.minY < p.size.height + Self.margin } ?? true } action: { n in if near != n { near = n } }
+    }
+    private func settle() { Task { try? await Task.sleep(for: .milliseconds(600)); fresh = false } }
+}
+
 // ---- What it did in between ----
 /// What an AI did between two messages: closed it's one quiet line, open it's the whole list, with the answers its helpers gave.
 struct Did: View {
     let steps: [JSON]; var indent: CGFloat = 52
-    @State private var open = false
+    @State private var open: Bool
+    /// The lists you've opened. They're still open when you scroll back to them.
+    private static var opened: Set<Int> = []
+    init(steps: [JSON], indent: CGFloat = 52) { self.steps = steps; self.indent = indent; _open = State(initialValue: Did.opened.contains(steps.first?.hashValue ?? 0)) }
     private func text(_ s: JSON) -> String { s.string ?? s.text.str }
     var body: some View {
         let helpers = steps.filter { $0.detail.has }.count
         Group {
             if steps.count == 1, helpers == 0 { Text(text(steps[0])).textSelection(.enabled) }
             else if !steps.isEmpty { VStack(alignment: .leading, spacing: 4) {
-                Button { withAnimation(.snappy(duration: 0.25)) { open.toggle() } } label: { HStack(spacing: 8) { Image(systemName: "chevron.right").font(.system(size: 9, weight: .bold)).rotationEffect(.degrees(open ? 90 : 0)); Text(Words.plural(steps.count, "step") + (helpers > 0 ? ", \(helpers == 1 ? "one answer" : "\(helpers) answers") from helpers" : "")).fontWeight(.medium).fixedSize(); if !open { Text(text(steps.last!)).lineLimit(1) } }.padding(.horizontal, 6).padding(.vertical, 3) }.buttonStyle(RowStyle(radius: 7)).padding(.leading, -6).accessibilityValue(open ? "Open" : "Closed")
+                Button { withAnimation(.snappy(duration: 0.25)) { open.toggle() }; if let k = steps.first?.hashValue { if open { Did.opened.insert(k) } else { Did.opened.remove(k) } } } label: { HStack(spacing: 8) { Image(systemName: "chevron.right").font(.system(size: 9, weight: .bold)).rotationEffect(.degrees(open ? 90 : 0)); Text(Words.plural(steps.count, "step") + (helpers > 0 ? ", \(helpers == 1 ? "one answer" : "\(helpers) answers") from helpers" : "")).fontWeight(.medium).fixedSize(); if !open { Text(text(steps.last!)).lineLimit(1) } }.padding(.horizontal, 6).padding(.vertical, 3) }.buttonStyle(RowStyle(radius: 7)).padding(.leading, -6).accessibilityValue(open ? "Open" : "Closed")
                 if open { ScrollView { VStack(alignment: .leading, spacing: 5) { ForEach(Array(steps.enumerated()), id: \.offset) { _, s in Step(text: text(s), detail: s.detail.str) } }.padding(.leading, 12).frame(maxWidth: .infinity, alignment: .leading).overlay(alignment: .leading) { Rectangle().fill(Look.line).frame(width: 1.5) } }.frame(maxHeight: 340).fixedSize(horizontal: false, vertical: true) }
             } }
         }.font(.system(size: 12.5)).quiet().padding(.leading, indent).padding(.top, 3).padding(.bottom, 5)

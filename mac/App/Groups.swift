@@ -258,14 +258,14 @@ private struct RoomTalk: View {
         let read = messages.contains { $0.author.str != "you" && ($0.at.double ?? 0) >= at }
         let newest: JSON? = seats.count == 1 ? messages.last(where: { $0.author.str != "you" && $0.status.str == "done" && $0.text.has })?["id"] : nil
         VStack(alignment: .leading, spacing: 0) {
-            ForEach(beats) { b in
+            ForEach(Array(stride(from: 0, to: beats.count, by: 20)), id: \.self) { n in Stretch { ForEach(beats[n..<min(n + 20, beats.count)]) { b in
                 if b.stamp { Stamp(bold: b.label, text: b.at.map { b.label.isEmpty ? Words.stamp($0) : Words.clock($0) } ?? "") }
                 else {
                     let who = b.m.author.str
                     RoomSpeech(b: b, role: Rooms.role(seats.first { $0.provider.str == who }, roles), facts: facts, keep: newest == b.m["id"], onApply: b.m.kind.str == "final" ? onApply : nil).transition(.said(who == "you"))
                     if b.id == mine?.id { Receipt(read: read) }
                 }
-            }
+            } } }
         }.animation(.spring(duration: 0.5, bounce: 0.25), value: beats.map(\.id))
     }
 }
@@ -369,12 +369,12 @@ private struct RoomRounds: View {
     var body: some View {
         let all = laps, last = all.last(where: { $0.answers.count > 1 })?.id
         VStack(alignment: .leading, spacing: 26) {
-            ForEach(all) { l in
+            ForEach(all) { l in Stretch {
                 VStack(alignment: .leading, spacing: 12) {
                     if let y = l.you { VStack(spacing: 0) { Stamp(text: y.at.date.map(Words.stamp) ?? ""); Speech(you: true) { Yours(text: y.text.str) } }.transition(.said(true)) }
                     columns(ais.compactMap { a in l.answers.last(where: { $0.author.str == a }) }, last: l.id == last)
                 }
-            }
+            } }
         }.padding(.bottom, 12).animation(.spring(duration: 0.5, bounce: 0.2), value: all.map(\.id))
     }
     /// As many next to each other as there's room for, none narrower than 250 points.

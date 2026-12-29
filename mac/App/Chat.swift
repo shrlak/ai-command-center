@@ -9,6 +9,8 @@ import SwiftUI
     private(set) var messages: [JSON] = []
     private(set) var steps: [JSON] = []
     private(set) var more: Bool?
+    /// Where the talk is divided into stretches: the number of the first message of each.
+    private(set) var marks: [Int] = []
     /// While text is coming in, it speaks for itself. When it pauses, the dots come back.
     private(set) var quiet = true
     private var news: [String: JSON] = [:]
@@ -33,16 +35,18 @@ import SwiftUI
     func take() {
         guard let new = feed.data, new != d else { return }
         let first = new.messages[0].seq.int, all = !new.more.isTrue
-        if more == nil { more = !all }
+        if more == nil { more = !all; marks = ChatTalk.marks(new.messages.list) }
         messages = messages.filter { $0.seq.int < first } + new.messages.list
         steps = (all ? [] : steps.filter { $0.after.int < first }) + new.steps.list
         d = new
+        let last = marks.last ?? 0, tail = messages.filter { $0.seq.int >= last }; if tail.count > 40 { marks += ChatTalk.marks(Array(tail.dropFirst(20))) }
     }
+    private static func marks(_ m: [JSON]) -> [Int] { stride(from: 0, to: m.count, by: 20).map { m[$0].seq.int } }
     func reload() async { await feed.load(); take() }
     func older(_ id: String) async throws {
         guard let first = messages.first else { return }
         let r = try await API.call(API.path("chat", ["id": id, "before": String(first.seq.int)]))
-        messages = r.messages.list + messages; steps = r.steps.list + steps; more = r.more.isTrue
+        marks = ChatTalk.marks(r.messages.list) + marks; messages = r.messages.list + messages; steps = r.steps.list + steps; more = r.more.isTrue
     }
 
     var turns: [JSON] { (d?.turns.list ?? []).map { t in guard t.state.str == "working", let n = news[t.id], ChatTalk.size(n) >= ChatTalk.size(t) else { return t }; return n } }
@@ -172,12 +176,22 @@ struct ChatView: View {
             else if d.cloud.cut.isTrue { cut }
             if d.cloud.has, !d.cloud.here.isTrue, items.isEmpty { Fetching(c: c, cloud: d.cloud) }
             if !early.isEmpty { Did(steps: early) }
-            ForEach(lines) { r in draw(r, d) }
+            ForEach(parts(lines)) { p in Stretch { ForEach(p.rows) { r in draw(r, d) } } }
             if working, mine == nil { Speech(ai: face, first: items.last?.role == "user") { Typing(ai: face, activity: talk.latest) }.transition(.said(false)) }
             if mine == nil, !working, let n = stopped(d) { Again(kind: "chat", id: id, note: n) { handing = true } }
             Color.clear.frame(height: 1).id("end")
         }
         .animation(still ? nil : .spring(duration: 0.45, bounce: 0.22), value: lines.last?.id).onChange(of: aloud) { old, new in if old != nil, let new, !new.isEmpty { speak(new) } }
+    }
+    private struct Part: Identifiable { let id: Int; var rows: [Row] }
+    private func parts(_ rows: [Row]) -> [Part] {
+        let marks = talk.marks; var out: [Part] = [], at = 0
+        for r in rows {
+            if let s = r.item.seq { while at + 1 < marks.count, marks[at + 1] <= s { at += 1 } }
+            let id = at < marks.count ? marks[at] : 0
+            if out.last?.id == id { out[out.count - 1].rows.append(r) } else { out.append(Part(id: id, rows: [r])) }
+        }
+        return out
     }
     private var cut: some View {
         var t = AttributedString("This chat is long. What came before Claude’s last summary is only at "), link = AttributedString("claude.ai")

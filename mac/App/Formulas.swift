@@ -32,7 +32,7 @@ import WebKit
             guard let file = Bundle.main.resourceURL?.appending(path: "engine/node_modules/temml/dist/temml.min.js"), let js = try? String(contentsOf: file, encoding: .utf8) else { return }
             let w = WKWebView(frame: NSRect(x: 0, y: 0, width: 900, height: 600)); w.navigationDelegate = self; self.web = w
             let rules = (try? String(contentsOf: Bundle.main.resourceURL!.appending(path: "engine/web/js/math.js"), encoding: .utf8)) ?? "", known = rules.split(separator: "\n").filter { $0.hasPrefix("const UNITS") || $0.hasPrefix("const unit") || $0.hasPrefix("export const known") }.joined(separator: "\n").replacingOccurrences(of: "export const", with: "const")
-            w.loadHTMLString("<!doctype html><meta charset=utf-8><style>html,body{margin:0;background:transparent;color:#000}#f{position:absolute;left:0;top:0;padding:1px 2px;font-size:16px;white-space:nowrap}math{font-family:'STIX Two Math',math}</style><span id=f></span><script>\(js)</script><script>\(known)\nfunction show(tex,block){const f=document.getElementById('f');for(const d of block?[true]:[false,true]){try{temml.render(known(tex),f,{displayMode:d,throwOnError:true,strict:false});const m=document.createElement('span');m.style.cssText='display:inline-block;width:0;height:0';f.append(m);const r=f.getBoundingClientRect(),b=m.getBoundingClientRect().bottom;m.remove();return[Math.ceil(r.width),Math.ceil(r.height),Math.max(0,r.bottom-b)]}catch(e){}}return null}</script>", baseURL: nil)
+            w.loadHTMLString("<!doctype html><meta charset=utf-8><style>html,body{margin:0;background:transparent;color:#000}#f{position:absolute;left:0;top:0;padding:1px 2px;font-size:16px;white-space:nowrap}math{font-family:'STIX Two Math',math}</style><span id=f></span><script>\(js)</script><script>\(known)\nfunction show(tex,block){const f=document.getElementById('f');if(!block)tex=tex.replace(/\\\\tag\\{([^{}]*)\\}/g,'\\\\quad($1)');for(const d of block?[true]:[false,true]){try{temml.render(known(tex),f,{displayMode:d,throwOnError:true,strict:false});const m=document.createElement('span');m.style.cssText='display:inline-block;width:0;height:0';f.append(m);const r=f.getBoundingClientRect(),b=m.getBoundingClientRect().bottom;m.remove();return[Math.ceil(r.width),Math.ceil(r.height),Math.max(0,r.bottom-b)]}catch(e){}}return null}</script>", baseURL: nil)
             return
         }
         guard ready else { return }
@@ -40,10 +40,22 @@ import WebKit
         Task {
             if let r = try? await web.callAsyncJavaScript("return show(tex, block)", arguments: ["tex": tex, "block": block], contentWorld: .page) as? [Double], r.count == 3, r[0] > 4 {
                 let c = WKPDFConfiguration(); c.rect = CGRect(x: 0, y: 0, width: r[0], height: r[1])
-                if let d = try? await web.pdf(configuration: c), let i = NSImage(data: d) { i.isTemplate = true; shapes[key] = Shape(image: i, below: r[2]) }
+                if let d = try? await web.pdf(configuration: c), let i = Formulas.ink(d, r[0], r[1]) { shapes[key] = Shape(image: i, below: r[2]) }
             } else { odd.insert(key) }
             busy = false; if line.isEmpty || line.count % 8 == 0 { drawn += 1 }; work()
         }
+    }
+    /// The page behind the formula is white. What's dark on it becomes the picture, and the darker, the less see-through.
+    private static func ink(_ pdf: Data, _ width: Double, _ height: Double) -> NSImage? {
+        let k = 4.0, w = Int((width * k).rounded(.up)), h = Int((height * k).rounded(.up))
+        guard w > 0, h > 0, w < 20_000, let p = CGDataProvider(data: pdf as CFData).flatMap(CGPDFDocument.init)?.page(at: 1),
+              let g = CGContext(data: nil, width: w, height: h, bitsPerComponent: 8, bytesPerRow: w, space: CGColorSpaceCreateDeviceGray(), bitmapInfo: CGImageAlphaInfo.none.rawValue), let from = g.data?.assumingMemoryBound(to: UInt8.self),
+              let out = CGContext(data: nil, width: w, height: h, bitsPerComponent: 8, bytesPerRow: w * 4, space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue), let to = out.data?.assumingMemoryBound(to: UInt8.self) else { return nil }
+        let box = p.getBoxRect(.mediaBox)
+        g.setFillColor(gray: 1, alpha: 1); g.fill(CGRect(x: 0, y: 0, width: w, height: h)); g.scaleBy(x: k, y: k); g.translateBy(x: -box.minX, y: -box.minY); g.drawPDFPage(p)
+        for i in 0..<(w * h) { to[i * 4] = 0; to[i * 4 + 1] = 0; to[i * 4 + 2] = 0; to[i * 4 + 3] = 255 - from[i] }
+        guard let image = out.makeImage() else { return nil }
+        let i = NSImage(cgImage: image, size: NSSize(width: width, height: height)); i.isTemplate = true; return i
     }
     func webView(_ w: WKWebView, didFinish n: WKNavigation!) { ready = true; work() }
 }
