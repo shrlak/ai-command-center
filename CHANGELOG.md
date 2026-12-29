@@ -4,7 +4,7 @@ The app shows the part for its next version under "What's new". Every version ne
 
 ## 3.0.0
 
-- A real Mac app, made anew with Apple's own tools. Everything is where it was, your chats and settings stay, and it opens faster and needs less memory. It needs macOS 15 and Apple silicon
+- A real Mac app, made anew with Apple's own tools. Everything is where it was, and your chats and settings stay. It needs macOS 15 and Apple silicon
 - Answer right in a notification, and allow or refuse what an AI asks for there
 - See what an AI changed, line by line, with one button at the top of the chat
 - Long chats in a few points, written by Apple's model on your Mac. That uses none of your plans
