@@ -19,7 +19,13 @@ enum Snapshot {
                 let name = p.replacingOccurrences(of: "/", with: "-").replacingOccurrences(of: ":", with: "-").prefix(60)
                 try? rep.representation(using: .png, properties: [:])?.write(to: URL(filePath: folder).appending(path: "\(name).png"))
                 print("ok \(name) \(Int(v.bounds.width))x\(Int(v.bounds.height))")
-                if CommandLine.arguments.contains("--tree") { tree(v, 0) }
+                if CommandLine.arguments.contains("--tree") {
+                    let said = await Task.detached { () -> String in
+                        let app = AXUIElementCreateApplication(getpid()), a = AXUIElementSetAttributeValue(app, "AXEnhancedUserInterface" as CFString, kCFBooleanTrue), b = AXUIElementSetAttributeValue(app, "AXManualAccessibility" as CFString, kCFBooleanTrue)
+                        var all: CFTypeRef?; let c = AXUIElementCopyAttributeValue(app, "AXWindows" as CFString, &all); return "set \(a.rawValue) \(b.rawValue), windows \(c.rawValue) \(String(describing: all).prefix(160))"
+                    }.value
+                    print(said); try? await Task.sleep(for: .seconds(1)); tree(w, 0)
+                }
             }
             NSApp.terminate(nil)
         }

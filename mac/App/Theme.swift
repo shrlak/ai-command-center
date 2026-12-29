@@ -44,7 +44,7 @@ extension View {
             let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
             shape.fill(Color(0x0a0a0c)).overlay { shape.fill(EllipticalGradient(colors: [Color(0x45454b), Color(0x1d1d20), Color(0x0a0a0c)], center: UnitPoint(x: 0.5, y: -0.5), startRadiusFraction: 0, endRadiusFraction: 1.3)) }
                 .overlay { shape.strokeBorder(LinearGradient(colors: [.white.opacity(0.26), .white.opacity(0.09)], startPoint: .top, endPoint: .bottom), lineWidth: 0.75) }
-                .shadow(color: .black.opacity(0.4), radius: 22, y: 16)
+                .shadow(color: .black.opacity(0.2), radius: 18, y: 12)
         }
     }
     /// The system's own glass, where there is one.
