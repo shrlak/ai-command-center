@@ -1,0 +1,193 @@
+// The engine does the work behind the screens: it syncs chats, reads limits and lets the AIs work. It runs as a process of its own.
+// If a copy of the app has one running already, this app uses that one, so two never work on the same chats.
+import AppKit
+import Observation
+
+struct Trouble: LocalizedError { let text: String; init(_ text: String) { self.text = text }; var errorDescription: String? { text } }
+
+enum API {
+    static var base = "http://127.0.0.1:4820"
+    private static let session: URLSession = { let c = URLSessionConfiguration.ephemeral; c.timeoutIntervalForRequest = 120; c.httpMaximumConnectionsPerHost = 12; return URLSession(configuration: c) }()
+
+    static func url(_ path: String) -> URL { URL(string: "\(base)/api/\(path)")! }
+    /// "chat?id=" and a value that may hold anything.
+    static func path(_ name: String, _ query: [String: String?]) -> String {
+        let q = query.compactMap { k, v in v.map { "\(k)=\($0.addingPercentEncoding(withAllowedCharacters: .alphanumerics.union(.init(charactersIn: "-._~"))) ?? "")" } }.sorted()
+        return q.isEmpty ? name : "\(name)?\(q.joined(separator: "&"))"
+    }
+    @discardableResult static func call(_ path: String, _ body: [String: Any]? = nil) async throws -> JSON {
+        var r = URLRequest(url: url(path))
+        if let body { r.httpMethod = "POST"; r.setValue("application/json", forHTTPHeaderField: "content-type"); r.httpBody = try JSONSerialization.data(withJSONObject: body) }
+        return try await send(r)
+    }
+    /// A file goes to the engine as it is.
+    static func upload(_ path: String, file: URL, name: String) async throws -> JSON {
+        var r = URLRequest(url: url(path)); r.httpMethod = "POST"; r.timeoutInterval = 600
+        r.setValue("application/octet-stream", forHTTPHeaderField: "content-type")
+        r.setValue(name.addingPercentEncoding(withAllowedCharacters: .alphanumerics.union(.init(charactersIn: "-._~"))), forHTTPHeaderField: "x-file-name")
+        r.setValue("1", forHTTPHeaderField: "x-command-center")
+        return try answer(await session.upload(for: r, fromFile: file))
+    }
+    private static func send(_ request: URLRequest) async throws -> JSON {
+        var r = request; r.setValue("1", forHTTPHeaderField: "x-command-center")
+        do { return try answer(await session.data(for: r)) }
+        catch let e as URLError where e.code != .cancelled { throw Trouble("The engine isn’t answering. It starts again by itself.") }
+    }
+    private static func answer(_ r: (Data, URLResponse)) throws -> JSON {
+        let d = JSON(data: r.0) ?? .null, code = (r.1 as? HTTPURLResponse)?.statusCode ?? 0
+        if !(200..<300).contains(code) { throw Trouble(d.error.string ?? "Something went wrong. Try again.") }
+        return d
+    }
+    /// Every change, as it happens.
+    static func events(_ kind: String) async throws -> URLSession.AsyncBytes {
+        var r = URLRequest(url: url("events?view=\(kind)")); r.timeoutInterval = 90
+        return try await session.bytes(for: r).0
+    }
+}
+
+/// Tells every open screen what has changed.
+@Observable final class Bus {
+    static let shared = Bus()
+    private(set) var online = false
+    @ObservationIgnored private var ears: [UUID: (JSON) -> Void] = [:]
+    @ObservationIgnored private var stream: Task<Void, Never>?
+
+    func tell(_ e: JSON) { for f in ears.values { f(e) } }
+    func refresh() { tell(.object(["type": .string("refresh")])) }
+    func listen(_ f: @escaping (JSON) -> Void) -> UUID { let id = UUID(); ears[id] = f; return id }
+    func leave(_ id: UUID) { ears[id] = nil }
+    /// One signal for each batch of changes that matter.
+    func changes(_ matters: @escaping (JSON) -> Bool) -> AsyncStream<Void> {
+        AsyncStream(bufferingPolicy: .bufferingNewest(1)) { c in
+            let id = listen { if $0.type.str == "refresh" || matters($0) { c.yield() } }
+            c.onTermination = { _ in Task { @MainActor in Bus.shared.leave(id) } }
+        }
+    }
+    func connect() {
+        stream?.cancel()
+        stream = Task {
+            var again = false
+            while !Task.isCancelled {
+                do {
+                    let bytes = try await API.events("main")
+                    online = true; if again { refresh() }; again = true
+                    for try await line in bytes.lines where line.hasPrefix("data: ") { if let e = JSON(data: Data(line.dropFirst(6).utf8)) { tell(e) } }
+                } catch {}
+                if Task.isCancelled { return }
+                online = false
+                try? await Task.sleep(for: .milliseconds(700))
+            }
+        }
+    }
+}
+
+/// Loads a path, remembers the answer, and loads it again when something about it changes.
+@Observable final class Feed {
+    private(set) var data: JSON?
+    private(set) var error: String?
+    @ObservationIgnored private var path: String?
+    @ObservationIgnored private let topics: Set<String>
+    @ObservationIgnored private static var kept: [String: JSON] = [:]
+
+    init(_ topics: String...) { self.topics = Set(topics) }
+    /// For a view's task(id:): it follows the path until the view goes away or asks for another one.
+    func follow(_ path: String?) async {
+        self.path = path; error = nil; data = path.flatMap { Feed.kept[$0] }
+        guard path != nil else { return }
+        let changes = Bus.shared.changes { [topics] in topics.contains($0.type.str) }
+        await load()
+        for await _ in changes { try? await Task.sleep(for: .milliseconds(120)); if Task.isCancelled { return }; await load() }
+    }
+    func load() async {
+        guard let path else { return }
+        do { let d = try await API.call(path); guard self.path == path else { return }; if Feed.kept.count > 60 { Feed.kept.removeAll() }; Feed.kept[path] = d; error = nil; if d != data { data = d } }
+        catch is CancellationError {} catch let e as URLError where e.code == .cancelled {}
+        catch { if self.path == path { self.error = error.localizedDescription } }
+    }
+}
+
+/// Starts the engine, keeps it running, and brings its messages for the frame of the app: the widget, the menu bar and notices.
+final class Engine {
+    static let shared = Engine()
+    static let demo = CommandLine.arguments.contains("--demo")
+    var heard: (JSON) -> Void = { _ in }
+    /// True if another copy of the app runs the engine. That copy then shows the notices and updates itself.
+    private(set) var borrowed = false
+    private var process: Process?, input: FileHandle?, crashes = 0, quitting = false
+
+    func start() async throws {
+        if !Engine.demo, ProcessInfo.processInfo.environment["ACC_HOME"] == nil, (try? await API.call("live")) != nil { borrowed = true; return }
+        borrowed = false
+        try await run()
+    }
+    private func run() async throws {
+        let engine = Bundle.main.resourceURL!.appending(path: "engine"), p = Process(), out = Pipe(), err = Pipe(), inn = Pipe()
+        p.executableURL = Bundle.main.bundleURL.appending(path: "Contents/Helpers/node")
+        p.arguments = ["--no-warnings", engine.appending(path: "app/server.mjs").path]
+        p.currentDirectoryURL = FileManager.default.homeDirectoryForCurrentUser
+        var env = ProcessInfo.processInfo.environment
+        env["ACC_NODE"] = p.executableURL!.path; env["ACC_NATIVE"] = "1"
+        if Engine.demo { env["ACC_DEMO_APP"] = "1"; env["ACC_PORT"] = env["ACC_PORT"] ?? "4860" }
+        p.environment = env; p.standardInput = inn; p.standardOutput = out; p.standardError = err
+        input = inn.fileHandleForWriting; process = p
+        let problem = Said()
+        err.fileHandleForReading.readabilityHandler = { h in let d = h.availableData; if d.isEmpty { h.readabilityHandler = nil } else { problem.add(d) } }
+        try p.run()
+        let port: Int = try await withCheckedThrowingContinuation { ready in
+            let first = First(ready)
+            let lines = Lines { m in Task { @MainActor in if let n = m.port.double { first.done(.success(Int(n))) } else { self.heard(m) } } }
+            out.fileHandleForReading.readabilityHandler = { h in let d = h.availableData; if d.isEmpty { h.readabilityHandler = nil } else { lines.add(d) } }
+            p.terminationHandler = { _ in Task { @MainActor in
+                if !first.done(.failure(Trouble(problem.end))) { self.ended() }
+            } }
+        }
+        API.base = "http://127.0.0.1:\(port)"
+        let path = await Engine.shellPath()
+        say(["path": path])
+    }
+    private func ended() {
+        guard !quitting else { return }
+        crashes += 1
+        guard crashes <= 5 else { return }
+        Task { try? await Task.sleep(for: .milliseconds(800 * crashes)); try? await run() }
+    }
+    func say(_ message: [String: Any]) {
+        guard let input, var d = try? JSONSerialization.data(withJSONObject: message) else { return }
+        d.append(10); try? input.write(contentsOf: d)
+    }
+    func stop() { quitting = true; try? input?.close(); process?.terminate() }
+
+    /// Apps opened from the Finder don't get the Terminal's PATH, so the login shell is asked for it.
+    nonisolated private static func shellPath() async -> String {
+        await withCheckedContinuation { done in
+            DispatchQueue.global().async {
+                let p = Process(), out = Pipe()
+                p.executableURL = URL(filePath: ProcessInfo.processInfo.environment["SHELL"] ?? "/bin/zsh")
+                p.arguments = ["-ilc", "printf \"__ACC__%s__ACC__\" \"$PATH\""]
+                p.standardOutput = out; p.standardError = FileHandle.nullDevice; p.standardInput = FileHandle.nullDevice
+                guard (try? p.run()) != nil else { return done.resume(returning: "") }
+                DispatchQueue.global().asyncAfter(deadline: .now() + 5) { if p.isRunning { p.terminate() } }
+                let said = String(decoding: out.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self).components(separatedBy: "__ACC__")
+                done.resume(returning: said.count > 2 ? said[1] : "")
+            }
+        }
+    }
+}
+
+/// The engine's first word: its port, or why it didn't start. Only one of them counts.
+private final class First {
+    private var wait: CheckedContinuation<Int, Error>?
+    init(_ w: CheckedContinuation<Int, Error>) { wait = w }
+    @discardableResult func done(_ r: Result<Int, Error>) -> Bool { guard let w = wait else { return false }; wait = nil; w.resume(with: r); return true }
+}
+/// Cuts what comes in into lines of JSON.
+nonisolated private final class Lines: @unchecked Sendable {
+    private var rest = Data(); private let tell: @Sendable (JSON) -> Void
+    init(_ tell: @escaping @Sendable (JSON) -> Void) { self.tell = tell }
+    func add(_ d: Data) { rest.append(d); while let i = rest.firstIndex(of: 10) { let line = Data(rest[rest.startIndex..<i]); rest = Data(rest[(i + 1)...]); if let m = JSON(data: line) { tell(m) } } }
+}
+nonisolated private final class Said: @unchecked Sendable {
+    private var text = ""; private let lock = NSLock()
+    func add(_ d: Data) { lock.withLock { text = String((text + String(decoding: d, as: UTF8.self)).suffix(4000)) } }
+    var end: String { lock.withLock { let t = text.trimmingCharacters(in: .whitespacesAndNewlines).split(separator: "\n").suffix(6).joined(separator: "\n"); return t.isEmpty ? "The engine stopped." : t } }
+}

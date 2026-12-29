@@ -1,0 +1,163 @@
+// The message box: it grows with what you write, takes files, finishes names after “@” and skills after “/”, and keeps your draft.
+import AppKit
+import SwiftUI
+
+struct Skill: Identifiable { let name: String, about: String; var ais: [String]; var id: String { name } }
+enum Skills {
+    /// What these AIs can do on “/name”, each skill once with everyone who has it.
+    static func of(_ x: JSON?, _ ais: [String]) -> [Skill] {
+        var all: [String: Skill] = [:]
+        for ai in ais { for s in x?[ai].skills.list ?? [] { all[s.name.str.lowercased(), default: Skill(name: s.name.str, about: s.about.str, ais: [])].ais.append(ai) } }
+        return all.values.sorted { $0.name.localizedCompare($1.name) == .orderedAscending }
+    }
+    /// Names that begin with what you typed come first, then those that contain it, then those that only say so.
+    static func find(_ skills: [Skill], _ word: String) -> [Skill] {
+        let w = word.lowercased()
+        return skills.compactMap { s -> (Skill, Int)? in let n = s.name.lowercased(); let r = n.hasPrefix(w) ? 0 : n.split { ":._-".contains($0) }.contains { $0.hasPrefix(w) } ? 1 : n.contains(w) ? 2 : w.count > 2 && s.about.lowercased().contains(w) ? 3 : 9; return r < 9 ? (s, r) : nil }.sorted { $0.1 < $1.1 }.prefix(40).map(\.0)
+    }
+}
+
+struct Composer<Tools: View>: View {
+    let placeholder: String, draft: String
+    var ais: [String] = [], skills: [Skill] = [], files = true, running = false, stopLabel = "Stop the group", hold: String?, autofocus = false
+    var onStop: () -> Void = {}
+    let onSend: (String, [String]) async throws -> Void
+    @ViewBuilder var tools: Tools
+    @State private var text = "", height: CGFloat = 22, tray: Tray?, busy = false, error: String?, over = false, at: At?, focus = 0, loaded: String?
+    private struct At { let sign: Character, word: String, range: NSRange; var pick = 0 }
+    private struct Match: Identifiable { let name: String, about: String, ais: [String]; var id: String { name } }
+    @State private var box = Box()
+
+    private var matches: [Match] {
+        guard let at else { return [] }
+        return at.sign == "/" ? Skills.find(skills, at.word).map { Match(name: $0.name, about: $0.about, ais: $0.ais) } : ais.filter { Words.name($0).lowercased().hasPrefix(at.word.lowercased()) }.map { Match(name: Words.name($0), about: "answers alone", ais: [$0]) }
+    }
+    var body: some View {
+        let empty = text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && (tray?.files.isEmpty ?? true)
+        VStack(alignment: .leading, spacing: 8) {
+            if let error { Text(error).foregroundStyle(Look.red).padding(.horizontal, 12) }
+            if !matches.isEmpty { menu }
+            if let tray { TrayView(tray: tray) }
+            HStack(alignment: .bottom, spacing: 6) {
+                if files { Button { tray?.add(Tray.choose()); focus += 1 } label: { Image(systemName: "paperclip") }.buttonStyle(.round).help("Add files").accessibilityLabel("Add files") }
+                TypeBox(text: $text, height: $height, placeholder: placeholder, focus: focus, box: box, onType: typed, onKey: key) { u in if files { tray?.add(u) } }
+                    .frame(height: min(200, height)).padding(.vertical, 5).padding(.leading, files ? 0 : 8)
+                tools
+                if running && (hold != nil || empty) { Button(action: onStop) { Image(systemName: "stop.fill").font(.system(size: 12)) }.buttonStyle(SendStyle(on: true, stop: true)).help(stopLabel).accessibilityLabel(stopLabel) }
+                else { Button { Task { await send() } } label: { Image(systemName: "arrow.up").font(.system(size: 14, weight: .bold)) }.buttonStyle(SendStyle(on: !empty)).accessibilityLabel("Send") }
+            }
+            .padding(6).frame(minHeight: 44).background { RoundedRectangle(cornerRadius: 22, style: .continuous).fill(Look.face1).shadow(color: .black.opacity(0.1), radius: 10, y: 4) }.overlay { RoundedRectangle(cornerRadius: 22, style: .continuous).strokeBorder(over ? Look.blue : Look.line, lineWidth: over ? 2 : 0.75) }
+            .overlay { if over { Text("Drop to attach").fontWeight(.semibold).foregroundStyle(Look.blueText).frame(maxWidth: .infinity, maxHeight: .infinity).background(Look.face1.opacity(0.94), in: RoundedRectangle(cornerRadius: 22, style: .continuous)) } }
+        }
+        .dropDestination(for: URL.self) { u, _ in guard files else { return false }; tray?.add(u.filter(\.isFileURL)); return true } isTargeted: { over = $0 && files }
+        .onAppear { load(); if autofocus { focus += 1 } }.onChange(of: draft) { load() }
+        .onChange(of: text) { UserDefaults.standard.set(text.isEmpty ? nil : text, forKey: "draft-\(draft)") }.onChange(of: hold == nil) { error = nil }
+    }
+    private func load() { guard loaded != draft else { return }; loaded = draft; text = UserDefaults.standard.string(forKey: "draft-\(draft)") ?? ""; tray = Tray(draft); error = nil; at = nil }
+
+    private var menu: some View {
+        ScrollViewReader { s in ScrollView { VStack(spacing: 0) { ForEach(Array(matches.enumerated()), id: \.element.id) { i, m in
+            Button { take(m) } label: { HStack(spacing: 10) { HStack(spacing: -7) { ForEach(m.ais, id: \.self) { Avatar(ai: $0, size: 24) } }; VStack(alignment: .leading, spacing: 1) { Text(m.name).fontWeight(.semibold); if !m.about.isEmpty { Text(m.about).font(.system(size: 12)).quiet().lineLimit(1) } }; Spacer(minLength: 0) }.padding(.horizontal, 12).padding(.vertical, 7) }
+                .buttonStyle(RowStyle(chosen: i == at?.pick, radius: 12)).id(i)
+        } }.padding(6) }.onChange(of: at?.pick) { _, n in s.scrollTo(n) } }
+            .frame(height: min(300, CGFloat(matches.count) * 46 + 12)).background { RoundedRectangle(cornerRadius: 18, style: .continuous).fill(Look.face1).shadow(color: .black.opacity(0.2), radius: 18, y: 8) }.accessibilityLabel(at?.sign == "/" ? "Use a skill" : "Ask only one AI")
+    }
+    /// After every letter: is there a word after “@” or “/” right before the cursor?
+    private func typed(_ caret: Int) {
+        error = nil
+        let before = (text as NSString).substring(to: min(caret, (text as NSString).length))
+        guard let m = before.firstMatch(of: /(?:^|\s)([@\/])([\w:.\-]*)$/), m.1 == "/" ? !skills.isEmpty : ais.count > 1 else { at = nil; return }
+        let n = (String(m.2) as NSString).length; at = At(sign: Character(String(m.1)), word: String(m.2), range: NSRange(location: caret - n - 1, length: n + 1))
+    }
+    private func take(_ m: Match) { guard let a = at else { return }; box.replace(a.range, with: "\(a.sign)\(m.name) "); at = nil; focus += 1 }
+    private func key(_ k: TypeBox.Key) -> Bool {
+        if !matches.isEmpty, var a = at {
+            switch k {
+            case .up, .down: a.pick = (a.pick + (k == .down ? 1 : -1) + matches.count) % matches.count; at = a; return true
+            case .send, .tab: take(matches[min(a.pick, matches.count - 1)]); return true
+            case .escape: at = nil; return true
+            }
+        }
+        if k == .send { Task { await send() }; return true }
+        return false
+    }
+    private func send() async {
+        let t = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard let tray, !busy else { return }
+        if t.isEmpty && tray.files.isEmpty { focus += 1; return }
+        if let hold { error = hold; return }
+        if tray.busy { error = "The files are still being added. Send again in a moment."; return }
+        if tray.files.contains(where: { $0.error != nil }) { error = "Remove the file that couldn’t be added first."; return }
+        let with = tray.take(); busy = true; text = ""; at = nil
+        do { try await onSend(t, with.compactMap(\.path)) }
+        catch { tray.back(with); text = text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? t : "\(t)\n\(text)"; self.error = error.localizedDescription }
+        busy = false
+    }
+}
+extension Composer where Tools == EmptyView {
+    init(placeholder: String, draft: String, ais: [String] = [], files: Bool = true, running: Bool = false, stopLabel: String = "Stop", hold: String? = nil, autofocus: Bool = false, onStop: @escaping () -> Void = {}, onSend: @escaping (String, [String]) async throws -> Void) {
+        self.init(placeholder: placeholder, draft: draft, ais: ais, files: files, running: running, stopLabel: stopLabel, hold: hold, autofocus: autofocus, onStop: onStop, onSend: onSend) { EmptyView() }
+    }
+}
+struct SendStyle: ButtonStyle {
+    var on: Bool, stop = false
+    func makeBody(configuration c: Configuration) -> some View {
+        c.label.foregroundStyle(on ? .white : Look.ink3).frame(width: 32, height: 32).background(on ? AnyShapeStyle(LinearGradient(colors: stop ? [Color(0x55555b), Color(0x3a3a3f)] : [Look.blue, Look.blue2], startPoint: .top, endPoint: .bottom)) : AnyShapeStyle(Look.fill2), in: Circle()).scaleEffect(c.isPressed ? 0.88 : 1).animation(.spring(duration: 0.25), value: on)
+    }
+}
+
+/// Lets the menu put a word where the cursor is.
+final class Box { weak var view: NSTextView?; func replace(_ r: NSRange, with s: String) { guard let v = view, NSMaxRange(r) <= (v.string as NSString).length else { return }; v.insertText(s, replacementRange: r) } }
+
+/// The system's own text view, so spelling, dictation and input methods work as everywhere.
+struct TypeBox: NSViewRepresentable {
+    enum Key { case send, up, down, tab, escape }
+    @Binding var text: String
+    @Binding var height: CGFloat
+    let placeholder: String, focus: Int, box: Box, onType: (Int) -> Void, onKey: (Key) -> Bool, onFiles: ([URL]) -> Void
+    func makeCoordinator() -> Boss { Boss(self) }
+    func makeNSView(context c: Context) -> NSScrollView {
+        let s = NSScrollView(), v = Field(frame: .zero)
+        s.drawsBackground = false; s.hasVerticalScroller = true; s.autohidesScrollers = true; s.scrollerStyle = .overlay; s.documentView = v
+        v.delegate = c.coordinator; v.drawsBackground = false; v.isRichText = false; v.allowsUndo = true; v.font = .systemFont(ofSize: 14); v.textColor = .labelColor; v.textContainerInset = NSSize(width: 0, height: 3)
+        v.isVerticallyResizable = true; v.autoresizingMask = [.width]; v.textContainer?.widthTracksTextView = true; v.textContainer?.lineFragmentPadding = 3; v.maxSize = NSSize(width: CGFloat.greatestFiniteMagnitude, height: .greatestFiniteMagnitude)
+        v.isAutomaticQuoteSubstitutionEnabled = false; v.isAutomaticDashSubstitutionEnabled = false; v.string = text; box.view = v
+        return s
+    }
+    func updateNSView(_ s: NSScrollView, context c: Context) {
+        guard let v = s.documentView as? Field else { return }
+        c.coordinator.box = self; v.hint = placeholder; v.setAccessibilityLabel(placeholder); v.onFiles = onFiles; box.view = v
+        if v.string != text, !v.hasMarkedText() { v.string = text; v.setSelectedRange(NSRange(location: (text as NSString).length, length: 0)); v.needsDisplay = true }
+        c.coordinator.measure(v)
+        if focus != c.coordinator.focused { c.coordinator.focused = focus; DispatchQueue.main.async { v.window?.makeFirstResponder(v) } }
+    }
+    final class Boss: NSObject, NSTextViewDelegate {
+        var box: TypeBox, focused = 0
+        init(_ b: TypeBox) { box = b }
+        func textDidChange(_ n: Notification) { guard let v = n.object as? NSTextView else { return }; box.text = v.string; box.onType(v.selectedRange().location); measure(v); v.needsDisplay = true }
+        func textView(_ v: NSTextView, doCommandBy s: Selector) -> Bool {
+            switch s {
+            case #selector(NSResponder.insertNewline(_:)): if NSApp.currentEvent?.modifierFlags.contains(.shift) == true { v.insertNewlineIgnoringFieldEditor(nil); return true }; return box.onKey(.send)
+            case #selector(NSResponder.moveUp(_:)): return box.onKey(.up)
+            case #selector(NSResponder.moveDown(_:)): return box.onKey(.down)
+            case #selector(NSResponder.insertTab(_:)): if box.onKey(.tab) { return true }; v.window?.selectNextKeyView(nil); return true
+            case #selector(NSResponder.insertBacktab(_:)): v.window?.selectPreviousKeyView(nil); return true
+            case #selector(NSResponder.cancelOperation(_:)): return box.onKey(.escape)
+            default: return false
+            }
+        }
+        func measure(_ v: NSTextView) {
+            guard let l = v.layoutManager, let c = v.textContainer else { return }
+            l.ensureLayout(for: c); let h = ceil(l.usedRect(for: c).height) + 6
+            if abs(h - box.height) > 0.5 { let b = box; DispatchQueue.main.async { b.height = max(22, h) } }
+        }
+    }
+    final class Field: NSTextView {
+        var hint = "", onFiles: ([URL]) -> Void = { _ in }
+        override func draw(_ r: NSRect) { super.draw(r); if string.isEmpty { (hint as NSString).draw(at: NSPoint(x: 3, y: 3), withAttributes: [.font: font!, .foregroundColor: NSColor.placeholderTextColor]) } }
+        override func paste(_ sender: Any?) { if let f = Tray.pasted() { onFiles(f) } else { pasteAsPlainText(sender) } }
+        override var acceptableDragTypes: [NSPasteboard.PasteboardType] { [.string] }
+        override func setFrameSize(_ s: NSSize) { let w = frame.width; super.setFrameSize(s); if s.width != w { (delegate as? Boss)?.measure(self) } }
+        override func layout() { super.layout() }
+    }
+}

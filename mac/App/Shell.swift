@@ -1,0 +1,154 @@
+// The frame of the app: its window, its menus, and what happens when it starts and quits.
+import AppKit
+import SwiftUI
+
+final class Main: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuItemValidation {
+    private var window: NSWindow?
+    private var store: Store { .shared }
+
+    func applicationDidFinishLaunching(_ n: Notification) {
+        buildMenu()
+        if Snapshot.folder == nil, !(NSAppleEventManager.shared().currentAppleEvent?.isLoginItem ?? false) { open() }
+        Task {
+            do { try await Engine.shared.start(); store.begin(); Snapshot.start() }
+            catch { store.problem = error.localizedDescription; if Snapshot.folder != nil { print("failed: \(error.localizedDescription)"); NSApp.terminate(nil) } }
+        }
+    }
+    func applicationShouldHandleReopen(_ a: NSApplication, hasVisibleWindows: Bool) -> Bool { open(); return false }
+    func applicationShouldTerminateAfterLastWindowClosed(_ a: NSApplication) -> Bool { false }
+    func applicationWillTerminate(_ n: Notification) { Engine.shared.stop() }
+    func applicationSupportsSecureRestorableState(_ a: NSApplication) -> Bool { true }
+
+    /// Brings the window to the front, on the page you asked for.
+    @objc func open() { open(nil) }
+    func open(_ to: Route?) {
+        if window == nil { window = Main.window(); window!.delegate = self }
+        if let to { store.go(to) }
+        NSApp.activate(); window!.makeKeyAndOrderFront(nil)
+    }
+    static func window() -> NSWindow {
+        let w = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1280, height: 820), styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView], backing: .buffered, defer: false)
+        w.title = "AI Command Center"; w.titleVisibility = .hidden; w.titlebarAppearsTransparent = true; w.isReleasedWhenClosed = false; w.tabbingMode = .disallowed
+        w.contentMinSize = NSSize(width: 620, height: 560); w.collectionBehavior = [.fullScreenPrimary]
+        w.contentView = NSHostingView(rootView: Root().environment(Store.shared))
+        w.setContentSize(NSSize(width: 1280, height: 820)); w.center(); w.setFrameAutosaveName("main")
+        Lights.place(w)
+        return w
+    }
+    // The three buttons stand in the middle of the header, and stay there while the window changes.
+    func windowDidResize(_ n: Notification) { window.map(Lights.place) }
+    func windowDidExitFullScreen(_ n: Notification) { window.map(Lights.place) }
+    func windowDidBecomeKey(_ n: Notification) { window.map(Lights.place) }
+    func windowDidResignKey(_ n: Notification) { window.map(Lights.place) }
+
+    // ---- Menus ----
+    private func item(_ title: String, _ key: String = "", _ mods: NSEvent.ModifierFlags = .command, to: Any? = nil, _ run: (() -> Void)? = nil) -> NSMenuItem {
+        let i = NSMenuItem(title: title, action: #selector(menu(_:)), keyEquivalent: key); i.keyEquivalentModifierMask = mods; i.target = self; i.representedObject = run.map(Run.init); return i
+    }
+    private final class Run { let go: () -> Void; init(_ go: @escaping () -> Void) { self.go = go } }
+    @objc private func menu(_ i: NSMenuItem) { (i.representedObject as? Run)?.go() }
+    func validateMenuItem(_ i: NSMenuItem) -> Bool { if i.title == "Back" { return store.canGoBack }; if i.title == "Show Widget" { i.state = store.l.ui.widget.isTrue ? .on : .off }; return true }
+    private func buildMenu() {
+        func sub(_ title: String, _ items: [NSMenuItem]) -> NSMenuItem { let i = NSMenuItem(title: title, action: nil, keyEquivalent: ""), m = NSMenu(title: title); m.items = items; i.submenu = m; return i }
+        func own(_ title: String, _ s: Selector, _ key: String = "", _ mods: NSEvent.ModifierFlags = .command) -> NSMenuItem { let i = NSMenuItem(title: title, action: s, keyEquivalent: key); i.keyEquivalentModifierMask = mods; return i }
+        let line = NSMenuItem.separator, all = Section.allCases
+        let main = NSMenu()
+        main.items = [
+            sub("AI Command Center", [own("About AI Command Center", #selector(NSApplication.orderFrontStandardAboutPanel(_:))), item("Check for Updates…") { [self] in open(Route(.settings, "updates")); store.call("updates/check") }, line(), item("Settings…", ",") { [self] in open(Route(.settings)) }, line(),
+                own("Hide AI Command Center", #selector(NSApplication.hide(_:)), "h"), own("Hide Others", #selector(NSApplication.hideOtherApplications(_:)), "h", [.command, .option]), own("Show All", #selector(NSApplication.unhideAllApplications(_:))), line(), own("Quit AI Command Center", #selector(NSApplication.terminate(_:)), "q")]),
+            sub("File", [item("New Group", "n") { [self] in open(Route(.groups, "new")) }, item("Quick Question") { Quick.shared.toggle() }, item("Connect or Import Chats…") { [self] in open(Route(.settings, "sync")) }, line(), own("Close", #selector(NSWindow.performClose(_:)), "w")]),
+            sub("Edit", [own("Undo", Selector(("undo:")), "z"), own("Redo", Selector(("redo:")), "z", [.command, .shift]), line(), own("Cut", #selector(NSText.cut(_:)), "x"), own("Copy", #selector(NSText.copy(_:)), "c"), own("Paste", #selector(NSText.paste(_:)), "v"), own("Paste and Match Style", #selector(NSTextView.pasteAsPlainText(_:)), "v", [.command, .option, .shift]), own("Select All", #selector(NSText.selectAll(_:)), "a"), line(), item("Find in Chats…", "f") { [self] in open(Route(.chats)); NotificationCenter.default.post(name: .find, object: nil) }]),
+            sub("View", all.prefix(5).enumerated().map { n, s in item(s.title, "\(n + 1)") { [self] in open(nil); store.tab(s) } } + [line(), item("Back", "[") { [self] in store.back() }, item("Split Screen", "\\") { [self] in open(nil); NotificationCenter.default.post(name: .split, object: nil) }, item("Show Widget") { [self] in store.set(["ui": ["widget": !store.l.ui.widget.isTrue]]) }, line(), own("Enter Full Screen", #selector(NSWindow.toggleFullScreen(_:)), "f", [.command, .control])]),
+            sub("Window", [own("Minimize", #selector(NSWindow.performMiniaturize(_:)), "m"), own("Zoom", #selector(NSWindow.performZoom(_:))), line(), item("AI Command Center", "0") { [self] in open() }]),
+        ]
+        NSApp.mainMenu = main; NSApp.windowsMenu = main.items.last?.submenu
+    }
+}
+extension Notification.Name { static let split = Notification.Name("split"), find = Notification.Name("find") }
+private extension NSAppleEventDescriptor { var isLoginItem: Bool { eventID == kAEOpenApplication && paramDescriptor(forKeyword: keyAEPropData)?.enumCodeValue == keyAELaunchedAsLogInItem } }
+
+enum Lights {
+    static let height: CGFloat = 56
+    static func place(_ w: NSWindow) {
+        guard !w.styleMask.contains(.fullScreen), let bar = w.standardWindowButton(.closeButton)?.superview?.superview else { return }
+        bar.frame = NSRect(x: 0, y: w.frame.height - height, width: bar.frame.width, height: height)
+        for (i, k) in [NSWindow.ButtonType.closeButton, .miniaturizeButton, .zoomButton].enumerated() { if let b = w.standardWindowButton(k) { b.setFrameOrigin(NSPoint(x: 20 + CGFloat(i) * (b.frame.width + 9), y: (height - b.frame.height) / 2)) } }
+    }
+}
+
+// ---- The window's content ----
+struct Root: View {
+    @Environment(Store.self) private var store
+    var body: some View {
+        @Bindable var store = store
+        ZStack(alignment: .top) {
+            Look.bg.overlay(alignment: .top) { EllipticalGradient(colors: [Look.lamp, Look.lamp.opacity(0)], center: UnitPoint(x: 0.5, y: -0.1), startRadiusFraction: 0, endRadiusFraction: 0.75).frame(height: 760) }.ignoresSafeArea()
+            if let p = store.problem { Empty(icon: "exclamationmark.triangle", title: "AI Command Center couldn’t start", text: p) { Button("Quit") { NSApp.terminate(nil) }.buttonStyle(.pill) } }
+            else if store.ready { Pages().padding(.top, Lights.height) }
+            Header()
+        }
+        .overlay(alignment: .bottom) { VStack(spacing: 8) { ForEach(store.toasts) { t in ToastView(t: t).transition(.move(edge: .bottom).combined(with: .opacity)) } }.padding(.bottom, 26) }
+        .sheet(item: $store.picture) { p in PictureView(path: p.id) }
+        .font(.system(size: 13.5)).foregroundStyle(Look.ink).tint(Look.blue).preferredColorScheme(scheme).ignoresSafeArea()
+    }
+    private var scheme: ColorScheme? { switch store.settings.ui.appearance.str { case "light": .light; case "dark": .dark; default: nil } }
+}
+private struct Pages: View {
+    @Environment(Store.self) private var store
+    var body: some View {
+        VStack(spacing: 0) {
+            if store.offline { Text("The app’s background part stopped. What you see may be old. Trying to reconnect.").padding(.vertical, 8).frame(maxWidth: .infinity).background(Look.fill) }
+            Group {
+                switch store.route.section {
+                case .home: if store.route.id == "today" { TodayPage() } else { HomePage() }
+                case .groups: GroupsPage()
+                case .chats: ChatsPage()
+                case .usage: UsagePage()
+                case .projects: ProjectsPage()
+                case .settings: SettingsPage()
+                }
+            }.frame(maxWidth: .infinity, maxHeight: .infinity).transition(.opacity)
+        }
+    }
+}
+private struct ToastView: View {
+    let t: Toast
+    @Environment(Store.self) private var store
+    var body: some View {
+        HStack(spacing: 14) { Text(t.text).lineLimit(3); if let a = t.action { Button(a) { t.run(); withAnimation { store.toasts.removeAll { $0.id == t.id } } }.buttonStyle(.wordy).fontWeight(.semibold) } }
+            .padding(.horizontal, 18).padding(.vertical, 11).frame(maxWidth: 560).fixedSize(horizontal: false, vertical: true).environment(\.colorScheme, .dark).foregroundStyle(Color(0xf5f5f7)).background(Color(0x1d1d20), in: Capsule()).overlay { Capsule().strokeBorder(.white.opacity(0.14)) }.shadow(color: .black.opacity(0.3), radius: 14, y: 8)
+    }
+}
+
+/// The six sections, and the live capsule in the corner. The rest of the bar moves the window.
+struct Header: View {
+    @Environment(Store.self) private var store
+    @Namespace private var lens
+    var body: some View {
+        GeometryReader { g in
+            let names = g.size.width > 1090
+            HStack(spacing: 12) {
+                Spacer().frame(width: 84)
+                HStack(spacing: 2) {
+                    ForEach(Section.allCases) { s in
+                        let on = store.route.section == s, waiting = s == .chats ? store.l.waiting.int : 0
+                        Button { store.tab(s) } label: {
+                            HStack(spacing: 6) {
+                                Image(systemName: s.symbol).symbolVariant(on ? .fill : .none).font(.system(size: 13, weight: .medium)).frame(width: 18)
+                                if names { Text(s.title).fontWeight(on ? .semibold : .medium) }
+                                if waiting > 0 { Text("\(waiting)").font(.system(size: 11, weight: .bold)).monospacedDigit().foregroundStyle(.white).padding(.horizontal, 5).frame(minWidth: 18, minHeight: 18).background(Look.blue, in: Capsule()) }
+                                if s == .settings, store.l.update.has { Circle().fill(Look.blue).frame(width: 7, height: 7).accessibilityLabel("New version") }
+                            }
+                            .foregroundStyle(on ? Look.ink : Look.ink2).padding(.horizontal, names ? 12 : 10).frame(height: 30)
+                            .background { if on { Capsule().fill(Look.fill2).matchedGeometryEffect(id: "lens", in: lens) } }.contentShape(Capsule())
+                        }.buttonStyle(.plain).help(s.title).accessibilityLabel(waiting > 0 ? "\(s.title), \(waiting) new" : s.title).accessibilityAddTraits(on ? .isSelected : [])
+                    }
+                }.padding(3).glass()
+                Spacer(minLength: 8)
+                if store.ready { Island(width: g.size.width) }
+            }.padding(.trailing, 14).frame(height: Lights.height)
+        }
+        .frame(height: Lights.height)
+        .background { Color.clear.contentShape(Rectangle()).gesture(TapGesture(count: 2).onEnded { NSApp.keyWindow?.performZoom(nil) }).simultaneousGesture(WindowDragGesture()).allowsWindowActivationEvents(true) }
+    }
+}

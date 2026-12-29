@@ -1,5 +1,11 @@
 // Runs the local server in a process of its own, so a long import never makes the windows stutter.
-const port = process.parentPort;
+// Electron has a port for messages. The native app writes and reads lines of JSON, and when it's gone, this process ends too.
+const port = process.parentPort || await lines();
+async function lines() {
+  const { createInterface } = await import('node:readline');
+  const input = createInterface({ input: process.stdin }).on('close', () => process.exit(0));
+  return { postMessage: (m) => process.stdout.write(`${JSON.stringify(m)}\n`), on: (_, fn) => input.on('line', (l) => { let data; try { data = JSON.parse(l); } catch { return; } fn({ data }); }) };
+}
 const warn = process.emitWarning;
 process.emitWarning = (w, ...a) => { if (!/SQLite/i.test(String(w?.message || w))) warn.call(process, w, ...a); };
 
