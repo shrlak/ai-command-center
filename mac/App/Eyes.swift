@@ -21,9 +21,9 @@ enum Eyes {
     }
     /// Everything in every window of this app.
     static func look() -> [Seen] {
-        var out: [Seen] = [], met: Set<ObjectIdentifier> = []
-        func walk(_ o: NSObject, _ depth: Int) {
-            guard depth < 90, out.count < 8000, met.insert(ObjectIdentifier(o)).inserted, yes(o, "isAccessibilityHidden") != true else { return }
+        var out: [Seen] = [], met: [ObjectIdentifier: NSObject] = [:]
+        func walk(_ o: NSObject, _ depth: Int, _ steps: Int = 0) {
+            guard steps < 60, met.count < 6000, met.updateValue(o, forKey: ObjectIdentifier(o)) == nil, yes(o, "isAccessibilityHidden") != true else { return }
             let kids = (ask(o, "accessibilityChildren") as? [Any])?.compactMap { $0 as? NSObject } ?? []
             var deeper = depth
             // A screen reader doesn't stop at things that are only there to hold others.
@@ -33,7 +33,7 @@ enum Eyes {
                 let value = (v as? String) ?? (v as? NSAttributedString)?.string ?? (v as? NSNumber).map { "\($0)" } ?? ""
                 out.append(Seen(role: role, label: about.isEmpty ? title : about, value: value, frame: frame(o), depth: depth, on: yes(o, "isAccessibilityEnabled") ?? true, chosen: yes(o, "isAccessibilitySelected") ?? false, element: o)); deeper += 1
             }
-            for k in kids { walk(k, deeper) }
+            for k in kids { walk(k, deeper, steps + 1) }
         }
         for w in NSApp.windows where w.isVisible { walk(w, 0) }
         return out

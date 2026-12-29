@@ -52,7 +52,7 @@ enum Drive {
     // ---- What a test can ask for ----
     private static func act(_ j: JSON) async -> [String: Any] {
         switch j["do"].str {
-        case "look": return ["seen": Eyes.look().map(row), "route": Store.shared.route.hash, "query": Store.shared.route.query, "toasts": Store.shared.toasts.map(\.text)]
+        case "look": let from = Date.now, all = Eyes.look(); return ["ms": Int(Date.now.timeIntervalSince(from) * 1000), "seen": all.map(row), "route": Store.shared.route.hash, "query": Store.shared.route.query, "toasts": Store.shared.toasts.map(\.text)]
         case "go": if let r = Route(j.to.str) { Store.shared.route = r }; return ["ok": true]
         case "size": stage?.setContentSize(NSSize(width: j.w.double ?? 1280, height: j.h.double ?? 820)); return ["ok": true]
         case "dark": stage?.appearance = NSAppearance(named: j.on.isTrue ? .darkAqua : .aqua); return ["ok": true]

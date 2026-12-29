@@ -5,7 +5,7 @@ try {
   for (let to of process.argv.slice(2)) {
     to = await a.named(to); await a.go(to); await new Promise((r) => setTimeout(r, 900));
     const { seen } = await a.look(), n = seen.findIndex((s) => s.label.startsWith('Status:'));
-    console.log(`\n==== ${to}`);
+    console.log(`\n==== ${to} ${(await a.look()).ms} ms`);
     for (const s of seen.slice(n + 1)) if (s.role !== 'Window' && (s.label || s.value || !['Group', 'Button', 'OpaqueProviderGroup', 'ScrollArea'].includes(s.role))) console.log(`${' '.repeat(Math.max(0, s.depth - 2))}${s.role} “${s.label.slice(0, 95)}”${s.value ? ` = “${s.value.slice(0, 80)}”` : ''}${s.chosen ? ' *' : ''}${s.on ? '' : ' off'}`);
   }
 } finally { await a.stop(); }

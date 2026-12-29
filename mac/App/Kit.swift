@@ -43,7 +43,7 @@ struct Pop: View {
     let label: String, value: String, options: [(id: String, name: String)]; var small = false; let pick: (String) -> Void
     init(_ label: String, _ value: String, _ options: [(id: String, name: String)], small: Bool = false, pick: @escaping (String) -> Void) { self.label = label; self.value = value; self.options = options; self.small = small; self.pick = pick }
     var body: some View {
-        Picker(label, selection: Binding { value } set: { pick($0) }) { ForEach(options, id: \.id) { Text($0.name).tag($0.id) } }.pickerStyle(.menu).labelsHidden().controlSize(small ? .small : .regular).fixedSize().accessibilityLabel(label)
+        Picker(label, selection: Binding { value } set: { pick($0) }) { ForEach(options, id: \.id) { Text($0.name).tag($0.id) } }.pickerStyle(.menu).labelsHidden().controlSize(small ? .small : .regular).fixedSize()
     }
 }
 /// A switch that shows what the engine says, and asks it for a change.

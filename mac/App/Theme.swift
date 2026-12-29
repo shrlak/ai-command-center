@@ -236,7 +236,7 @@ struct Trace: View {
 // ---- States ----
 struct Empty<Actions: View>: View {
     let icon: String, title: String; var text = ""; @ViewBuilder var actions: Actions
-    var body: some View { VStack(spacing: 8) { Image(systemName: icon).font(.system(size: 34, weight: .light)).foregroundStyle(Look.ink3).padding(.bottom, 6); Text(title).font(.system(size: 17, weight: .semibold)); if !text.isEmpty { Text(text).quiet().multilineTextAlignment(.center).frame(maxWidth: 380) }; HStack { actions }.padding(.top, 8) }.frame(maxWidth: .infinity, maxHeight: .infinity).padding(30) }
+    var body: some View { VStack(spacing: 8) { Image(systemName: icon).font(.system(size: 34, weight: .light)).foregroundStyle(Look.ink3).padding(.bottom, 6).accessibilityHidden(true); Text(title).font(.system(size: 17, weight: .semibold)); if !text.isEmpty { Text(text).quiet().multilineTextAlignment(.center).frame(maxWidth: 380) }; HStack { actions }.padding(.top, 8) }.frame(maxWidth: .infinity, maxHeight: .infinity).padding(30) }
 }
 extension Empty where Actions == EmptyView { init(icon: String, title: String, text: String = "") { self.init(icon: icon, title: title, text: text) { EmptyView() } } }
 /// What didn't load, and a way out.
