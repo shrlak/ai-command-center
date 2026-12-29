@@ -103,7 +103,7 @@ enum Drive {
         let cpu: Double = Double(r.ru_utime.tv_sec + r.ru_stime.tv_sec) + Double(r.ru_utime.tv_usec + r.ru_stime.tv_usec) / 1e6
         var v = task_vm_info_data_t(), n = mach_msg_type_number_t(MemoryLayout<task_vm_info_data_t>.size / MemoryLayout<natural_t>.size)
         let ok = withUnsafeMutablePointer(to: &v) { $0.withMemoryRebound(to: integer_t.self, capacity: Int(n)) { task_info(mach_task_self_, task_flavor_t(TASK_VM_INFO), $0, &n) } }
-        return ["cpu": cpu, "mb": ok == KERN_SUCCESS ? Int(v.phys_footprint >> 20) : 0]
+        return ["mode": RunLoop.main.currentMode?.rawValue ?? "", "open": tracking, "cpu": cpu, "mb": ok == KERN_SUCCESS ? Int(v.phys_footprint >> 20) : 0]
     }
     private static func find(_ j: JSON) async -> Seen? {
         let label = j.label.str, role = j.role.str, part = j.part.isTrue

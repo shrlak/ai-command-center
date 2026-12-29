@@ -243,7 +243,7 @@ for (let n = 1; n <= Number(rounds); n++) {
   let a = await new App(port).start(); const from = Date.now();
   for (const c of list) {
     const t = Date.now();
-    try { await c.run(a); ok++; if (rounds === '1') console.log(`ok   ${c.name} (${((Date.now() - t) / 1000).toFixed(1)} s)`); }
+    try { await c.run(a); if (process.env.MODE) { const u = await a.ask({ do: 'use' }); if (u.open || /Tracking/.test(u.mode)) console.log(`     ${u.open} open, ${u.mode}`); } ok++; if (rounds === '1') console.log(`ok   ${c.name} (${((Date.now() - t) / 1000).toFixed(1)} s)`); }
     catch (e) { bad++; console.log(`FAIL ${c.name}, round ${n}: ${e.message.slice(0, 700)}`); if (process.env.SEE && !a.gone) { const { route, seen, toasts } = await a.look(); console.log(`     at ${route} ${toasts} | ${seen.filter((x) => /Button|Text|Heading|Check/.test(x.role) && (x.label || x.value)).slice(7).map((x) => (x.label || x.value).slice(0, 40)).join(' | ').slice(0, 1500)}`); } if (a.gone) a = await new App(port).start(); }
   }
   await a.stop(); await wait(300); if (rounds !== '1') console.log(`round ${n}: ${((Date.now() - from) / 1000).toFixed(0)} s, ${ok} ok, ${bad} failed so far`);
