@@ -160,7 +160,7 @@ private struct NewIssue: View {
     var body: some View {
         let list = repos.data?.list.map(\.name.str) ?? []
         Paper(title: "Create a GitHub issue", wide: true) {
-            Named("Repository") { Pop("Repository", list.contains(picked) ? picked : "", [("", repos.data == nil && repos.error == nil ? "Loading" : "Choose a repository")] + list.map { ($0, $0) }) { picked = $0; error = nil } }
+            Named("Repository") { Pop("", list.contains(picked) ? picked : "", [("", repos.data == nil && repos.error == nil ? "Loading" : "Choose a repository")] + list.map { ($0, $0) }) { picked = $0; error = nil } }
             Named("Title") { TextField("", text: $title).field().onChange(of: title) { if title.count > 250 { title = String(title.prefix(250)) } } }
             Named("Text") { TextEditor(text: $text).font(.system(size: 13.5)).scrollContentBackground(.hidden).frame(height: 190).field() }
             if let e = error ?? repos.error { ErrorText(e) }

@@ -247,8 +247,7 @@ private struct Grip: View {
                 show(k.key == .leftArrow ? at - 2 : k.key == .rightArrow ? at + 2 : k.key == .home ? 0 : 100); keep(); return .handled
             }
             .help("Drag to change the width. Double-click to make both the same.")
-            .accessibilityElement().accessibilityLabel("Width of the two sides").accessibilityValue("\(Int(at.rounded()))%")
-            .accessibilityAdjustableAction { d in show(d == .increment ? at + 2 : at - 2); keep() }
+            .accessibilityRepresentation { Slider(value: Binding { at } set: { show($0); keep() }, in: 0...100, step: 2) { Text("Width of the two sides") }.accessibilityValue("\(Int(at.rounded()))%") }
     }
     private func show(_ v: Double) { let least = min(50, Double(narrowest / max(1, width - gap)) * 100); at = (min(100 - least, max(least, v)) * 10).rounded() / 10 }
     private func keep() { UserDefaults.standard.set(at, forKey: "splitAt") }
