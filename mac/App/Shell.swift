@@ -3,28 +3,51 @@ import AppKit
 import SwiftUI
 
 final class Main: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuItemValidation {
-    private var window: NSWindow?
+    static var shared: Main? { NSApp.delegate as? Main }
+    private(set) var window: NSWindow?
+    private var closing = false
     private var store: Store { .shared }
 
     func applicationDidFinishLaunching(_ n: Notification) {
         buildMenu()
-        if Snapshot.folder == nil, !(NSAppleEventManager.shared().currentAppleEvent?.isLoginItem ?? false) { open() }
-        Task {
-            do { try await Engine.shared.start(); store.begin(); Snapshot.start() }
-            catch { store.problem = error.localizedDescription; if Snapshot.folder != nil { print("failed: \(error.localizedDescription)"); NSApp.terminate(nil) } }
-        }
+        // Opened by the login item: only the widget, no window in the way.
+        let quietly = NSAppleEventManager.shared().currentAppleEvent?.isLoginItem ?? false
+        if Drive.on { Drive.hide(); begin(false) }
+        else if Snapshot.folder != nil { Task { await run() } }
+        else if Mover.astray { Task { if await Mover.settle() { begin(quietly) } else { NSApp.terminate(nil) } } }
+        else { begin(quietly) }
+    }
+    private func begin(_ quietly: Bool) {
+        System.shared.start()
+        // After an update that went in by itself it's as it was before: the same page, or only the widget.
+        if !Drive.on, let was = System.shared.cameBack() { if let page = was.page { comeBack(page, full: was.full) } } else if !quietly { open() }
+        Task { await run() }
+    }
+    private func run() async {
+        do { try await Engine.shared.start(); store.begin(); Snapshot.start(); Drive.start() }
+        catch { store.problem = error.localizedDescription; if Snapshot.folder != nil { print("failed: \(error.localizedDescription)"); NSApp.terminate(nil) } else { open() } }
     }
     func applicationShouldHandleReopen(_ a: NSApplication, hasVisibleWindows: Bool) -> Bool { open(); return false }
     func applicationShouldTerminateAfterLastWindowClosed(_ a: NSApplication) -> Bool { false }
-    func applicationWillTerminate(_ n: Notification) { Engine.shared.stop() }
+    func applicationWillTerminate(_ n: Notification) { System.shared.leaving(); Engine.shared.stop() }
     func applicationSupportsSecureRestorableState(_ a: NSApplication) -> Bool { true }
 
     /// Brings the window to the front, on the page you asked for.
     @objc func open() { open(nil) }
     func open(_ to: Route?) {
-        if window == nil { window = Main.window(); window!.delegate = self }
+        let w = ready()
         if let to { store.go(to) }
-        NSApp.activate(); window!.makeKeyAndOrderFront(nil)
+        if w.isMiniaturized { w.deminiaturize(nil) }
+        // Also when you clicked the widget while another app was in front.
+        NSApp.activate(ignoringOtherApps: true); w.makeKeyAndOrderFront(nil)
+    }
+    private func ready() -> NSWindow { if let window { return window }; let w = Main.window(); w.delegate = self; window = w; return w }
+    /// Shows the window without coming to the front.
+    private func comeBack(_ page: Route, full: Bool) { let w = ready(); store.route = page; w.orderFront(nil); if full { w.toggleFullScreen(nil) } }
+    /// Closing only hides it. The widget, the notifications and the AIs go on.
+    func windowShouldClose(_ w: NSWindow) -> Bool {
+        if w.styleMask.contains(.fullScreen) { closing = true; w.toggleFullScreen(nil) } else { w.orderOut(nil) }
+        return false
     }
     static func window() -> NSWindow {
         let w = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1280, height: 820), styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView], backing: .buffered, defer: false)
@@ -38,9 +61,14 @@ final class Main: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuItemV
     }
     // The three buttons stand in the middle of the header, and stay there while the window changes.
     func windowDidResize(_ n: Notification) { window.map(Lights.place) }
-    func windowDidExitFullScreen(_ n: Notification) { window.map(Lights.place) }
-    func windowDidBecomeKey(_ n: Notification) { window.map(Lights.place) }
-    func windowDidResignKey(_ n: Notification) { window.map(Lights.place) }
+    func windowDidExitFullScreen(_ n: Notification) { window.map(Lights.place); if closing { closing = false; window?.orderOut(nil) }; System.shared.arrange() }
+    func windowDidBecomeKey(_ n: Notification) { window.map(Lights.place); System.shared.arrange() }
+    func windowDidResignKey(_ n: Notification) { window.map(Lights.place); System.shared.arrange() }
+    // The widget steps aside on the display where this window is in front, and the engine works less when nobody can see it.
+    func windowDidMiniaturize(_ n: Notification) { System.shared.arrange() }
+    func windowDidDeminiaturize(_ n: Notification) { System.shared.arrange() }
+    func windowDidChangeScreen(_ n: Notification) { System.shared.arrange() }
+    func windowDidChangeOcclusionState(_ n: Notification) { System.shared.arrange() }
 
     // ---- Menus ----
     private func item(_ title: String, _ key: String = "", _ mods: NSEvent.ModifierFlags = .command, to: Any? = nil, _ run: (() -> Void)? = nil) -> NSMenuItem {
@@ -49,20 +77,37 @@ final class Main: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuItemV
     private final class Run { let go: () -> Void; init(_ go: @escaping () -> Void) { self.go = go } }
     @objc private func menu(_ i: NSMenuItem) { (i.representedObject as? Run)?.go() }
     func validateMenuItem(_ i: NSMenuItem) -> Bool { if i.title == "Back" { return store.canGoBack }; if i.title == "Show Widget" { i.state = store.l.ui.widget.isTrue ? .on : .off }; return true }
+    private lazy var question = item("Quick Question") { Quick.shared.toggle() }
+    private lazy var restart = item("Restart to Update") { [self] in store.call("updates/restart", ["on": true]) }
+    /// The keys for a quick question stand in the menu if they work, and a new version shows up there once it's ready.
+    func refreshMenu() {
+        let k = System.shared.quickKeys
+        question.keyEquivalent = k?.key ?? ""; question.keyEquivalentModifierMask = k?.mods ?? []
+        restart.isHidden = !System.shared.update.has
+    }
+    private func split() {
+        open(nil)
+        if store.route.section == .chats || store.route.section == .groups { NotificationCenter.default.post(name: .split, object: nil) } else { store.tab(.chats) }
+    }
+    /// The page has to be there before it can hear this. An open chat stays if the list is next to it.
+    private func find() {
+        open(store.route.section == .chats && (window?.frame.width ?? 0) >= 1080 ? nil : Route(.chats))
+        Task { try? await Task.sleep(for: .milliseconds(150)); NotificationCenter.default.post(name: .find, object: nil) }
+    }
     private func buildMenu() {
         func sub(_ title: String, _ items: [NSMenuItem]) -> NSMenuItem { let i = NSMenuItem(title: title, action: nil, keyEquivalent: ""), m = NSMenu(title: title); m.items = items; i.submenu = m; return i }
         func own(_ title: String, _ s: Selector, _ key: String = "", _ mods: NSEvent.ModifierFlags = .command) -> NSMenuItem { let i = NSMenuItem(title: title, action: s, keyEquivalent: key); i.keyEquivalentModifierMask = mods; return i }
         let line = NSMenuItem.separator, all = Section.allCases
         let main = NSMenu()
         main.items = [
-            sub("AI Command Center", [own("About AI Command Center", #selector(NSApplication.orderFrontStandardAboutPanel(_:))), item("Check for Updates…") { [self] in open(Route(.settings, "updates")); store.call("updates/check") }, line(), item("Settings…", ",") { [self] in open(Route(.settings)) }, line(),
+            sub("AI Command Center", [own("About AI Command Center", #selector(NSApplication.orderFrontStandardAboutPanel(_:))), item("Check for Updates…") { [self] in open(Route(.settings, "updates", ["check": "now"])) }, restart, line(), item("Settings…", ",") { [self] in open(Route(.settings)) }, line(),
                 own("Hide AI Command Center", #selector(NSApplication.hide(_:)), "h"), own("Hide Others", #selector(NSApplication.hideOtherApplications(_:)), "h", [.command, .option]), own("Show All", #selector(NSApplication.unhideAllApplications(_:))), line(), own("Quit AI Command Center", #selector(NSApplication.terminate(_:)), "q")]),
-            sub("File", [item("New Group", "n") { [self] in open(Route(.groups, "new")) }, item("Quick Question") { Quick.shared.toggle() }, item("Connect or Import Chats…") { [self] in open(Route(.settings, "sync")) }, line(), own("Close", #selector(NSWindow.performClose(_:)), "w")]),
-            sub("Edit", [own("Undo", Selector(("undo:")), "z"), own("Redo", Selector(("redo:")), "z", [.command, .shift]), line(), own("Cut", #selector(NSText.cut(_:)), "x"), own("Copy", #selector(NSText.copy(_:)), "c"), own("Paste", #selector(NSText.paste(_:)), "v"), own("Paste and Match Style", #selector(NSTextView.pasteAsPlainText(_:)), "v", [.command, .option, .shift]), own("Select All", #selector(NSText.selectAll(_:)), "a"), line(), item("Find in Chats…", "f") { [self] in open(Route(.chats)); NotificationCenter.default.post(name: .find, object: nil) }]),
-            sub("View", all.prefix(5).enumerated().map { n, s in item(s.title, "\(n + 1)") { [self] in open(nil); store.tab(s) } } + [line(), item("Back", "[") { [self] in store.back() }, item("Split Screen", "\\") { [self] in open(nil); NotificationCenter.default.post(name: .split, object: nil) }, item("Show Widget") { [self] in store.set(["ui": ["widget": !store.l.ui.widget.isTrue]]) }, line(), own("Enter Full Screen", #selector(NSWindow.toggleFullScreen(_:)), "f", [.command, .control])]),
+            sub("File", [item("New Group", "n") { [self] in open(Route(.groups, "new")) }, question, item("Connect or Import Chats…") { [self] in open(Route(.settings, "sync")) }, line(), own("Close", #selector(NSWindow.performClose(_:)), "w")]),
+            sub("Edit", [own("Undo", Selector(("undo:")), "z"), own("Redo", Selector(("redo:")), "z", [.command, .shift]), line(), own("Cut", #selector(NSText.cut(_:)), "x"), own("Copy", #selector(NSText.copy(_:)), "c"), own("Paste", #selector(NSText.paste(_:)), "v"), own("Paste and Match Style", #selector(NSTextView.pasteAsPlainText(_:)), "v", [.command, .option, .shift]), own("Select All", #selector(NSText.selectAll(_:)), "a"), line(), item("Find in Chats…", "f") { [self] in find() }]),
+            sub("View", all.prefix(5).enumerated().map { n, s in item(s.title, "\(n + 1)") { [self] in open(nil); store.tab(s) } } + [line(), item("Back", "[") { [self] in store.back() }, item("Split Screen", "\\") { [self] in split() }, item("Show Widget") { [self] in store.set(["ui": ["widget": !store.l.ui.widget.isTrue]]) }, line(), own("Enter Full Screen", #selector(NSWindow.toggleFullScreen(_:)), "f", [.command, .control])]),
             sub("Window", [own("Minimize", #selector(NSWindow.performMiniaturize(_:)), "m"), own("Zoom", #selector(NSWindow.performZoom(_:))), line(), item("AI Command Center", "0") { [self] in open() }]),
         ]
-        NSApp.mainMenu = main; NSApp.windowsMenu = main.items.last?.submenu
+        NSApp.mainMenu = main; NSApp.windowsMenu = main.items.last?.submenu; refreshMenu()
     }
 }
 extension Notification.Name { static let split = Notification.Name("split"), find = Notification.Name("find") }

@@ -101,12 +101,16 @@ private struct GeneralPane: View {
 private struct QuickKeys: View {
     private static let keys: [(id: String, name: String)] = [(id: "Alt+Shift+Space", name: "⌥⇧Space"), (id: "Command+Shift+Space", name: "⌘⇧Space"), (id: "Alt+Space", name: "⌥Space"), (id: "Control+Alt+Q", name: "⌃⌥Q"), (id: "", name: "Off")]
     @Environment(Store.self) private var store
+    @State private var refused: String?
     var body: some View {
         let now = store.settings.ui.quick.str, name = QuickKeys.keys.first { $0.id == now }?.name ?? now, taken = !now.isEmpty && System.shared.quickRefused
-        Setting("Quick question", taken ? "Another app already uses \(name). Pick different keys." : "These keys open a small window over any app, where you ask an AI") {
+        Setting("Quick question", refused.map { "Another app already uses \($0). Pick different keys." } ?? (taken ? "Another app already uses \(name). Pick different keys." : "These keys open a small window over any app, where you ask an AI")) {
             HStack(spacing: 8) {
-                if taken { Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(Look.amber).accessibilityHidden(true) }
-                Pop("Keys for a quick question", now, QuickKeys.keys) { store.set(["ui": ["quick": $0]]) }
+                if taken || refused != nil { Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(Look.amber).accessibilityHidden(true) }
+                Pop("Keys for a quick question", now, QuickKeys.keys) { k in
+                    // The keys from before stay if another app has these.
+                    if System.shared.tryQuick(k) { refused = nil; store.set(["ui": ["quick": k]]) } else { refused = QuickKeys.keys.first { $0.id == k }?.name ?? k }
+                }
             }
         }
     }

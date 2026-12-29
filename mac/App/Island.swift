@@ -36,12 +36,8 @@ struct Island: View {
                 }
             }.font(.system(size: 12.5)).padding(.leading, 8).padding(.trailing, 13).frame(height: 38).foregroundStyle(Look.ink).slab(19).contentShape(Capsule())
         }
-        .buttonStyle(.plain).accessibilityLabel("Status: \(summary)").help("What’s running and what’s left")
+        .buttonStyle(.plain).accessibilityLabel("Status: \(Glance.summary(store))").help("What’s running and what’s left")
         .popover(isPresented: $open, arrowEdge: .bottom) { Details { open = false; store.go($0) }.frame(width: 390) }
-    }
-    private var summary: String {
-        let l = store.l, w = l.waiting.int
-        return "\(l.working.int > 0 ? "\(l.working.int) working" : "Nothing running"), \(w > 0 ? Words.plural(w, "new reply", "new replies") : "nothing new"). " + store.plans.map { a in l.limits[a].now.left.double.map { "\(Words.name(a)) \(Int($0))% left" } ?? "\(Words.name(a)) not known" }.joined(separator: ", ")
     }
 }
 

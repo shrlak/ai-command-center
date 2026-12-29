@@ -1,0 +1,46 @@
+// Runs the real app out of sight with sample data, presses its buttons, types into it, and reads what it shows.
+import { spawn } from 'node:child_process';
+import path from 'node:path';
+import readline from 'node:readline';
+
+export const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+const APP = process.env.APP || path.join(import.meta.dirname, '..', 'build/Build/Products/Debug/AI Command Center.app/Contents/MacOS/AI Command Center');
+
+export class App {
+  #child; #wait = []; #ready;
+  constructor(port) { this.port = port; this.said = []; }
+  async start() {
+    const child = this.#child = spawn(APP, ['--demo', '--drive', '-ApplePersistenceIgnoreState', 'YES'], { env: { ...process.env, ACC_PORT: String(this.port) }, stdio: ['pipe', 'pipe', 'pipe'] });
+    child.stderr.on('data', (d) => this.said.push(String(d)));
+    child.on('exit', (code, signal) => { this.gone = `The app quit (${signal ?? code}).`; for (const w of this.#wait.splice(0)) w.no(new Error(this.gone)); });
+    readline.createInterface({ input: child.stdout }).on('line', (l) => { if (l[0] !== '@') return this.said.push(l); const d = JSON.parse(l.slice(1)); const w = this.#wait.shift(); w?.yes(d); });
+    const d = await this.#answer(40e3); this.base = d.port; await this.until(async () => (await this.look()).seen.length > 20, 'the first page');
+    return this;
+  }
+  #answer(ms = 20e3) { return new Promise((yes, no) => { const t = setTimeout(() => no(new Error(`No answer. ${this.said.slice(-3).join(' ').slice(0, 300)}`)), ms); this.#wait.push({ yes: (d) => { clearTimeout(t); yes(d); }, no: (e) => { clearTimeout(t); no(e); } }); }); }
+  ask(what) { if (this.gone) throw new Error(this.gone); const a = this.#answer(); this.#child.stdin.write(`${JSON.stringify(what)}\n`); return a; }
+  async stop() { if (this.gone) return; const over = new Promise((r) => this.#child.once('exit', r)); this.#child.stdin.end(); await Promise.race([over, wait(5000)]); if (!this.gone) this.#child.kill('SIGKILL'); }
+
+  /** The engine's own answer, to compare with. */
+  async api(p, body) {
+    const r = await fetch(`${this.base}/api/${p}`, { method: body ? 'POST' : 'GET', headers: { 'content-type': 'application/json', 'x-command-center': '1' }, body: body && JSON.stringify(body) });
+    const d = await r.json(); if (!r.ok) throw new Error(`${p}: ${d.error}`); return d;
+  }
+  look() { return this.ask({ do: 'look' }); }
+  async until(f, what, ms = 12e3) { const end = Date.now() + ms; let e; for (;;) { try { const r = await f(); if (r) return r; e = null; } catch (x) { e = x; if (this.gone) throw x; } if (Date.now() > end) throw new Error(`Waited for ${what}.${e ? ` ${e.message}` : ''}`); await wait(120); } }
+  /** Everything a screen reader would name that fits. */
+  async all(q) { const { seen } = await this.look(); return seen.filter((s) => fits(s, q)); }
+  async sees(q, ms) { return this.until(async () => (await this.all(q))[0], `“${JSON.stringify(q)}”`, ms); }
+  async misses(q, ms) { return this.until(async () => !(await this.all(q)).length, `no “${JSON.stringify(q)}”`, ms); }
+  async go(to) { await this.ask({ do: 'go', to }); await wait(350); }
+  /** Like a click: it waits until the button is there and can be pressed. */
+  async press(label, more = {}) { return this.until(async () => { const r = await this.ask({ do: 'press', label, ...more }); if (r.on === false) throw new Error('It’s off.'); return r.ok; }, `a button “${label}”`); }
+  async type(label, text, more = {}) { return this.until(async () => (await this.ask({ do: 'type', label, text, ...more })).ok, `a text box “${label}”`); }
+  async pick(label, item, more = {}) { return this.until(async () => { const r = await this.ask({ do: 'pick', label, item: [item].flat(), ...more }); if (!r.ok) throw new Error(`${r.why} ${JSON.stringify(r.items ?? '')}`); return true; }, `“${item}” in “${label}”`); }
+  key(key, mods = [], window) { return this.ask({ do: 'key', key, mods, window }); }
+  menu(...p) { return this.ask({ do: 'menu', path: p }); }
+  shot(file, window) { return this.ask({ do: 'shot', path: file, window }); }
+}
+const same = (a, b) => (b instanceof RegExp ? b.test(a) : a === b);
+export const fits = (s, q) => (!q.role || s.role === q.role) && (q.label === undefined || same(s.label, q.label)) && (q.value === undefined || same(s.value, q.value)) && (q.text === undefined || same(s.label, q.text) || same(s.value, q.text)) && (q.on === undefined || s.on === q.on);
+export const tree = (seen) => seen.map((s) => `${' '.repeat(s.depth)}${s.role} “${s.label.slice(0, 110)}”${s.value ? ` = “${s.value.slice(0, 70)}”` : ''}${s.on ? '' : ' off'} ${Math.round(s.x)},${Math.round(s.y)} ${Math.round(s.w)}x${Math.round(s.h)}`).join('\n');

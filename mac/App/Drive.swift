@@ -1,0 +1,135 @@
+// For checking the app: "--demo --drive" runs it out of sight, and a test tells it line by line what to press and type. It only works with the sample data.
+import AppKit
+import SwiftUI
+
+enum Drive {
+    static let on = Engine.demo && CommandLine.arguments.contains("--drive")
+    private static var stage: NSWindow?
+
+    static func start() {
+        guard on else { return }
+        stage = Main.shared?.window; stage?.setFrameAutosaveName("")
+        say(["ready": true, "port": API.base])
+        Thread.detachNewThread {
+            while let line = readLine() {
+                guard let j = JSON(data: Data(line.utf8)) else { continue }
+                let done = DispatchSemaphore(value: 0)
+                Task { @MainActor in say(await act(j)); done.signal() }
+                done.wait()
+            }
+            DispatchQueue.main.async { NSApp.terminate(nil) }
+        }
+    }
+    private static func say(_ d: [String: Any]) { if let t = try? JSONSerialization.data(withJSONObject: d) { FileHandle.standardOutput.write(Data("@".utf8) + t + Data("\n".utf8)) } }
+
+    /// Every window of the app, also a small panel, is see-through and lets the mouse through before it's shown. The app you're using stays in front.
+    static func hide() {
+        let none: @convention(block) (NSApplication, Bool) -> Void = { _, _ in }
+        if let m = class_getInstanceMethod(NSApplication.self, #selector(NSApplication.activate(ignoringOtherApps:))) { method_setImplementation(m, imp_implementationWithBlock(none)) }
+        for s in [#selector(NSWindow.order(_:relativeTo:)), #selector(NSWindow.orderFront(_:)), #selector(NSWindow.orderFrontRegardless), #selector(NSWindow.makeKeyAndOrderFront(_:))] { swap(NSWindow.self, s) }
+        for (a, b) in [(#selector(getter: NSWindow.isKeyWindow), #selector(getter: NSWindow.drivenKey)), (#selector(getter: NSWindow.isMainWindow), #selector(getter: NSWindow.drivenKey))] {
+            if let m = class_getInstanceMethod(NSWindow.self, a), let n = class_getInstanceMethod(NSWindow.self, b) { method_setImplementation(m, method_getImplementation(n)) }
+        }
+    }
+    private static func swap(_ c: AnyClass, _ s: Selector) {
+        guard let m = class_getInstanceMethod(c, s) else { return }
+        let old = method_getImplementation(m)
+        if s == #selector(NSWindow.order(_:relativeTo:)) {
+            typealias F = @convention(c) (NSWindow, Selector, NSWindow.OrderingMode, Int) -> Void
+            let f = unsafeBitCast(old, to: F.self), new: @convention(block) (NSWindow, NSWindow.OrderingMode, Int) -> Void = { w, m, n in w.vanish(); f(w, s, m, n) }
+            method_setImplementation(m, imp_implementationWithBlock(new))
+        } else if s == #selector(NSWindow.orderFrontRegardless) {
+            typealias F = @convention(c) (NSWindow, Selector) -> Void
+            let f = unsafeBitCast(old, to: F.self), new: @convention(block) (NSWindow) -> Void = { w in w.vanish(); f(w, s) }
+            method_setImplementation(m, imp_implementationWithBlock(new))
+        } else {
+            typealias F = @convention(c) (NSWindow, Selector, Any?) -> Void
+            let f = unsafeBitCast(old, to: F.self), new: @convention(block) (NSWindow, Any?) -> Void = { w, a in w.vanish(); f(w, s, a) }
+            method_setImplementation(m, imp_implementationWithBlock(new))
+        }
+    }
+
+    // ---- What a test can ask for ----
+    private static func act(_ j: JSON) async -> [String: Any] {
+        switch j["do"].str {
+        case "look": return ["seen": await Eyes.look().map(row), "route": Store.shared.route.hash, "query": Store.shared.route.query, "toasts": Store.shared.toasts.map(\.text)]
+        case "go": if let r = Route(j.to.str) { Store.shared.route = r }; return ["ok": true]
+        case "size": stage?.setContentSize(NSSize(width: j.w.double ?? 1280, height: j.h.double ?? 820)); return ["ok": true]
+        case "dark": stage?.appearance = NSAppearance(named: j.on.isTrue ? .darkAqua : .aqua); return ["ok": true]
+        case "shot": return shot(j.path.str, j.window.string)
+        case "menu": return menu(j.path.list.map(\.str))
+        case "press": guard let s = await find(j) else { return ["ok": false, "why": "not there"] }; return ["ok": await Eyes.press(s, j.action.string ?? "AXPress"), "on": s.on]
+        case "type": guard let s = await find(j) else { return ["ok": false, "why": "not there"] }; return type(j.text.str, at: s.frame, more: j.more.isTrue)
+        case "key": return key(j.key.str, j.mods.list.map(\.str), j.window.string)
+        case "pick": guard let s = await find(j) else { return ["ok": false, "why": "not there"] }; return pick(j.item.list.map(\.str), at: s.frame)
+        case "items": guard let s = await find(j) else { return ["ok": false, "why": "not there"] }; return items(at: s.frame)
+        case "windows": return ["windows": NSApp.windows.filter(\.isVisible).map { ["title": $0.title, "kind": "\(Swift.type(of: $0))", "x": $0.frame.minX, "y": $0.frame.minY, "w": $0.frame.width, "h": $0.frame.height, "alpha": $0.alphaValue] as [String: Any] }, "status": NSStatusBar.system.isVertical]
+        case "paste": NSPasteboard.general.clearContents(); return ["ok": true]
+        default: return ["ok": false, "why": "unknown"]
+        }
+    }
+    private static func row(_ s: Seen) -> [String: Any] { ["role": s.role.replacingOccurrences(of: "AX", with: ""), "label": s.label, "value": s.value, "on": s.on, "x": s.frame.minX, "y": s.frame.minY, "w": s.frame.width, "h": s.frame.height, "depth": s.depth] }
+    private static func find(_ j: JSON) async -> Seen? {
+        let label = j.label.str, role = j.role.str, part = j.part.isTrue
+        let all = await Eyes.look().filter { s in
+            (role.isEmpty || s.role == "AX" + role) && (label.isEmpty || (part ? s.label.localizedCaseInsensitiveContains(label) || s.value.localizedCaseInsensitiveContains(label) : s.label == label || s.value == label))
+        }
+        let n = j.nth.int; return all.indices.contains(n) ? all[n] : nil
+    }
+    private static func views<V: NSView>(_: V.Type) -> [V] {
+        func all(_ v: NSView) -> [V] { ((v as? V).map { [$0] } ?? []) + v.subviews.flatMap(all) }
+        return NSApp.windows.filter(\.isVisible).compactMap(\.contentView).flatMap(all)
+    }
+    /// The view that stands where the screen reader said. It counts from the top left, windows count from the bottom left.
+    private static func nearest<V: NSView>(_ k: V.Type, _ f: CGRect) -> V? {
+        let top = NSScreen.screens.first?.frame.height ?? 0
+        func off(_ v: V) -> CGFloat { guard let w = v.window else { return .infinity }; let r = w.convertToScreen(v.convert(v.bounds, to: nil)); return abs(r.midX - f.midX) + abs(top - r.midY - f.midY) }
+        return views(k).min { off($0) < off($1) }.flatMap { off($0) < 60 ? $0 : nil }
+    }
+    private static func type(_ text: String, at f: CGRect, more: Bool) -> [String: Any] {
+        if let v = nearest(NSTextView.self, f) { v.window?.makeFirstResponder(v); v.insertText(text, replacementRange: more ? v.selectedRange() : NSRange(location: 0, length: (v.string as NSString).length)); return ["ok": true] }
+        if let v = nearest(NSTextField.self, f) { v.window?.makeFirstResponder(v); if let e = v.currentEditor() as? NSTextView { e.insertText(text, replacementRange: more ? e.selectedRange() : NSRange(location: 0, length: (e.string as NSString).length)); return ["ok": true] } }
+        return ["ok": false, "why": "no text box there"]
+    }
+    private static func key(_ k: String, _ mods: [String], _ title: String?) -> [String: Any] {
+        let codes: [String: (UInt16, String)] = ["return": (36, "\r"), "tab": (48, "\t"), "space": (49, " "), "escape": (53, "\u{1b}"), "left": (123, "\u{f702}"), "right": (124, "\u{f703}"), "down": (125, "\u{f701}"), "up": (126, "\u{f700}")]
+        let (code, chars) = codes[k] ?? (0, k), w = title.flatMap { t in NSApp.windows.first { $0.isVisible && "\(Swift.type(of: $0))".contains(t) } } ?? stage
+        var m: NSEvent.ModifierFlags = []; for x in mods { switch x { case "command": m.insert(.command); case "shift": m.insert(.shift); case "option": m.insert(.option); default: m.insert(.control) } }
+        guard let w, let e = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: m, timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: w.windowNumber, context: nil, characters: chars, charactersIgnoringModifiers: chars, isARepeat: false, keyCode: code) else { return ["ok": false] }
+        if m.contains(.command), NSApp.mainMenu?.performKeyEquivalent(with: e) == true { return ["ok": true] }
+        w.sendEvent(e); return ["ok": true]
+    }
+    private static func menu(_ path: [String]) -> [String: Any] {
+        guard path.count == 2, let m = NSApp.mainMenu?.items.first(where: { $0.title == path[0] || $0.submenu?.title == path[0] })?.submenu else { return ["ok": false, "why": "no menu", "menus": NSApp.mainMenu?.items.map(\.title) ?? []] }
+        m.update()
+        guard let i = m.items.firstIndex(where: { $0.title == path[1] }) else { return ["ok": false, "why": "no item", "items": m.items.map(\.title)] }
+        let was = m.items[i]; if was.isEnabled { m.performActionForItem(at: i) }
+        return ["ok": was.isEnabled, "state": was.state.rawValue]
+    }
+    private static func opened(_ f: CGRect) -> NSMenu? {
+        let m = nearest(NSPopUpButton.self, f)?.menu ?? nearest(NSButton.self, f)?.menu
+        if let m { m.delegate?.menuNeedsUpdate?(m); m.delegate?.menuWillOpen?(m); m.update() }
+        return m
+    }
+    private static func list(_ m: NSMenu) -> [[String: Any]] { m.items.filter { !$0.isSeparatorItem && !$0.isHidden }.map { ["title": $0.title, "on": $0.isEnabled, "chosen": $0.state == .on, "more": $0.submenu.map { s in s.delegate?.menuNeedsUpdate?(s); return list(s) } ?? []] } }
+    private static func items(at f: CGRect) -> [String: Any] { opened(f).map { ["ok": true, "items": list($0)] } ?? ["ok": false, "why": "no menu there"] }
+    private static func pick(_ path: [String], at f: CGRect) -> [String: Any] {
+        guard var m = opened(f) else { return ["ok": false, "why": "no menu there"] }
+        for (n, t) in path.enumerated() {
+            guard let i = m.items.firstIndex(where: { $0.title == t }) ?? m.items.firstIndex(where: { $0.title.hasPrefix(t) }) else { return ["ok": false, "why": "no item “\(t)”", "items": m.items.map(\.title)] }
+            if n == path.count - 1 { if let b = nearest(NSPopUpButton.self, f), !b.pullsDown, path.count == 1 { b.selectItem(at: i) }; m.performActionForItem(at: i); m.delegate?.menuDidClose?(m); return ["ok": true] }
+            guard let s = m.items[i].submenu else { return ["ok": false, "why": "no more under “\(t)”"] }
+            s.delegate?.menuNeedsUpdate?(s); m = s
+        }
+        return ["ok": false]
+    }
+    private static func shot(_ path: String, _ title: String?) -> [String: Any] {
+        guard let w = title.flatMap({ t in NSApp.windows.first { $0.isVisible && "\(Swift.type(of: $0))".contains(t) } }) ?? stage, let v = w.contentView, let rep = v.bitmapImageRepForCachingDisplay(in: v.bounds) else { return ["ok": false] }
+        v.cacheDisplay(in: v.bounds, to: rep)
+        return ["ok": (try? rep.representation(using: .png, properties: [:])?.write(to: URL(filePath: path))) != nil]
+    }
+}
+private extension NSWindow {
+    func vanish() { alphaValue = 0; ignoresMouseEvents = true }
+    @objc var drivenKey: Bool { true }
+}

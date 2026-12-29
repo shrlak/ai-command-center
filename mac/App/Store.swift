@@ -89,8 +89,9 @@ struct Picture: Identifiable { let id: String }
     func begin() {
         Bus.shared.connect()
         Task { await state.follow("state") }; Task { await live.follow("live") }; Task { await updates.follow("updates") }
-        Task { if let d = try? await API.call("system") { readings = d.history.list; now = d.now; macName = d.name.string ?? macName } }
+        Task { await machine() }
         _ = Bus.shared.listen { [self] e in
+            if e.type.str == "refresh" { Task { await machine() } }
             guard e.type.str == "system", e.now.has else { return }
             now = e.now
             if let m = e.now.memory.pressure.double, let at = e.now.at.double {
@@ -103,6 +104,7 @@ struct Picture: Identifiable { let id: String }
         }
         ready = true
     }
+    private func machine() async { if let d = try? await API.call("system") { readings = d.history.list; now = d.now; macName = d.name.string ?? macName } }
     func series(_ key: String) -> [(at: Double, v: Double)] { readings.map { ($0.at.double ?? 0, $0[key].double ?? 0) } }
 }
 

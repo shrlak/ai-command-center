@@ -51,6 +51,10 @@ enum API {
     private(set) var online = false
     @ObservationIgnored private var ears: [UUID: (JSON) -> Void] = [:]
     @ObservationIgnored private var stream: Task<Void, Never>?
+    @ObservationIgnored private var kind: String? = "main"
+    @ObservationIgnored private var away: Task<Void, Never>?
+    @ObservationIgnored private var begun = false
+    @ObservationIgnored private var met = false
 
     func tell(_ e: JSON) { for f in ears.values { f(e) } }
     func refresh() { tell(.object(["type": .string("refresh")])) }
@@ -63,14 +67,23 @@ enum API {
             c.onTermination = { _ in Task { @MainActor in Bus.shared.leave(id) } }
         }
     }
+    /// Who is looking, so the engine knows how often to look around: "main" for the window, "widget" for the strip or the quick question, nil for nobody.
+    /// A window that you cover or close still counts for 20 seconds.
+    func watch(_ who: String?) {
+        away?.cancel(); away = nil
+        guard who != kind else { return }
+        if kind == "main", begun { away = Task { try? await Task.sleep(for: .seconds(20)); if !Task.isCancelled { kind = who; connect() } } }
+        else { kind = who; if begun { connect() } }
+    }
     func connect() {
-        stream?.cancel()
+        begun = true
+        stream?.cancel(); stream = nil
+        guard let kind else { return }
         stream = Task {
-            var again = false
             while !Task.isCancelled {
                 do {
-                    let bytes = try await API.events("main")
-                    online = true; if again { refresh() }; again = true
+                    let bytes = try await API.events(kind)
+                    online = true; if met { refresh() }; met = true
                     for try await line in bytes.lines where line.hasPrefix("data: ") { if let e = JSON(data: Data(line.dropFirst(6).utf8)) { tell(e) } }
                 } catch {}
                 if Task.isCancelled { return }
@@ -106,7 +119,7 @@ enum API {
     }
 }
 
-/// Starts the engine, keeps it running, and brings its messages for the frame of the app: the widget, the menu bar and notices.
+/// Starts the engine, keeps it running, and brings its messages for what’s around the window: the widget, the Dock and notifications.
 final class Engine {
     static let shared = Engine()
     static let demo = CommandLine.arguments.contains("--demo")
@@ -116,9 +129,15 @@ final class Engine {
     private var process: Process?, input: FileHandle?, crashes = 0, quitting = false
 
     func start() async throws {
-        if !Engine.demo, ProcessInfo.processInfo.environment["ACC_HOME"] == nil, (try? await API.call("live")) != nil { borrowed = true; return }
+        if !Engine.demo, ProcessInfo.processInfo.environment["ACC_HOME"] == nil, (try? await API.call("live")) != nil { borrowed = true; Task { await takeOver() }; return }
         borrowed = false
         try await run()
+    }
+    /// When the copy that runs the engine quits, this app needs one of its own.
+    private func takeOver() async {
+        repeat { try? await Task.sleep(for: .seconds(2)); if quitting { return } } while Bus.shared.online
+        if (try? await API.call("live")) != nil { return await takeOver() }
+        borrowed = false; try? await run()
     }
     private func run() async throws {
         let engine = Bundle.main.resourceURL!.appending(path: "engine"), p = Process(), out = Pipe(), err = Pipe(), inn = Pipe()
@@ -127,6 +146,8 @@ final class Engine {
         p.currentDirectoryURL = FileManager.default.homeDirectoryForCurrentUser
         var env = ProcessInfo.processInfo.environment
         env["ACC_NODE"] = p.executableURL!.path; env["ACC_NATIVE"] = "1"
+        // The app itself, as a new version would replace it.
+        if !Engine.demo, Bundle.main.bundleIdentifier == Mover.id { env["ACC_BUNDLE"] = Bundle.main.bundlePath }
         if Engine.demo { env["ACC_DEMO_APP"] = "1"; env["ACC_PORT"] = env["ACC_PORT"] ?? "4860" }
         p.environment = env; p.standardInput = inn; p.standardOutput = out; p.standardError = err
         input = inn.fileHandleForWriting; process = p

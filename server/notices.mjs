@@ -69,7 +69,7 @@ function lookAtAsk({ id, turn }) {
   if (!a || asked.has(key)) return;
   asked.add(key);
   const c = getChat(id, { limit: 1 })?.chat;
-  if (c) notify('questions', { id: `ask:${id}`, ...said(c.title, `${nameOf(c)} wants to ${VERBS[a.verb] || 'go on'}`, a.what), to: chatLink(id) });
+  if (c) notify('questions', { id: `ask:${id}`, ...said(c.title, `${nameOf(c)} wants to ${VERBS[a.verb] || 'go on'}`, a.what), to: chatLink(id), ...(settings().notify.text && clip(a.what, 220) === a.what && { ask: a.id }) });
 }
 /** rooms.mjs calls this when a group has stopped working. */
 export function groupDone(room, stopped) {

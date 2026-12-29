@@ -205,7 +205,7 @@ struct Tool: View {
     let ai: String, name: String
     var body: some View {
         let l: (String, CGFloat, Bool) = ["claude": ("claude-code", 13, true), "chatgpt": ("codex", 34, true), "gemini": ("antigravity", 22, false), "grok": ("grok", 18, false), "duet": ("claude-code", 13, true)][ai] ?? ("git", 16, false)
-        HStack(spacing: 7) { Image(l.0).resizable().scaledToFit().frame(height: l.1).accessibilityHidden(true); if !l.2 { Text(name).fontWeight(.semibold) } }.accessibilityElement(children: .ignore).accessibilityLabel(name)
+        HStack(spacing: 7) { Image(l.0).resizable().scaledToFit().frame(height: l.1).fixedSize(horizontal: true, vertical: false).accessibilityHidden(true); if !l.2 { Text(name).fontWeight(.semibold) } }.accessibilityElement(children: .ignore).accessibilityLabel(name)
     }
 }
 /// A link to a website.

@@ -1,4 +1,5 @@
 // For checking the app: "--snapshot <folder> --pages home,chats --size 1280x820 --dark" draws its own window into pictures, without showing it.
+// The pages "widget" and "quick" are the floating strip, closed and open, and the window for a quick question.
 import AppKit
 import SwiftUI
 
@@ -17,16 +18,34 @@ enum Snapshot {
             let w = Main.window(); w.setFrameAutosaveName(""); w.setContentSize(NSSize(width: size[0], height: size[1])); w.setFrameOrigin(NSPoint(x: -20000, y: -20000)); w.appearance = NSAppearance(named: CommandLine.arguments.contains("--dark") ? .darkAqua : .aqua)
             w.orderBack(nil); Lights.place(w)
             for p in pages {
+                if p == "widget" { await widget(folder, wait); continue }
+                if p == "quick" { await quick(folder, wait, w.appearance); continue }
                 if var r = Route("#/" + p) { if let t = r.id, t.hasPrefix("~") { r.id = await named(r.section, String(t.dropFirst())) }; Store.shared.route = r }
                 try? await Task.sleep(for: .seconds(wait))
-                guard let v = w.contentView, let rep = v.bitmapImageRepForCachingDisplay(in: v.bounds) else { continue }
-                v.cacheDisplay(in: v.bounds, to: rep)
-                let name = p.replacingOccurrences(of: "/", with: "-").replacingOccurrences(of: ":", with: "-").prefix(60)
-                try? rep.representation(using: .png, properties: [:])?.write(to: URL(filePath: folder).appending(path: "\(name).png"))
-                print("ok \(name) \(Int(v.bounds.width))x\(Int(v.bounds.height))")
-                if CommandLine.arguments.contains("--tree") { for s in await Eyes.look() { print(s.line) } }
+                await draw(w, String(p.replacingOccurrences(of: "/", with: "-").replacingOccurrences(of: ":", with: "-").prefix(60)), folder)
             }
             NSApp.terminate(nil)
         }
+    }
+    private static func draw(_ w: NSWindow, _ name: String, _ folder: String) async {
+        guard let v = w.contentView, let rep = v.bitmapImageRepForCachingDisplay(in: v.bounds) else { return }
+        v.cacheDisplay(in: v.bounds, to: rep)
+        try? rep.representation(using: .png, properties: [:])?.write(to: URL(filePath: folder).appending(path: "\(name).png"))
+        print("ok \(name) \(Int(v.bounds.width))x\(Int(v.bounds.height))")
+        if CommandLine.arguments.contains("--tree") { for s in await Eyes.look() { print(s.line) } }
+    }
+    private static func widget(_ folder: String, _ wait: Double) async {
+        let s = Strip("picture"); s.pinned = true; s.place(CGRect(x: 0, y: 0, width: 1440, height: 900))
+        let w = Floating(StripView(strip: s).environment(Store.shared), title: "Widget", level: .normal); w.appearance = NSAppearance(named: .darkAqua)
+        func fit() { w.setFrame(NSRect(x: -20000, y: -20000, width: s.stage.width, height: s.stage.height), display: true) }
+        fit(); w.orderBack(nil)
+        try? await Task.sleep(for: .seconds(wait)); s.fit(); fit(); await draw(w, "widget", folder)
+        s.unfold(); fit(); try? await Task.sleep(for: .seconds(max(2, wait))); fit(); try? await Task.sleep(for: .milliseconds(300)); await draw(w, "widget-open", folder)
+        w.close()
+    }
+    private static func quick(_ folder: String, _ wait: Double, _ look: NSAppearance?) async {
+        let w = Floating(QuickView(ask: QuickAsk()).environment(Store.shared), title: "Quick question", level: .normal); w.appearance = look
+        w.setFrame(NSRect(x: -20000, y: -20000, width: Quick.width, height: 132), display: true); w.orderBack(nil)
+        try? await Task.sleep(for: .seconds(wait)); await draw(w, "quick", folder); w.close()
     }
 }
