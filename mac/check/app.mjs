@@ -1,5 +1,5 @@
 // Runs the real app out of sight with sample data, presses its buttons, types into it, and reads what it shows.
-import { spawn } from 'node:child_process';
+import { execFileSync, spawn } from 'node:child_process';
 import path from 'node:path';
 import readline from 'node:readline';
 
@@ -17,7 +17,9 @@ export class App {
     const d = await this.#answer(40e3); this.base = d.port; await this.until(async () => (await this.look()).seen.length > 20, 'the first page');
     return this;
   }
-  #answer(ms = 20e3) { return new Promise((yes, no) => { const t = setTimeout(() => no(new Error(`No answer. ${this.said.slice(-3).join(' ').slice(0, 300)}`)), ms); this.#wait.push({ yes: (d) => { clearTimeout(t); yes(d); }, no: (e) => { clearTimeout(t); no(e); } }); }); }
+  #answer(ms = 20e3) { return new Promise((yes, no) => { const t = setTimeout(() => no(new Error(`No answer. ${this.busy()}`)), ms); this.#wait.push({ yes: (d) => { clearTimeout(t); yes(d); }, no: (e) => { clearTimeout(t); no(e); } }); }); }
+  /** What the app is doing while it doesn't answer. */
+  busy() { try { const t = execFileSync('sample', [String(this.#child.pid), '1', '-mayDie'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }); return t.slice(t.indexOf('Call graph'), t.indexOf('Call graph') + 14000); } catch (e) { return e.message.slice(0, 200); } }
   ask(what) { if (this.gone) throw new Error(this.gone); const a = this.#answer(); this.#child.stdin.write(`${JSON.stringify(what)}\n`); return a; }
   async stop() { if (this.gone) return; const over = new Promise((r) => this.#child.once('exit', r)); this.#child.stdin.end(); await Promise.race([over, wait(5000)]); if (!this.gone) this.#child.kill('SIGKILL'); }
 
