@@ -73,7 +73,7 @@ enum Drive {
         case "key": return key(j.key.str, j.mods.list.map(\.str), j.window.string)
         case "pick": guard let s = await find(j) else { return ["ok": false, "why": "not there"] }; return await pick(j.item.list.map(\.str), s)
         case "items": guard let s = await find(j) else { return ["ok": false, "why": "not there"] }; return await items(s)
-        case "use": return use()
+        case "use": for _ in 0..<20 where RunLoop.main.currentMode == .eventTracking { nudge(); try? await Task.sleep(for: .milliseconds(50)) }; return use()
         case "scroll": return scroll(NSPoint(x: j.x.double ?? 0, y: j.y.double ?? 0), to: j.to.str)
         case "attach": NotificationCenter.default.post(name: .attach, object: j.box.str, userInfo: ["files": j.files.list.map { URL(filePath: $0.str) }]); return ["ok": true]
         case "close": NSApp.windows.first { $0.isVisible && $0 != stage && $0.title.contains(j.title.str) }?.performClose(nil); return ["ok": true]
@@ -149,6 +149,8 @@ enum Drive {
     /// A menu that was closed waits for one more event before it lets go.
     private static func nudge() {
         for k in [NSEvent.EventType.keyDown, .keyUp] { if let e = NSEvent.keyEvent(with: k, location: .zero, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: 0, context: nil, characters: "\u{1b}", charactersIgnoringModifiers: "\u{1b}", isARepeat: false, keyCode: 53) { NSApp.postEvent(e, atStart: false) } }
+        // A button that was pressed waits for the mouse to be let go.
+        for w in [0, stage?.windowNumber ?? 0] { if let e = NSEvent.mouseEvent(with: .leftMouseUp, location: .zero, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: w, context: nil, eventNumber: 0, clickCount: 1, pressure: 0) { NSApp.postEvent(e, atStart: false) } }
     }
     private static func opened(_ s: Seen) async -> NSMenu? {
         var m = nearest(NSPopUpButton.self, s.frame)?.menu
