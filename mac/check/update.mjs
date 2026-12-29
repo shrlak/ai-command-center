@@ -37,7 +37,8 @@ const quit = async () => { try { sh('pkill', ['-f', `${APP}/Contents/MacOS/`]); 
 /** Offers a version, lets the app get it, and presses the button that restarts it. */
 async function update(zip) {
   const version = versionOf(zip); offer = { version, data: fs.readFileSync(zip) }; await api('updates/check', {});
-  const ready = await until(async () => { const { app } = await api('updates'); if (/failed|missing/.test(app.state)) throw new Error(app.error); return app.state === 'ready' && app; }, `${version} to be ready`, 240e3); same(ready.next.version, version, 'what is ready');
+  // It doesn't look for updates by itself here, so the download needs its button, too.
+  let asked = false; const ready = await until(async () => { const { app } = await api('updates'); if (app.state === 'available' && !asked) { asked = true; await api('updates/download', {}); } if (/failed|missing/.test(app.state)) throw new Error(app.error); return app.state === 'ready' && app; }, `${version} to be ready`, 240e3); same(ready.next.version, version, 'what is ready');
   await api('updates/restart', {}); await until(async () => (await api('updates')).app.version === version, `${version} to run`, 120e3);
   const { app } = await api('updates'); yes(!app.error, app.error); same(plist('CFBundleShortVersionString'), version, 'the app in Applications'); sh('codesign', ['--verify', '--deep', '--strict', APP]); same(running(), 1, 'copies that run');
 }

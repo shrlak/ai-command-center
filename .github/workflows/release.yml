@@ -107,10 +107,12 @@ jobs:
   update:
     name: Update the last release
     needs: app
+    if: always() && (inputs.from != '' || needs.app.result == 'success')
     runs-on: macos-26
     timeout-minutes: 15
     permissions:
       contents: read
+      actions: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -122,6 +124,8 @@ jobs:
         with:
           name: files
           path: dist
+          run-id: ${{ inputs.from || github.run_id }}
+          github-token: ${{ github.token }}
       - run: gh release download --pattern '*.zip' --dir last
         env:
           GH_TOKEN: ${{ github.token }}

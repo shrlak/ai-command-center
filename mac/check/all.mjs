@@ -285,7 +285,7 @@ check('chats: more than eighty new messages leave no gap', async (a) => {
   await open(a, c.title); await a.sees({ role: 'StaticText', value: `Step ${n} of ninety-five` }); await a.press('Show earlier messages'); await a.sees({ role: 'StaticText', value: 'Step 1 of ninety-five' });
 });
 check('chats: an answer that comes late doesn’t pull you away', async (a) => {
-  const c = await chat(a, 'Practice questions for statistics'); await open(a, c.title); const box = (await a.sees({ role: 'TextArea', label: /^Message / })).label; await a.type(box, 'And a red one?');
+  const c = await chat(a, 'Practice questions for statistics'); await open(a, c.title); const box = (await a.sees({ role: 'TextArea', label: /^(Continue with|Message) / })).label; await a.type(box, 'And a red one?');
   await frozen(a, async () => { await a.press('Send'); await wait(300); await a.go('#/usage'); await wait(300); }); await wait(2500); same((await a.look()).route, '#/usage', 'the page'); await quiet(a);
 });
 check('chats: a draft is the same in the chat’s own window, and gone from both once it’s sent', async (a) => {
