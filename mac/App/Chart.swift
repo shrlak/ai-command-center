@@ -8,7 +8,7 @@ struct DayChart: View {
     private struct Part: Identifiable { let id: String, day: Date, ai: String, n: Double }
     static func date(_ s: String) -> Date { let p = s.split(separator: "-").compactMap { Int($0) }; return p.count == 3 ? Calendar.current.date(from: DateComponents(year: p[0], month: p[1], day: p[2], hour: 12)) ?? .now : .now }
     var body: some View {
-        let ais = only.map { [$0] } ?? Store.order, parts = days.flatMap { d in ais.compactMap { a in d[a].double.flatMap { $0 > 0 ? Part(id: d.day.str + a, day: DayChart.date(d.day.str), ai: a, n: $0) : nil } } }
+        let ais = only.map { [$0] } ?? Store.shared.ais, parts = days.flatMap { d in ais.compactMap { a in d[a].double.flatMap { $0 > 0 ? Part(id: d.day.str + a, day: DayChart.date(d.day.str), ai: a, n: $0) : nil } } }
         if parts.isEmpty { Text("No tokens counted in this period yet. The coding tools and group chats are counted as you use them.").quiet().frame(maxWidth: .infinity, alignment: .leading) }
         else {
             VStack(alignment: .leading, spacing: 12) {
@@ -34,7 +34,7 @@ struct DayChart: View {
 struct DayTable: View {
     let days: [JSON]; var only: String?
     var body: some View {
-        let ais = only.map { [$0] } ?? Store.order
+        let ais = only.map { [$0] } ?? Store.shared.ais
         Grid(alignment: .trailing, horizontalSpacing: 26, verticalSpacing: 7) {
             GridRow { Text("Day").gridColumnAlignment(.leading); ForEach(ais, id: \.self) { Text(Words.name($0)) }; if ais.count > 1 { Text("Total") } }.fontWeight(.semibold).quiet()
             ForEach(days.reversed(), id: \.day.str) { d in Divider().gridCellUnsizedAxes(.horizontal); GridRow { Text(DayChart.date(d.day.str), format: .dateTime.month(.abbreviated).day()); ForEach(ais, id: \.self) { Text(d[$0].int, format: .number) }; if ais.count > 1 { Text(ais.reduce(0) { $0 + d[$1].int }, format: .number) } }.monospacedDigit() }

@@ -57,8 +57,8 @@ struct Picture: Identifiable { let id: String }
     var s: JSON { state.data ?? .null }
     var l: JSON { live.data ?? .null }
     var settings: JSON { s.settings }
-    /// The AIs in the order they always have.
-    var ais: [String] { Store.order }
+    /// The AIs that are in use here, in the order they always have.
+    var ais: [String] { let here = Store.order.filter { ai($0).here.isTrue }; return here.isEmpty ? Store.order : here }
     /// Whose limits are shown: the first three, and Grok once its limit is known.
     var plans: [String] { Store.order.filter { l.limits[$0].has } }
     func ai(_ id: String) -> JSON { s.providers[id].has ? s.providers[id] : s.guests[id] }
@@ -69,7 +69,9 @@ struct Picture: Identifiable { let id: String }
     func go(_ s: Section, _ id: String? = nil, _ q: [String: String] = [:]) { go(Route(s, id, q)) }
     /// A click on a section takes you back to where you were in it. A second click shows its start.
     func tab(_ s: Section) { go(s == route.section ? Route(s) : places[s] ?? Route(s)) }
-    func back() { guard let r = past.popLast() else { return }; returning = true; go(r); returning = false }
+    func back() { if let r = past.popLast() { replace(r) } }
+    /// Goes there without a step you could go back to.
+    func replace(_ r: Route) { returning = true; go(r); returning = false }
     var canGoBack: Bool { !past.isEmpty }
 
     func toast(_ text: String, action: String? = nil, _ run: @escaping () -> Void = {}) {

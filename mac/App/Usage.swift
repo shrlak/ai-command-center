@@ -8,7 +8,7 @@ struct UsagePage: View {
     @State private var days = 14
     @State private var table = false
     /// The AIs in use here. The others come in once their tool is installed or one of their chats is here.
-    private var ais: [String] { let here = Store.order.filter { store.ai($0).here.isTrue }; return here.isEmpty ? store.ais : here }
+    private var ais: [String] { store.ais }
     private var only: String? { store.route.id.flatMap { ais.contains($0) ? $0 : nil } }
     private var shown: [String] { only.map { [$0] } ?? ais }
 

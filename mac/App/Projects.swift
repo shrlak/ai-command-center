@@ -190,7 +190,7 @@ private struct ProjectView: View {
         while true { try? await Task.sleep(for: .seconds(20)); if Task.isCancelled { return }; if NSApp.occlusionState.contains(.visible) { await feed.load() } }
     }
     /// It can become part of another one, once its folder turns out to belong to a repository that's here already.
-    private func moved() { if let now = feed.data?["id"].string, now != id, store.route.section == .projects, store.route.id == id { store.route = Route(.projects, now) } }
+    private func moved() { if let now = feed.data?["id"].string, now != id, store.route.section == .projects, store.route.id == id { store.replace(Route(.projects, now)) } }
     private func reload() { busy = true; Task { await store.attempt { try await API.call("project/reload", ["id": id]) }; await feed.load(); busy = false } }
 
     private func page(_ d: JSON) -> some View {

@@ -72,7 +72,7 @@ struct SettingsPage: View {
 }
 extension Store {
     /// The AIs in use here: those whose tool is installed or that have a chat here.
-    var used: [String] { Store.order.filter { ai($0).here.isTrue } }
+    var used: [String] { ais }
 }
 
 // ---- General ----
