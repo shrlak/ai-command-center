@@ -187,7 +187,7 @@ check('typing: “@” finishes a name and “/” a skill', async (a) => {
 });
 check('chats: stop an answer, and ask again', async (a) => {
   const c = await open(a, 'Find the calibration notes'), id = encodeURIComponent(c.id); await a.held(async () => { await a.type('Message Grok', 'Write slowly about pumps.'); await a.press('Send'); await a.press('Stop Grok'); await a.until(async () => !(await a.api(`chat?id=${id}`)).turns?.some((t) => t.status === 'running'), 'the stop'); });
-  const n = (await a.api(`chat?id=${id}`)).messages.length; await a.press('Ask again', { part: true }); await a.until(async () => { const d = await a.api(`chat?id=${id}`); return d.messages.length >= n && !d.turns?.length && d.messages.at(-1).role === 'assistant'; }, 'the answer', 20e3);
+  const n = (await a.api(`chat?id=${id}`)).messages.length; await a.press('Send again'); await a.until(async () => { const d = await a.api(`chat?id=${id}`); return d.messages.length >= n && !d.turns?.length && d.messages.at(-1).role === 'assistant'; }, 'the answer', 20e3);
 });
 check('chats: the same words in the search find what was said', async (a) => {
   await a.go('#/chats'); await a.type('Search every message', 'ring buffer'); const want = (await chats(a, '&search=ring%20buffer')).map((c) => c.title); yes(want.length, 'nothing to find'); for (const t of want.slice(0, 4)) await a.sees({ role: 'Button', label: new RegExp(esc(t)) }); await a.type('Search every message', 'zzzz'); await a.sees({ text: /No chat contains/ }); await a.type('Search every message', '');
