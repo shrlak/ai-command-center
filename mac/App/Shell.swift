@@ -172,7 +172,7 @@ struct ToastView: View {
     @Environment(Store.self) private var store
     var body: some View {
         HStack(spacing: 14) { Text(t.text).lineLimit(3); if let a = t.action { Button(a) { t.run(); withAnimation { store.toasts.removeAll { $0.id == t.id } } }.buttonStyle(.wordy).fontWeight(.semibold) } }
-            .padding(.horizontal, 18).padding(.vertical, 11).frame(maxWidth: 560).fixedSize(horizontal: false, vertical: true).environment(\.colorScheme, .dark).foregroundStyle(Color(0xf5f5f7)).background(Color(0x1d1d20), in: Capsule()).overlay { Capsule().strokeBorder(.white.opacity(0.14)) }.shadow(color: .black.opacity(0.3), radius: 14, y: 8)
+            .padding(.horizontal, 18).padding(.vertical, 11).frame(maxWidth: 560).fixedSize(horizontal: false, vertical: true).environment(\.colorScheme, .dark).foregroundStyle(Color(0xf5f5f7)).background(Color(0x1d1d20), in: Capsule()).overlay { Capsule(style: .circular).strokeBorder(.white.opacity(0.14)) }.shadow(color: .black.opacity(0.3), radius: 14, y: 8)
     }
 }
 

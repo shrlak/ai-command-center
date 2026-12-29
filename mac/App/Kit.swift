@@ -67,7 +67,7 @@ struct SearchField: View {
             TextField(placeholder, text: $text).textFieldStyle(.plain).focused($on).onSubmit(onSubmit).accessibilityLabel(placeholder).onExitCommand { if text.isEmpty { on = false } else { text = "" } }
             if !text.isEmpty { Button { text = ""; on = true } label: { Image(systemName: "xmark.circle.fill").foregroundStyle(Look.ink3) }.buttonStyle(.plain).accessibilityLabel("Clear search") }
         }
-        .padding(.horizontal, 11).frame(height: 32).background(Look.fill, in: Capsule()).overlay { Capsule().strokeBorder(Look.blue.opacity(on ? 0.62 : 0), lineWidth: 2.5) }.contentShape(Capsule()).onTapGesture { on = true }
+        .padding(.horizontal, 11).frame(height: 32).background(Look.fill, in: Capsule()).overlay { Capsule(style: .circular).strokeBorder(Look.blue.opacity(on ? 0.62 : 0), lineWidth: 2.5) }.contentShape(Capsule()).onTapGesture { on = true }
         .task(id: focus) { if focus > 0 { try? await Task.sleep(for: .milliseconds(60)); on = true } }
     }
 }

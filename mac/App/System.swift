@@ -233,7 +233,7 @@ private final class Notices: NSObject, UNUserNotificationCenterDelegate {
         done()
     }
 }
-private extension System {
+extension System {
     /// A click opens the page or the link. A reply and an answer go straight to the engine, and if that didn't work, another notification says so.
     func answered(_ info: JSON, _ action: String, _ text: String) {
         let to = Route(info.to.str), id = to?.id ?? ""

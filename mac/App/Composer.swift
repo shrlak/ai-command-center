@@ -74,8 +74,8 @@ struct Composer<Tools: View>: View {
                 if running && (hold != nil || empty) { Button(action: onStop) { Image(systemName: "stop.fill").font(.system(size: 12)) }.buttonStyle(SendStyle(on: true, stop: true)).help(stopLabel).accessibilityLabel(stopLabel) }
                 else { Button { Task { await send() } } label: { Image(systemName: "arrow.up").font(.system(size: 14, weight: .bold)) }.buttonStyle(SendStyle(on: !empty)).accessibilityLabel("Send") }
             }
-            .padding(6).frame(minHeight: 44).background { RoundedRectangle(cornerRadius: 22, style: .continuous).fill(Look.face1).shadow(color: .black.opacity(0.1), radius: 10, y: 4) }.overlay { RoundedRectangle(cornerRadius: 22, style: .continuous).strokeBorder(over ? Look.blue : Look.line, lineWidth: over ? 2 : 0.75) }
-            .overlay { if over { Text("Drop to attach").fontWeight(.semibold).foregroundStyle(Look.blueText).frame(maxWidth: .infinity, maxHeight: .infinity).background(Look.face1.opacity(0.94), in: RoundedRectangle(cornerRadius: 22, style: .continuous)) } }
+            .padding(6).frame(minHeight: 44).background { RoundedRectangle(cornerRadius: 22, style: .circular).fill(Look.face1).shadow(color: .black.opacity(0.1), radius: 10, y: 4) }.overlay { RoundedRectangle(cornerRadius: 22, style: .circular).strokeBorder(over ? Look.blue : Look.line, lineWidth: over ? 2 : 0.75) }
+            .overlay { if over { Text("Drop to attach").fontWeight(.semibold).foregroundStyle(Look.blueText).frame(maxWidth: .infinity, maxHeight: .infinity).background(Look.face1.opacity(0.94), in: RoundedRectangle(cornerRadius: 22, style: .circular)) } }
         }
         .dropDestination(for: URL.self) { u, _ in guard files else { return false }; tray?.add(u.filter(\.isFileURL)); return true } isTargeted: { over = $0 && files }
         .onAppear { load(); if autofocus { focus += 1 } }.onChange(of: draft) { load() }

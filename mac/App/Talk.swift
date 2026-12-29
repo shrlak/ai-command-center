@@ -9,7 +9,7 @@ struct BubbleShape: Shape {
     func path(in r: CGRect) -> Path {
         var p = Path(roundedRect: r, cornerRadius: min(19, r.height / 2), style: .continuous); guard tail else { return p }
         var t = Path(); let b = r.maxY
-        t.move(to: CGPoint(x: 13, y: b - 20)); t.addLine(to: CGPoint(x: 13, y: b)); t.addLine(to: CGPoint(x: -6, y: b)); t.addCurve(to: CGPoint(x: 0, y: b - 12), control1: CGPoint(x: -2, y: b - 1), control2: CGPoint(x: 0, y: b - 6)); t.addLine(to: CGPoint(x: 0, y: b - min(20, r.height / 2))); t.closeSubpath()
+        let far = min(30, r.width / 2); t.move(to: CGPoint(x: 13, y: b - 20)); t.addLine(to: CGPoint(x: far, y: b - 4)); t.addLine(to: CGPoint(x: far, y: b)); t.addLine(to: CGPoint(x: -6, y: b)); t.addCurve(to: CGPoint(x: 0, y: b - 12), control1: CGPoint(x: -2, y: b - 1), control2: CGPoint(x: 0, y: b - 6)); t.addLine(to: CGPoint(x: 0, y: b - min(20, r.height / 2))); t.closeSubpath()
         if you { t = t.applying(CGAffineTransform(a: -1, b: 0, c: 0, d: 1, tx: r.maxX, ty: 0)) } else { t = t.applying(CGAffineTransform(translationX: r.minX, y: 0)) }
         p = p.union(t); return p
     }

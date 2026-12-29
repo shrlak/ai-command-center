@@ -41,4 +41,5 @@ enum Eyes {
     }
     @discardableResult static func press(_ s: Seen) -> Bool { yes(s.element, "accessibilityPerformPress") ?? false }
     static func menu(_ s: Seen) -> Bool { yes(s.element, "accessibilityPerformShowMenu") ?? false }
+    static func move(_ s: Seen, up: Bool) -> Bool { yes(s.element, up ? "accessibilityPerformIncrement" : "accessibilityPerformDecrement") ?? false }
 }

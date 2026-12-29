@@ -98,7 +98,7 @@ private struct JoinButton: View {
     private func tap() { if Join.guests.contains(ai), !Join.ready(ai, store.s) { asking = true } else { onJoin() } }
     @ViewBuilder private var look: some View {
         if token {
-            Button { tap() } label: { HStack(spacing: 4) { Image(systemName: "plus").font(.system(size: 10.5, weight: .bold)); Text(Words.name(ai)).fontWeight(.medium) }.foregroundStyle(Look.blueText).padding(.leading, 9).padding(.trailing, 13).frame(height: 30).overlay { Capsule().strokeBorder(Look.fill2, lineWidth: 1) }.contentShape(Capsule()) }.buttonStyle(.plain).fixedSize()
+            Button { tap() } label: { HStack(spacing: 4) { Image(systemName: "plus").font(.system(size: 10.5, weight: .bold)); Text(Words.name(ai)).fontWeight(.medium) }.foregroundStyle(Look.blueText).padding(.leading, 9).padding(.trailing, 13).frame(height: 30).overlay { Capsule(style: .circular).strokeBorder(Look.fill2, lineWidth: 1) }.contentShape(Capsule()) }.buttonStyle(.plain).fixedSize()
         } else { Button { tap() } label: { Label(Words.name(ai), systemImage: "plus").labelStyle(Tight()) }.buttonStyle(.pill) }
     }
 }

@@ -30,8 +30,8 @@ enum Snapshot {
     private static func draw(_ w: NSWindow, _ name: String, _ folder: String) async {
         guard let v = w.contentView, let rep = v.bitmapImageRepForCachingDisplay(in: v.bounds) else { return }
         v.cacheDisplay(in: v.bounds, to: rep)
-        try? rep.representation(using: .png, properties: [:])?.write(to: URL(filePath: folder).appending(path: "\(name).png"))
-        print("ok \(name) \(Int(v.bounds.width))x\(Int(v.bounds.height))")
+        try? FileManager.default.createDirectory(atPath: folder, withIntermediateDirectories: true)
+        do { try rep.representation(using: .png, properties: [:])?.write(to: URL(filePath: folder).appending(path: "\(name).png")); print("ok \(name) \(Int(v.bounds.width))x\(Int(v.bounds.height))") } catch { print("FAIL \(name): \(error.localizedDescription)") }
         if CommandLine.arguments.contains("--tree") { for s in Eyes.look() { print(s.line) } }
     }
     private static func widget(_ folder: String, _ wait: Double) async {

@@ -162,7 +162,7 @@ struct QuickView: View {
         .padding(.horizontal, 12).padding(.vertical, 10).frame(width: Quick.width).fixedSize(horizontal: false, vertical: true)
         .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { Quick.shared.fit($0) }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-        .background(Look.pane).clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous)).overlay { RoundedRectangle(cornerRadius: 24, style: .continuous).strokeBorder(Look.line, lineWidth: 0.75).allowsHitTesting(false) }
+        .background(Look.pane).clipShape(RoundedRectangle(cornerRadius: 24, style: .circular)).overlay { RoundedRectangle(cornerRadius: 24, style: .circular).strokeBorder(Look.line, lineWidth: 0.75).allowsHitTesting(false) }
         .font(.system(size: 13.5)).foregroundStyle(Look.ink).tint(Look.blue)
     }
     private func composer(_ hold: String?) -> some View {
