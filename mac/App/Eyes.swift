@@ -8,10 +8,8 @@ struct Seen {
     var line: String { String(repeating: " ", count: depth) + "\(role) “\(label.prefix(90))”" + (value.isEmpty ? "" : " = “\(value.prefix(60))”") + (chosen ? " *" : "") + (on ? "" : " off") }
 }
 enum Eyes {
-    private static let loud = ProcessInfo.processInfo.environment["EYES"] != nil
-    private static func ask(_ o: NSObject, _ name: String) -> Any? { if loud { FileHandle.standardError.write(Data("\(type(of: o)) \(name)\n".utf8)) }; let s = Selector((name)); return o.responds(to: s) ? o.perform(s)?.takeUnretainedValue() : nil }
+    private static func ask(_ o: NSObject, _ name: String) -> Any? { let s = Selector((name)); return o.responds(to: s) ? o.perform(s)?.takeUnretainedValue() : nil }
     private static func yes(_ o: NSObject, _ name: String) -> Bool? {
-        if loud { FileHandle.standardError.write(Data("\(type(of: o)) \(name)\n".utf8)) }
         let s = Selector((name)); guard o.responds(to: s) else { return nil }
         typealias F = @convention(c) (NSObject, Selector) -> Bool; return unsafeBitCast(o.method(for: s), to: F.self)(o, s)
     }
@@ -19,6 +17,7 @@ enum Eyes {
         let s = Selector(("accessibilityFrame")); guard o.responds(to: s) else { return .zero }
         typealias F = @convention(c) (NSObject, Selector) -> NSRect; let r = unsafeBitCast(o.method(for: s), to: F.self)(o, s)
         // Screens count from the bottom left, everyone else from the top left.
+        guard r.minX.isFinite, r.minY.isFinite, r.width.isFinite, r.height.isFinite else { return .zero }
         return CGRect(x: r.minX, y: (NSScreen.screens.first?.frame.height ?? 0) - r.maxY, width: r.width, height: r.height)
     }
     /// Everything in every window of this app.
