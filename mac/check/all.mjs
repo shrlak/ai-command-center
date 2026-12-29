@@ -1,6 +1,7 @@
 // Uses the whole app the way a person does, out of sight and with sample data, and compares what it shows with what the engine knows.
 //   node all.mjs [rounds] [words of a check] … every round starts the app anew. The last line counts what passed.
 //   PART=1/3 takes a third of the checks, so three machines can share them. SEE=1 says what stood there when one failed.
+import { execFileSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { appendFile, mkdir, mkdtemp, readFile, readdir, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -272,6 +273,31 @@ check('projects: one that was found by itself is removed, and comes back', async
   await a.press('Add project', { nth: 0 }); await a.press('Bring back csv-tools'); await a.until(there, 'back again'); await quiet(a); if ((await a.all({ role: 'Button', label: 'Cancel' })).length) await a.press('Cancel');
 });
 
+// What two reviews found, so it stays fixed.
+/** The file Claude Code keeps this chat in, and the last answer there. */
+const source = async (a, c) => { const root = path.join(await sample(a), 'claude', 'projects'), name = (await readdir(root, { recursive: true })).find((f) => f.endsWith(`${c.id.split(':')[1]}.jsonl`)), file = path.join(root, yes(name, 'no file')); return { file, last: JSON.parse((await readFile(file, 'utf8')).trim().split('\n').findLast((l) => JSON.parse(l).type === 'assistant')) }; };
+/** While the engine stands still, a message is on its way for as long as the check needs. */
+const frozen = async (a, f) => { const pid = Number(execFileSync('pgrep', ['-P', String(a.pid), '-f', 'engine.mjs'], { encoding: 'utf8' }).trim().split('\n')[0]); process.kill(pid, 'SIGSTOP'); let killed = false; try { return await f(() => { killed = true; process.kill(pid, 'SIGKILL'); }); } finally { if (!killed) process.kill(pid, 'SIGCONT'); } };
+const says = (a, re) => a.until(async () => (await a.look()).toasts.some((t) => re.test(t)), `the hint ${re}`, 20e3);
+check('chats: more than eighty new messages leave no gap', async (a) => {
+  const c = await open(a, 'Rename the calibration constants'), { file, last } = await source(a, c); await a.go('#/home');
+  const n = 95; await appendFile(file, Array.from({ length: n }, (_, i) => `${JSON.stringify({ ...last, uuid: randomUUID(), timestamp: new Date(Date.now() - (n - i) * 1000).toISOString(), message: { ...last.message, id: randomUUID(), content: [{ type: 'text', text: `Step ${i + 1} of ninety-five` }] } })}\n`).join('')); await a.until(async () => (await a.api(`chat?id=${encodeURIComponent(c.id)}`)).messages.at(-1).text.startsWith(`Step ${n} `), 'the new messages', 20e3);
+  await open(a, c.title); await a.sees({ role: 'StaticText', value: `Step ${n} of ninety-five` }); await a.press('Show earlier messages'); await a.sees({ role: 'StaticText', value: 'Step 1 of ninety-five' });
+});
+check('chats: an answer that comes late doesn’t pull you away', async (a) => {
+  const c = await chat(a, 'Practice questions for statistics'); await open(a, c.title); const box = (await a.sees({ role: 'TextArea', label: /^Message / })).label; await a.type(box, 'And a red one?');
+  await frozen(a, async () => { await a.press('Send'); await wait(300); await a.go('#/usage'); await wait(300); }); await wait(2500); same((await a.look()).route, '#/usage', 'the page'); await quiet(a);
+});
+check('chats: a draft is the same in the chat’s own window, and gone from both once it’s sent', async (a) => {
+  const c = await open(a, 'One file for each week'), boxes = async () => (await a.all({ role: 'TextArea', label: 'Message ChatGPT' })).map((s) => s.value); await a.type('Message ChatGPT', 'And for April'); await a.menu('File', 'Open Chat in a New Window'); await a.until(async () => { const b = await boxes(); return b.length === 2 && b.every((v) => v === 'And for April'); }, 'the draft in both');
+  await a.press('Send', { nth: 1 }); await a.until(async () => (await boxes()).every((v) => !v.trim()), 'two empty boxes'); await a.ask({ do: 'close', title: c.title });
+});
+check('engine: when it ends in the middle of a message, you hear about it, and it starts again', async (a) => {
+  await open(a, 'Tests for the CSV importer'); await a.type('Message Claude', 'Is this lost?');
+  await frozen(a, async (kill) => { await a.press('Send'); await wait(300); await a.go('#/usage'); await wait(300); kill(); await says(a, /^Your message wasn’t sent\. It waits in its chat as a draft/); });
+  for (let i = 0; i < 2; i++) { await a.until(async () => (await fetch(`${a.base}/api/live`)).ok, 'the engine', 40e3); await a.sees({ text: /% left|\d+\s?%/ }, 30e3); if (!i) await frozen(a, async (kill) => kill()); }
+  await a.go('#/chats'); await a.sees({ role: 'Button', label: /Tests for the CSV importer/ }, 30e3);
+});
 check('view: bigger and smaller text in chats', async (a) => {
   const c = await open(a, 'Tests for the CSV importer'), box = async () => (await a.all({ role: 'TextArea', label: /^Message / }))[0], words = async () => Math.max(...(await a.look()).seen.filter((s) => s.role === 'StaticText' && s.value.length > 60).map((s) => s.h)); yes(c && await box(), 'the box');
   const before = await words(); for (let i = 0; i < 4; i++) await a.menu('View', 'Make Text Bigger'); await a.until(async () => (await words()) > before * 1.2, 'bigger text'); await quiet(a); await a.menu('View', 'Make Text Normal Size'); await a.until(async () => Math.abs((await words()) - before) < 1, 'the usual size');
@@ -384,7 +410,7 @@ check('side by side: ⌘\\ opens and closes it, and a chat from the list goes to
   } finally { await a.type('Search every message', '').catch(() => {}); await a.ask({ do: 'size', w: 1280, h: 820 }); }
 });
 check('side by side: a chat dropped on a side opens there, and two change places', async (a) => {
-  const [x, y, z] = await Promise.all(['Tests for the CSV importer', 'Add retry to the sensor upload', 'Explain the ring buffer'].map((t) => chat(a, t))), drop = (c, right) => a.ask({ do: 'land', route: `#/chats/${encodeURIComponent(c.id)}`, right });
+  const [x, y, z] = await Promise.all(['Tests for the CSV importer', 'Add retry to the sensor upload', 'Explain the ring buffer'].map((t) => chat(a, t))), drop = (c, right) => a.ask({ do: 'land', to: `#/chats/${encodeURIComponent(c.id)}`, right });
   const order = (...l) => a.until(async () => { const h = await a.all({ role: 'Heading' }); const at = l.map((c) => h.find((s) => s.label === c.title)?.x ?? -1); return at.every((n, i) => n >= 0 && (!i || n > at[i - 1])) && [x, y, z].filter((c) => !l.includes(c)).every((c) => !h.some((s) => s.label === c.title)); }, `the order ${l.map((c) => c.title.slice(0, 12)).join(' | ')}`);
   await a.ask({ do: 'size', w: 1500, h: 900 }); try { await open(a, x.title); await drop(y, true); await order(x, y); await drop(z, false); await order(z, y); await drop(z, true); await order(y, z); await drop(y, false); await order(y, z); await a.press('Close this side', { nth: 1 }); await order(y); await drop(x, false); await order(x, y); } finally { await a.ask({ do: 'size', w: 1280, h: 820 }); }
 });

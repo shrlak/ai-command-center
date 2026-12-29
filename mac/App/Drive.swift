@@ -80,7 +80,7 @@ enum Drive {
         case "use": for _ in 0..<20 where RunLoop.main.currentMode == .eventTracking { nudge(); try? await Task.sleep(for: .milliseconds(50)) }; return use()
         case "scroll": return scroll(NSPoint(x: j.x.double ?? 0, y: j.y.double ?? 0), to: j.to.str)
         case "attach": NotificationCenter.default.post(name: .attach, object: j.box.str, userInfo: ["files": j.files.list.map { URL(filePath: $0.str) }]); return ["ok": true]
-        case "land": NotificationCenter.default.post(name: .land, object: j.route.str, userInfo: ["right": j.right.isTrue]); return ["ok": true]
+        case "land": NotificationCenter.default.post(name: .land, object: j.to.str, userInfo: ["right": j.right.isTrue]); return ["ok": true]
         case "close": NSApp.windows.first { $0.isVisible && $0 != stage && $0.title.contains(j.title.str) }?.performClose(nil); return ["ok": true]
         case "adjust": guard let s = await find(j) else { return ["ok": false, "why": "not there"] }; return ["ok": Eyes.move(s, up: j.up.isTrue)]
         // What a button in a notification does, without one on the screen.
