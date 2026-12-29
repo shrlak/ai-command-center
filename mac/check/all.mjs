@@ -371,6 +371,22 @@ check('side by side: still there after another page, and closing one keeps what 
   const x = 'Tests for the CSV importer', y = 'Add retry to the sensor upload'; await a.ask({ do: 'size', w: 1500, h: 900 }); try { await pair(a, x, y); await a.go('#/usage'); await a.press('Chats', { part: true, role: 'Button' }); for (const t of [x, y]) await a.sees({ role: 'Heading', label: t });
     await a.type('Message ChatGPT', 'Half a sentence'); await a.press('Close this side'); await a.misses({ role: 'Heading', label: x }); await a.sees({ role: 'TextArea', label: 'Message ChatGPT', value: 'Half a sentence' }); await a.type('Message ChatGPT', ''); } finally { await a.ask({ do: 'size', w: 1280, h: 820 }); }
 });
+check('side by side: ⌘\\ opens and closes it, and a chat from the list goes to the side you’re in', async (a) => {
+  const x = 'Tests for the CSV importer', y = 'Add retry to the sensor upload', z = 'Explain the ring buffer', heads = async (...t) => { for (const w of t) await a.sees({ role: 'Heading', label: w }); }; await a.ask({ do: 'size', w: 1500, h: 900 });
+  try {
+    await a.go('#/chats'); await a.key('\\', ['command']); await a.until(async () => (await a.look()).toasts.some((t) => t.startsWith('Open a chat first.')), 'the hint'); await open(a, x); await a.key('\\', ['command']); await a.sees({ text: /Pick a second chat/ }); await a.key('\\', ['command']); await a.misses({ text: /Pick a second chat/ }); await heads(x);
+    await pair(a, x, y); await a.type('Message ChatGPT', ''); await a.type('Search every message', z); await a.press(z, { part: true, role: 'Button' }); await heads(x, z); await a.misses({ role: 'Heading', label: y }); await a.press(z, { part: true, role: 'Button' }); await heads(x, z); same((await a.all({ role: 'Heading', label: z })).length, 1, 'how often it’s open'); await a.press('Close this side');
+  } finally { await a.type('Search every message', '').catch(() => {}); await a.ask({ do: 'size', w: 1280, h: 820 }); }
+});
+check('side by side: a small window shows one chat, and only that one counts as read', async (a) => {
+  const one = await chat(a, 'Tests for the CSV importer'), two = await chat(a, 'Add retry to the sensor upload'), unread = async () => (await chats(a)).find((c) => c.id === two.id).unread; await a.go('#/home'); await a.api('chat/read', { id: two.id, on: false }); await a.until(unread, 'a new reply'); await a.ask({ do: 'size', w: 700, h: 820 });
+  try { await a.go(`#/chats/${encodeURIComponent(one.id)}?beside=${encodeURIComponent(`chats/${two.id}`)}`); await a.sees({ role: 'Heading', label: one.title }); await wait(1500); same((await a.all({ role: 'Heading', label: two.title })).length, 0, 'the second chat'); same((await a.all({ role: 'Button', label: 'Split screen' })).length, 0, 'the button'); same(await unread(), true, 'still new');
+    await a.ask({ do: 'size', w: 1000, h: 820 }); await a.sees({ role: 'Heading', label: two.title }); await a.until(async () => !(await unread()), 'both are read'); } finally { await a.ask({ do: 'size', w: 1280, h: 820 }); }
+});
+check('sync: Grok has its steps, and its chats and project are where they belong', async (a) => {
+  await a.go('#/settings/sync'); await a.press('Grok', { role: 'Button' }); for (const t of [/^3 chats/, /Ask Grok for your chats/, /sign-ins and bills/, /Works on grok\.com/]) await a.sees({ text: t });
+  await open(a, 'A bike made of glass'); await a.sees({ text: /Made a video\./ }); same((await chats(a)).filter((c) => /Private chat/.test(c.title)).length, 0, 'a private chat'); await a.go(await a.named('#/projects/~Lab newsletter')); await a.sees({ text: /Name for the lab’s newsletter/ }); await a.sees({ text: /Short and friendly, no buzzwords\./ });
+});
 check('side by side: a group next to a chat, and it works there', async (a) => {
   const { id } = await a.api('rooms', { seats: ['claude', 'gemini'].map((provider) => ({ provider })), lead: 'claude', text: 'Pick a colour.' }); await idle(a, id); const c = await chat(a, 'Add retry to the sensor upload'), { title } = await a.api(`room?id=${id}`); await a.ask({ do: 'size', w: 1500, h: 900 });
   try { await a.go(`#/chats/${encodeURIComponent(c.id)}?beside=${encodeURIComponent(`groups/${id}`)}`); await a.sees({ role: 'Heading', label: title }); await a.type('Message the group', '@Gemini one more thing?'); await a.press('Send', { nth: 1 }); await a.sees({ role: 'StaticText', value: /one more thing\?/ }); await a.until(async () => (await a.api(`room?id=${id}`)).messages.at(-1).author === 'gemini', 'the answer', 40e3);
