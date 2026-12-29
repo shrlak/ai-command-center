@@ -10,6 +10,8 @@ enum Drive {
 
     static func start() {
         guard on else { return }
+        // On a Mac where nothing like VoiceOver has run yet, SwiftUI describes its pages only once it's told that somebody reads them.
+        let says = NSAccessibility.Attribute(rawValue: "AXEnhancedUserInterface"); NSApp.accessibilitySetValue(NSNumber(value: true), forAttribute: says)
         stage = Main.shared?.window; stage?.setFrameAutosaveName(""); stage?.setFrame(NSRect(x: -20000, y: -20000, width: 1280, height: 820), display: true)
         say(["ready": true, "port": API.base])
         Thread.detachNewThread {

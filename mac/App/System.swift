@@ -38,7 +38,7 @@ import UserNotifications
         // While the Mac slept, the connection to the mailbox went stale without anyone noticing.
         on(mac, NSWorkspace.didWakeNotification) { System.shared.here = .now; Engine.shared.say(["wake": true]) }
         // Nothing is exchanged while the Mac shuts down. There's another chance next time.
-        on(mac, NSWorkspace.willPowerOffNotification) { System.shared.shutdown = true }
+        on(mac, NSWorkspace.willPowerOffNotification) { System.shared.shutdown = true; Task { try? await Task.sleep(for: .seconds(180)); System.shared.shutdown = false } }
         on(all, Notification.Name("com.apple.screenIsLocked")) { System.shared.locked = true }
         on(all, Notification.Name("com.apple.screenIsUnlocked")) { System.shared.locked = false; System.shared.here = .now }
         follow()
@@ -131,7 +131,11 @@ import UserNotifications
             if let w = Main.shared?.window, w.isVisible { note["page"] = Store.shared.route.hash; note["query"] = Store.shared.route.query; note["full"] = w.styleMask.contains(.fullScreen) }
             UserDefaults.standard.set(note, forKey: "back")
         }
+        // An open sheet would keep the app from quitting.
+        for w in NSApp.windows { w.attachedSheet?.preventsApplicationTerminationWhenModal = false }
         NSApp.terminate(nil)
+        // Still here: something kept it open. The installer gives up after a minute, then the button works again.
+        Task { try? await Task.sleep(for: .seconds(65)); installing = false }
     }
     /// After an update that went in by itself: the page that was open, or none if only the widget was there. nil: this is a normal start.
     func cameBack() -> (page: Route?, full: Bool)? {
@@ -143,9 +147,9 @@ import UserNotifications
         page?.query = note["query"] as? [String: String] ?? [:]
         return (page, note["full"] as? Bool ?? false)
     }
-    /// While a new version waits, the engine hears once a minute how long nobody has touched the Mac. Not while you choose a file.
+    /// While a new version waits, the engine hears once a minute how long nobody has touched the Mac. Not while you choose a file or have a sheet open, which may hold something you wrote.
     private func away() {
-        guard update.onQuit.isTrue, !installing, NSApp.modalWindow == nil, !NSApp.windows.contains(where: { $0 is NSSavePanel && $0.isVisible }) else { return }
+        guard update.onQuit.isTrue, !installing, NSApp.modalWindow == nil, !NSApp.windows.contains(where: { ($0 is NSSavePanel && $0.isVisible) || $0.attachedSheet != nil }) else { return }
         let idle = min(CGEventSource.secondsSinceLastEventType(.combinedSessionState, eventType: CGEventType(rawValue: ~0)!), Date.now.timeIntervalSince(here) / pace)
         Engine.shared.say(["away": ["locked": locked, "idle": idle] as [String: Any]])
     }

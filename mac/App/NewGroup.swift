@@ -270,11 +270,14 @@ private struct NewDraft: View {
         body["mode"] = compare ? "compare" as Any : NSNull()
         if let later {
             body["when"] = later.body
-            try await API.call("schedule", body); store.toast(later.started); store.go(.groups, "scheduled"); return
+            try await API.call("schedule", body); store.toast(later.started); if here { store.go(.groups, "scheduled") }; return
         }
         body["one"] = single
-        let r = try await API.call("rooms", body); store.go(.group(r["id"].str))
+        let r = try await API.call("rooms", body), to = Route.group(r["id"].str)
+        if here { store.go(to) } else { store.toast("The group has started.", action: "Open") { store.go(to) } }
     }
+    /// You may have gone to another page while it was being made.
+    private var here: Bool { store.route.section == .groups && store.route.id == "new" }
 }
 
 /// One line of a new group: what it's about on the left, the choice on the right. In a narrow pane the choice goes below.

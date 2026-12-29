@@ -126,7 +126,7 @@ final class Engine {
     var heard: (JSON) -> Void = { _ in }
     /// True if another copy of the app runs the engine. That copy then shows the notices and updates itself.
     private(set) var borrowed = false
-    private var process: Process?, input: FileHandle?, crashes = 0, quitting = false
+    private var process: Process?, input: FileHandle?, began = Date.distantPast, crashes = 0, quitting = false
 
     func start() async throws {
         if !Engine.demo, ProcessInfo.processInfo.environment["ACC_HOME"] == nil, (try? await API.call("live")) != nil { borrowed = true; Task { await takeOver() }; return }
@@ -137,7 +137,7 @@ final class Engine {
     private func takeOver() async {
         repeat { try? await Task.sleep(for: .seconds(2)); if quitting { return } } while Bus.shared.online
         if (try? await API.call("live")) != nil { return await takeOver() }
-        borrowed = false; try? await run()
+        borrowed = false; do { try await run() } catch { ended() }
     }
     private func run() async throws {
         let engine = Bundle.main.resourceURL!.appending(path: "engine"), p = Process(), out = Pipe(), err = Pipe(), inn = Pipe()
@@ -150,7 +150,9 @@ final class Engine {
         if !Engine.demo, Bundle.main.bundleIdentifier == Mover.id { env["ACC_BUNDLE"] = Bundle.main.bundlePath }
         if Engine.demo { env["ACC_DEMO_APP"] = "1"; env["ACC_PORT"] = env["ACC_PORT"] ?? "4860" }
         p.environment = env; p.standardInput = inn; p.standardOutput = out; p.standardError = err
-        input = inn.fileHandleForWriting; process = p
+        // Writing to an engine that has just ended is an error, not the end of the app.
+        _ = fcntl(inn.fileHandleForWriting.fileDescriptor, F_SETNOSIGPIPE, 1)
+        input = inn.fileHandleForWriting; process = p; began = .now
         let problem = Said()
         err.fileHandleForReading.readabilityHandler = { h in let d = h.availableData; if d.isEmpty { h.readabilityHandler = nil } else { problem.add(d) } }
         try p.run()
@@ -163,14 +165,16 @@ final class Engine {
             } }
         }
         API.base = "http://127.0.0.1:\(port)"
-        let path = await Engine.shellPath()
-        say(["path": path])
+        // Nothing waits for this: a shell can take its time, or hang.
+        Task { let path = await Engine.shellPath(); if process === p { say(["path": path]) } }
     }
     private func ended() {
+        input = nil
         guard !quitting else { return }
+        // It's always started again, a little later each time. One that ran for ten minutes starts the count anew.
+        if Date.now.timeIntervalSince(began) > 600 { crashes = 0 }
         crashes += 1
-        guard crashes <= 5 else { return }
-        Task { try? await Task.sleep(for: .milliseconds(800 * crashes)); try? await run() }
+        Task { try? await Task.sleep(for: .seconds(min(60, 0.8 * Double(crashes * crashes)))); if quitting { return }; do { try await run() } catch { ended() } }
     }
     func say(_ message: [String: Any]) {
         guard let input, var d = try? JSONSerialization.data(withJSONObject: message) else { return }
@@ -178,18 +182,23 @@ final class Engine {
     }
     func stop() { quitting = true; try? input?.close(); process?.terminate() }
 
-    /// Apps opened from the Finder don't get the Terminal's PATH, so the login shell is asked for it.
+    /// Apps opened from the Finder don't get the Terminal's PATH, so the login shell is asked for it. After five seconds the answer is none, whatever the shell or something it started is still doing.
     nonisolated private static func shellPath() async -> String {
         await withCheckedContinuation { done in
+            let answer = Once(done)
             DispatchQueue.global().async {
-                let p = Process(), out = Pipe()
+                let p = Process(), out = Pipe(), text = Said()
                 p.executableURL = URL(filePath: ProcessInfo.processInfo.environment["SHELL"] ?? "/bin/zsh")
                 p.arguments = ["-ilc", "printf \"__ACC__%s__ACC__\" \"$PATH\""]
                 p.standardOutput = out; p.standardError = FileHandle.nullDevice; p.standardInput = FileHandle.nullDevice
-                guard (try? p.run()) != nil else { return done.resume(returning: "") }
-                DispatchQueue.global().asyncAfter(deadline: .now() + 5) { if p.isRunning { p.terminate() } }
-                let said = String(decoding: out.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self).components(separatedBy: "__ACC__")
-                done.resume(returning: said.count > 2 ? said[1] : "")
+                out.fileHandleForReading.readabilityHandler = { h in
+                    let d = h.availableData; text.add(d)
+                    let said = text.all.components(separatedBy: "__ACC__")
+                    if said.count > 2 { answer.give(said[1]) } else if d.isEmpty { answer.give("") }
+                    if d.isEmpty || said.count > 2 { h.readabilityHandler = nil }
+                }
+                guard (try? p.run()) != nil else { return answer.give("") }
+                DispatchQueue.global().asyncAfter(deadline: .now() + 5) { answer.give(""); out.fileHandleForReading.readabilityHandler = nil; if p.isRunning { kill(p.processIdentifier, SIGKILL) } }
             }
         }
     }
@@ -201,6 +210,12 @@ private final class First {
     init(_ w: CheckedContinuation<Int, Error>) { wait = w }
     @discardableResult func done(_ r: Result<Int, Error>) -> Bool { guard let w = wait else { return false }; wait = nil; w.resume(with: r); return true }
 }
+/// An answer that's given once, by whoever is first.
+nonisolated private final class Once: @unchecked Sendable {
+    private var wait: CheckedContinuation<String, Never>?; private let lock = NSLock()
+    init(_ w: CheckedContinuation<String, Never>) { wait = w }
+    func give(_ s: String) { let w = lock.withLock { let w = wait; wait = nil; return w }; w?.resume(returning: s) }
+}
 /// Cuts what comes in into lines of JSON.
 nonisolated private final class Lines: @unchecked Sendable {
     private var rest = Data(); private let tell: @Sendable (JSON) -> Void
@@ -209,6 +224,7 @@ nonisolated private final class Lines: @unchecked Sendable {
 }
 nonisolated private final class Said: @unchecked Sendable {
     private var text = ""; private let lock = NSLock()
-    func add(_ d: Data) { lock.withLock { text = String((text + String(decoding: d, as: UTF8.self)).suffix(4000)) } }
+    func add(_ d: Data) { lock.withLock { text = String((text + String(decoding: d, as: UTF8.self)).suffix(20_000)) } }
+    var all: String { lock.withLock { text } }
     var end: String { lock.withLock { let t = text.trimmingCharacters(in: .whitespacesAndNewlines).split(separator: "\n").suffix(6).joined(separator: "\n"); return t.isEmpty ? "The engine stopped." : t } }
 }

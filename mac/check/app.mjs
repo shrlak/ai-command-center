@@ -20,7 +20,7 @@ export class App {
     child.stderr.on('data', (d) => this.said.push(String(d)));
     child.on('exit', (code, signal) => { this.gone = `The app quit (${signal ?? code}).`; for (const w of this.#wait.splice(0)) w.no(new Error(this.gone)); });
     readline.createInterface({ input: child.stdout }).on('line', (l) => { if (l[0] !== '@') return this.said.push(l); const d = JSON.parse(l.slice(1)); const w = this.#wait.shift(); w?.yes(d); });
-    const d = await this.#answer(40e3); this.base = d.port; await this.until(async () => (await this.look()).seen.length > 20, 'the first page');
+    const d = await this.#answer(40e3); this.base = d.port; try { await this.until(async () => (await this.look()).seen.length > 20, 'the first page', 30e3); } catch (e) { const l = await this.look(); throw new Error(`${e.message}\n${l.route} ${JSON.stringify((await this.ask({ do: 'windows' })).windows)}\n${tree(l.seen)}\n${this.said.join('').slice(-1500)}`); }
     return this;
   }
   #answer(ms = 20e3) { return new Promise((yes, no) => { const t = setTimeout(() => no(new Error(`No answer.\n${this.said.join('').slice(-2500)}\n${process.env.BUSY ? this.busy() : ''}`)), ms); this.#wait.push({ yes: (d) => { clearTimeout(t); yes(d); }, no: (e) => { clearTimeout(t); no(e); } }); }); }

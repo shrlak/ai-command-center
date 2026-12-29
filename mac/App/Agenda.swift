@@ -32,7 +32,7 @@ import SwiftUI
         hear(app, .NSSystemClockDidChange) { Agenda.shared.look() }
         hear(NSWorkspace.shared.notificationCenter, NSWorkspace.didWakeNotification) { Agenda.shared.look() }
         // You come back from System Settings, where you've allowed it.
-        hear(app, NSApplication.didBecomeActiveNotification) { let a = Agenda.shared; if a.refused, a.allowed { a.go() } }
+        hear(app, NSApplication.didBecomeActiveNotification) { let a = Agenda.shared; if a.refused, a.allowed { a.go() } else if a.on, a.new, !a.again { a.again = true; a.turn(true) } }
         // The engine has started anew, or another copy of the app has taken it over.
         _ = Bus.shared.listen { e in if e.type.str == "refresh" { Agenda.shared.told = nil; Agenda.shared.look() } }
         guard !test else { return }
@@ -40,6 +40,11 @@ import SwiftUI
         if UserDefaults.standard.bool(forKey: "agenda") { on = true; look() }
     }
     private func hear(_ c: NotificationCenter, _ name: Notification.Name, _ run: @escaping @MainActor @Sendable () -> Void) { _ = c.addObserver(forName: name, object: nil, queue: .main) { _ in MainActor.assumeIsolated { run() } } }
+
+    /// macOS hasn't decided about this version yet. After an update that's so again, because the app has no paid certificate.
+    var new: Bool { !test && EKEventStore.authorizationStatus(for: .event) == .notDetermined }
+    /// It's asked once each time the app runs, when you come to it.
+    @ObservationIgnored private var again = false
 
     func turn(_ wish: Bool) {
         if !wish { on = false; refused = false; keep(); step(); return }
@@ -122,7 +127,8 @@ struct AgendaRows: View {
     private var agenda: Agenda { .shared }
     var body: some View {
         Setting(AgendaRows.title, agenda.on && !agenda.refused ? "All-day events, ones marked as free and ones you declined don’t count" : "macOS asks once whether this app may see your calendars. What’s in them stays on this Mac") { Switch(AgendaRows.title, agenda.on) { agenda.turn($0) } }.onDisappear { agenda.leave() }
-        if agenda.refused { Setting("macOS doesn’t let this app see your calendars", "Allow full access there, then come back") { Button("Open System Settings") { MacSettings.calendars.open() }.buttonStyle(.pill) } }
+        if agenda.refused, agenda.new { Setting("macOS asks again after an update", "Until then the quiet times don’t follow your calendar") { Button("Allow Calendars…") { agenda.turn(true) }.buttonStyle(.pill) } }
+        else if agenda.refused { Setting("macOS doesn’t let this app see your calendars", "Allow full access there, then come back") { Button("Open System Settings") { MacSettings.calendars.open() }.buttonStyle(.pill) } }
         else if agenda.on { calendars; coming }
     }
     private var calendars: some View {

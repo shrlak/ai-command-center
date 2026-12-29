@@ -25,7 +25,10 @@ enum Skills {
     @ObservationIgnored private var words: [String: String] = [:]
     private init() { for (k, v) in UserDefaults.standard.dictionaryRepresentation() { if k.hasPrefix("draft-"), let t = v as? String, !Drafts.bare(t).isEmpty { words[String(k.dropFirst(6))] = t } }; some = Set(words.keys) }
     private static func bare(_ t: String) -> String { t.split(whereSeparator: \.isWhitespace).joined(separator: " ") }
-    func keep(_ text: String, _ box: String) {
+    func text(_ box: String) -> String { UserDefaults.standard.string(forKey: "draft-\(box)") ?? "" }
+    /// by: the message box you wrote it in. Another one for the same chat, in a window of its own, then shows the same.
+    func keep(_ text: String, _ box: String, by: Box? = nil) {
+        defer { NotificationCenter.default.post(name: .drafted, object: box, userInfo: by.map { ["by": ObjectIdentifier($0)] }) }
         UserDefaults.standard.set(text.isEmpty ? nil : text, forKey: "draft-\(box)")
         let has = text.contains { !$0.isWhitespace }; words[box] = has ? text : nil
         if some.contains(box) != has { if has { some.insert(box) } else { some.remove(box) } }
@@ -33,6 +36,7 @@ enum Skills {
     /// In one line, for a row of a list.
     func line(_ box: String) -> String? { some.contains(box) ? words[box].map { String(Drafts.bare($0).prefix(200)) } : nil }
 }
+extension Notification.Name { static let drafted = Notification.Name("drafted") }
 struct DraftLine: View { let text: String; var body: some View { Text("Draft: ").fontWeight(.semibold).foregroundStyle(Look.blueText) + Text(verbatim: text) } }
 
 struct Composer<Tools: View>: View {
@@ -52,6 +56,7 @@ struct Composer<Tools: View>: View {
     @State private var at: At?
     @State private var focus = 0
     @State private var loaded: String?
+    @State private var taken: String?
     private struct At { let sign: Character, word: String, range: NSRange; var pick = 0 }
     private struct Match: Identifiable { let name: String, about: String, ais: [String]; var id: String { name } }
     @State private var box = Box()
@@ -80,9 +85,13 @@ struct Composer<Tools: View>: View {
         .dropDestination(for: URL.self) { u, _ in guard files else { return false }; tray?.add(u.filter(\.isFileURL)); return true } isTargeted: { over = $0 && files }
         .onAppear { load(); if autofocus { focus += 1 } }.onChange(of: draft) { load() }
         .onReceive(NotificationCenter.default.publisher(for: .attach)) { n in if files, n.object as? String == draft, let u = n.userInfo?["files"] as? [URL] { tray?.add(u); focus += 1 } }
-        .onChange(of: text) { Drafts.shared.keep(text, draft) }.onChange(of: hold == nil) { error = nil }
+        .onReceive(NotificationCenter.default.publisher(for: .drafted)) { n in
+            guard n.object as? String == draft, n.userInfo?["by"] as? ObjectIdentifier != ObjectIdentifier(box), !busy else { return }
+            let t = Drafts.shared.text(draft); if t != text { taken = t; text = t }
+        }
+        .onChange(of: text) { if text == taken { taken = nil } else { taken = nil; Drafts.shared.keep(text, draft, by: box) } }.onChange(of: hold == nil) { error = nil }
     }
-    private func load() { guard loaded != draft else { return }; loaded = draft; text = UserDefaults.standard.string(forKey: "draft-\(draft)") ?? ""; tray = Tray.of(draft); error = nil; at = nil }
+    private func load() { guard loaded != draft else { return }; loaded = draft; text = Drafts.shared.text(draft); tray = Tray.of(draft); error = nil; at = nil }
 
     private var menu: some View {
         ScrollViewReader { s in ScrollView { VStack(spacing: 0) { ForEach(Array(matches.enumerated()), id: \.element.id) { i, m in
@@ -111,15 +120,23 @@ struct Composer<Tools: View>: View {
         return false
     }
     private func send() async {
-        let t = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        // The last syllable of a Korean word is still open when you click the button.
+        if let v = box.view, v.hasMarkedText() { v.unmarkText(); v.inputContext?.discardMarkedText(); text = v.string }
+        let t = (box.view?.string ?? text).trimmingCharacters(in: .whitespacesAndNewlines)
         guard let tray, !busy else { return }
         if t.isEmpty && tray.files.isEmpty { focus += 1; return }
         if let hold { error = hold; return }
         if tray.busy { error = "The files are still being added. Send again in a moment."; return }
         if tray.files.contains(where: { $0.error != nil }) { error = "Remove the file that couldn’t be added first."; return }
-        let with = tray.take(); busy = true; text = ""; at = nil
+        if tray.files.count > 20 { error = "A message takes up to 20 files. Remove some first."; return }
+        let with = tray.take(); busy = true; text = ""; box.empty(); at = nil
         do { try await onSend(t, with.compactMap(\.path)) }
-        catch { tray.back(with); text = text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? t : "\(t)\n\(text)"; self.error = error.localizedDescription }
+        catch {
+            tray.back(with)
+            // You may be in another chat by now. Then your words wait here as a draft.
+            let here = box.view?.window != nil && loaded == draft, now = here ? text : Drafts.shared.text(draft), all = now.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? t : "\(t)\n\(now)"
+            if here { text = all; self.error = error.localizedDescription } else { Drafts.shared.keep(all, draft); Store.shared.toast("Your message wasn’t sent. It waits in its chat as a draft. \(error.localizedDescription)") }
+        }
         busy = false
     }
 }
@@ -136,7 +153,10 @@ struct SendStyle: ButtonStyle {
 }
 
 /// Lets the menu put a word where the cursor is.
-final class Box { weak var view: NSTextView?; func replace(_ r: NSRange, with s: String) { guard let v = view, NSMaxRange(r) <= (v.string as NSString).length else { return }; v.insertText(s, replacementRange: r) } }
+final class Box { weak var view: NSTextView?; func replace(_ r: NSRange, with s: String) { guard let v = view, NSMaxRange(r) <= (v.string as NSString).length else { return }; v.insertText(s, replacementRange: r) }
+    /// At once, so the next key you press already starts a new message.
+    func empty() { view?.string = ""; view?.undoManager?.removeAllActions(); view?.needsDisplay = true }
+}
 
 /// The system's own text view, so spelling, dictation and input methods work as everywhere.
 struct TypeBox: NSViewRepresentable {
@@ -157,12 +177,15 @@ struct TypeBox: NSViewRepresentable {
         guard let v = s.documentView as? Field else { return }
         let f = NSFont.systemFont(ofSize: 14 * TextSize.shared.scale); if v.font != f { v.font = f; v.needsDisplay = true }
         c.coordinator.box = self; v.hint = placeholder; v.setAccessibilityLabel(label); v.onFiles = onFiles; box.view = v
-        if v.string != text, !v.hasMarkedText() { v.string = text; v.setSelectedRange(NSRange(location: (text as NSString).length, length: 0)); v.needsDisplay = true }
+        if v.string != text, !v.hasMarkedText() { v.string = text; v.setSelectedRange(NSRange(location: (text as NSString).length, length: 0)); c.coordinator.undo.removeAllActions(); v.needsDisplay = true }
         c.coordinator.measure(v)
         if focus != c.coordinator.focused { c.coordinator.focused = focus; DispatchQueue.main.async { v.window?.makeFirstResponder(v) } }
     }
     final class Boss: NSObject, NSTextViewDelegate {
         var box: TypeBox, focused = 0
+        /// Each box undoes only its own typing. What it was given from outside starts a new list.
+        let undo = UndoManager()
+        func undoManager(for view: NSTextView) -> UndoManager? { undo }
         init(_ b: TypeBox) { box = b }
         func textDidChange(_ n: Notification) { guard let v = n.object as? NSTextView else { return }; box.text = v.string; box.onType(v.selectedRange().location); measure(v); v.needsDisplay = true }
         func textView(_ v: NSTextView, doCommandBy s: Selector) -> Bool {

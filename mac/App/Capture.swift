@@ -19,8 +19,9 @@ extension Notification.Name { static let attach = Notification.Name("attach") }
     private(set) var cut = false
     /// macOS doesn't let the app see the screen.
     private(set) var refused = false
-    /// macOS has asked you about it once. From then on only System Settings can change it.
-    private(set) var asked = UserDefaults.standard.bool(forKey: "askedScreen")
+    /// macOS has asked you about it in this version. From then on only System Settings can change it. After an update it asks once more, because the app has no paid certificate.
+    private(set) var asked = UserDefaults.standard.string(forKey: "askedScreen") == Capture.version
+    private static let version = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? ""
     @ObservationIgnored private var busy = false
     @ObservationIgnored private let service = Service()
     @ObservationIgnored private let test = Drive.on || Snapshot.folder != nil
@@ -56,7 +57,7 @@ extension Notification.Name { static let attach = Notification.Name("attach") }
     /// The first time macOS asks in a window of its own, which also puts the app on its list.
     func allow() {
         guard !test else { return }
-        if asked { MacSettings.screen.open() } else { asked = true; UserDefaults.standard.set(true, forKey: "askedScreen"); _ = CGRequestScreenCaptureAccess() }
+        if asked { MacSettings.screen.open() } else { asked = true; UserDefaults.standard.set(Capture.version, forKey: "askedScreen"); _ = CGRequestScreenCaptureAccess() }
     }
     func never() { refused = false }
 

@@ -97,12 +97,13 @@ extension Route {
     fileprivate func close(_ a: Apart) { guard let w = a.window else { return }; if let s = w.attachedSheet { w.endSheet(s) }; w.close() }
 
     // ---- Their names, for the Window menu and for VoiceOver ----
-    private func name(_ a: Apart) { let r = a.route; Task { if let t = await Windows.title(r), a.route == r { a.window?.title = t } } }
-    private static func title(_ r: Route) async -> String? {
+    private func name(_ a: Apart) { let r = a.route; Task { if let t = try? await Windows.title(r), a.route == r { a.window?.title = t; keep() } } }
+    /// nil: it's gone. If the engine doesn't answer, that's an error.
+    private static func title(_ r: Route) async throws -> String? {
         guard let id = r.id else { return nil }
-        if r.section == .groups { let rooms = try? await API.call("rooms"); return rooms?.list.first(where: { $0["id"].str == id })?.title.string }
+        if r.section == .groups { return try await API.call("rooms").list.first(where: { $0["id"].str == id })?.title.str }
         // Without its messages.
-        let d = try? await API.call(API.path("chat", ["id": id, "before": "0"])); return d?.chat.title.string
+        do { return try await API.call(API.path("chat", ["id": id, "before": "0"])).chat.title.str } catch { if error.localizedDescription.contains("no longer exists") { return nil }; throw error }
     }
 
     // ---- The next time ----
@@ -113,7 +114,7 @@ extension Route {
         later = Task {
             try? await Task.sleep(for: .milliseconds(400))
             if Task.isCancelled { return }
-            let list: [[String: Any]] = all.compactMap { a in a.route.spot.map { ["chat": $0, "frame": NSStringFromRect(a.frame), "top": a.pinned] } }
+            let list: [[String: Any]] = all.compactMap { a in a.route.spot.map { ["chat": $0, "frame": NSStringFromRect(a.frame), "top": a.pinned, "title": a.window?.title ?? ""] } }
             UserDefaults.standard.set(list, forKey: "windows")
         }
     }
@@ -124,7 +125,10 @@ extension Route {
         let list = UserDefaults.standard.array(forKey: "windows") as? [[String: Any]] ?? []
         Task {
             for one in list {
-                guard let spot = one["chat"] as? String, let r = Route(spot: spot), let title = await Windows.title(r), !all.contains(where: { $0.route.spot == spot }) else { continue }
+                guard let spot = one["chat"] as? String, let r = Route(spot: spot) else { continue }
+                // The engine may be busy starting. Then the window has the name from last time.
+                let title: String?; do { title = try await Windows.title(r) } catch { title = one["title"] as? String ?? "" }
+                guard let title, !all.contains(where: { $0.route.spot == spot }) else { continue }
                 let w = make(Apart(r, pinned: one["top"] as? Bool ?? false), at: NSRectFromString(one["frame"] as? String ?? ""))
                 w.title = title; w.orderFront(nil)
             }

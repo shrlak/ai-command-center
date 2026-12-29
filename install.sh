@@ -17,9 +17,10 @@ stop() { printf '\n%s\n' "$*" >&2; exit 1; }
 id_of() { plutil -extract CFBundleIdentifier raw -o - "$1/Contents/Info.plist" 2>/dev/null || true; }
 version_of() { plutil -extract CFBundleShortVersionString raw -o - "$1/Contents/Info.plist" 2>/dev/null || true; }
 
+in_use() { pgrep -f "$1/Contents/(MacOS|Helpers)/" >/dev/null; }
 # Exchanges the app at $2 for the one at $1 and keeps the old one in the folder $3.
 # Both wait under a hidden name right next to the app first, so what's left are two renames in the same folder.
-# Sets WHY and changes nothing if macOS or the disk says no.
+# Sets WHY and changes nothing if macOS or the disk says no, or if the app is open again by now (then it returns 2; only the swap asks for that).
 exchange() {
   local new="$1" app="$2" keep="$3" fresh="$(dirname "$2")/.$NAME.new" aside="$(dirname "$2")/.$NAME.old"
   local denied="macOS didn't let the app replace itself. Allow $NAME in System Settings, Privacy & Security, App Management, then try again."
@@ -30,6 +31,8 @@ exchange() {
   WHY="$denied"
   rm -rf "$fresh" "$aside" 2>/dev/null
   mv "$new" "$fresh" 2>/dev/null || { [ -e "$new" ] && rm -rf "$fresh"; return 1; }
+  # Checking the signature takes a moment, long enough to open the app again.
+  if [ -n "${4:-}" ] && in_use "$app"; then mv "$fresh" "$new"; return 2; fi
   if ! mv "$app" "$aside" 2>/dev/null; then mv "$fresh" "$new"; return 1; fi
   if ! mv "$fresh" "$app" 2>/dev/null; then rm -rf "$app"; mv "$aside" "$app"; [ -e "$fresh" ] && mv "$fresh" "$new"; return 1; fi
   { mkdir -p "$keep" && rm -rf "$keep/$NAME.app" && mv "$aside" "$keep/$NAME.app"; } 2>/dev/null || rm -rf "$aside"
@@ -45,9 +48,12 @@ swap() {
   reopen() { case "${ACC_REOPEN:-}" in "") ;; quiet) open_app "$ACC_TARGET" -g ;; *) open_app "$ACC_TARGET" ;; esac; }
   while kill -0 "$ACC_PID" 2>/dev/null; do n=$((n + 1)); [ "$n" -lt 300 ] || { tell failed "$ACC_VERSION" "The app didn't quit, so the old version stays."; exit 1; }; sleep 0.2; done
   # Opened again in the meantime: then it's for the next time. The engine takes a moment to end, and so does Claude Code's status line, which also runs from the app.
-  n=0
-  while pgrep -f "$ACC_TARGET/Contents/(MacOS|Helpers)/" >/dev/null; do n=$((n + 1)); [ "$n" -lt 25 ] || { reopen; exit; }; sleep 0.2; done
-  if exchange "$ACC_NEW" "$ACC_TARGET" "$ACC_KEEP"; then tell ok "$ACC_VERSION"; else tell failed "$ACC_VERSION" "$WHY"; fi
+  local how=2
+  while [ "$how" = 2 ]; do
+    n=0; while in_use "$ACC_TARGET"; do n=$((n + 1)); [ "$n" -lt 25 ] || { reopen; exit; }; sleep 0.2; done
+    how=0; exchange "$ACC_NEW" "$ACC_TARGET" "$ACC_KEEP" unused || how=$?
+  done
+  if [ "$how" = 0 ]; then tell ok "$ACC_VERSION"; else tell failed "$ACC_VERSION" "$WHY"; fi
   reopen
 }
 

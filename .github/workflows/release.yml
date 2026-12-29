@@ -14,12 +14,16 @@ on:
       checks:
         description: Only checks with these words in their name, with | between them
         default: ''
+      from:
+        description: The number of an earlier run. Its finished app is then used, and nothing is built.
+        default: ''
 permissions: {}
 concurrency:
   group: release
 jobs:
   test:
     name: Test
+    if: inputs.from == ''
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     permissions:
@@ -126,7 +130,7 @@ jobs:
   use:
     name: Use the app
     needs: app
-    if: inputs.rounds > 0
+    if: always() && inputs.rounds > 0 && (inputs.from != '' || needs.app.result == 'success')
     runs-on: macos-26
     timeout-minutes: 60
     strategy:
@@ -135,6 +139,7 @@ jobs:
         part: ['1/3', '2/3', '3/3']
     permissions:
       contents: read
+      actions: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -146,6 +151,8 @@ jobs:
         with:
           name: files
           path: dist
+          run-id: ${{ inputs.from || github.run_id }}
+          github-token: ${{ github.token }}
       - run: |
           unzip -q dist/ai-command-center-*.zip -d disk && ditto -x -k disk/ai-command-center-*/app.zip app
           APP="$PWD/app/AI Command Center.app/Contents/MacOS/AI Command Center" node --no-warnings mac/check/all.mjs "$ROUNDS" "$CHECKS"

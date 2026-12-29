@@ -35,6 +35,8 @@ import SwiftUI
     func take() {
         guard let new = feed.data, new != d else { return }
         let first = new.messages[0].seq.int, all = !new.more.isTrue
+        // So much is new that it doesn't reach back to what was there. The part in between is loaded again when you ask for earlier messages.
+        if !all, (messages.last?.seq.int ?? 0) < first { messages = []; steps = []; marks = []; more = nil }
         if more == nil { more = !all; marks = ChatTalk.marks(new.messages.list) }
         messages = messages.filter { $0.seq.int < first } + new.messages.list
         steps = (all ? [] : steps.filter { $0.after.int < first }) + new.steps.list

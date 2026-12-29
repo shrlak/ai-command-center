@@ -15,7 +15,8 @@ struct Added: Identifiable, Equatable { let id = UUID(); let name: String; var p
     private init(_ draft: String) { key = "files-\(draft)"; files = (UserDefaults.standard.string(forKey: key).flatMap { JSON(data: Data($0.utf8)) }?.list ?? []).compactMap { f in f.path.string.map { Added(name: f.name.str, path: $0, image: f.image.isTrue) } } }
     var busy: Bool { files.contains { $0.path == nil && $0.error == nil } }
     func add(_ urls: [URL]) {
-        for u in urls.prefix(20 - files.count) {
+        let room = max(0, 20 - files.count); if urls.count > room { Store.shared.toast("A message takes up to 20 files.") }
+        for u in urls.prefix(room) {
             var f = Added(name: u.lastPathComponent), folder: ObjCBool = false
             FileManager.default.fileExists(atPath: u.path, isDirectory: &folder)
             if folder.boolValue { f.error = "Folders can’t be attached" } else if ((try? u.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0) > 100 << 20 { f.error = "Larger than 100 MB" }

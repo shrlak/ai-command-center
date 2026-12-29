@@ -29,6 +29,7 @@ struct Speech<Content: View>: View {
         HStack(alignment: .bottom, spacing: 8) {
             if you { Spacer(minLength: 60) } else { ZStack { if let ai, face { Avatar(ai: ai, size: 30).transition(.scale(scale: 0.4).combined(with: .opacity)) } }.frame(width: 30, height: 30).accessibilityHidden(true) }
             VStack(alignment: you ? .trailing : .leading, spacing: 4) { content }.frame(maxWidth: wide ? .infinity : you ? 520 : 560, alignment: you ? .trailing : .leading)
+                .accessibilityElement(children: .contain).accessibilityLabel(you ? "You" : ai.map(Words.name) ?? "")
             if !you, !wide { Spacer(minLength: 40) }
         }.padding(.top, first ? 14 : 2).frame(maxWidth: .infinity, alignment: you ? .trailing : .leading)
     }

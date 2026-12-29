@@ -88,7 +88,10 @@ import UniformTypeIdentifiers
     /// For the chat on this side: how it opens another one, and its button in the header.
     fileprivate func side(_ half: Half) -> Side {
         let mine = half == .left ? left : right
-        return Side(can: wide, two: two, picking: right == SidesState.pick, fresh: mine != nil && fresh == mine, open: { [self] r in open(r, on: half, byHand: false) }, split: { [self] in split() }, close: { [self] in close(half) })
+        return Side(can: wide, two: two, picking: right == SidesState.pick, fresh: mine != nil && fresh == mine, open: { [self] r in
+            // The answer can come late. Whoever is somewhere else by then stays there.
+            if Store.shared.route.section == section, mine == (half == .left ? left : right) { open(r, on: half, byHand: false) } else { Store.shared.toast("What you started went on in a new chat.", action: "Open") { Store.shared.go(r) } }
+        }, split: { [self] in split() }, close: { [self] in close(half) })
     }
 }
 
