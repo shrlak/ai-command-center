@@ -80,17 +80,19 @@ struct AttachedView: View {
         VStack(alignment: .trailing, spacing: 6) { ForEach(files, id: \.self) { p in
             let name = (p as NSString).lastPathComponent
             if Attached.isPicture(p), let i = NSImage(contentsOfFile: p) {
-                Button { Store.shared.picture = Picture(id: p) } label: { Photo(path: p, image: i).frame(maxWidth: 280, maxHeight: 220).clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous)) }.buttonStyle(.plain).accessibilityLabel("Open \(name)")
+                Button { Store.shared.picture = Picture(id: p) } label: { Photo(path: p, image: i, most: CGSize(width: 280, height: 220)).frame(minWidth: 120, minHeight: 90).background(Look.fill).clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous)) }.buttonStyle(.plain).accessibilityLabel("Open \(name)")
             } else { Label(name, systemImage: "doc").lineLimit(1).truncationMode(.middle).padding(.horizontal, 13).padding(.vertical, 9).background(Look.fill, in: RoundedRectangle(cornerRadius: 14, style: .continuous)).frame(maxWidth: 280, alignment: .trailing).help(name) }
         } }
     }
 }
-/// A picture from a file, as big as there's room for. A GIF moves.
+/// A picture from a file, as big as it is or as there's room for. A GIF moves.
 private struct Photo: View {
-    let path: String, image: NSImage
+    let path: String, image: NSImage, most: CGSize
     var body: some View {
-        if (path as NSString).pathExtension.lowercased() == "gif", image.size.width > 0, image.size.height > 0 { Moving(path: path, image: image).aspectRatio(image.size, contentMode: .fit) }
-        else { Image(nsImage: image).resizable().scaledToFit() }
+        let s = CGSize(width: max(1, image.size.width), height: max(1, image.size.height))
+        Group {
+            if (path as NSString).pathExtension.lowercased() == "gif" { Moving(path: path, image: image).aspectRatio(s, contentMode: .fit) } else { Image(nsImage: image).resizable().scaledToFit() }
+        }.frame(maxWidth: min(s.width, most.width), maxHeight: min(s.height, most.height))
     }
 }
 private struct Moving: NSViewRepresentable {
@@ -107,7 +109,7 @@ struct PictureView: View {
     var body: some View {
         VStack(spacing: 14) {
             HStack { Text((path as NSString).lastPathComponent).font(.system(size: 15, weight: .semibold)).lineLimit(1).accessibilityAddTraits(.isHeader); Spacer(); Button { close() } label: { Image(systemName: "xmark") }.buttonStyle(.round).keyboardShortcut(.cancelAction).accessibilityLabel("Close") }
-            if let i = NSImage(contentsOfFile: path) { Photo(path: path, image: i).frame(maxWidth: 960, maxHeight: 680).clipShape(RoundedRectangle(cornerRadius: 10)) } else { Empty(icon: "photo", title: "This picture isn’t there any more") }
+            if let i = NSImage(contentsOfFile: path) { Photo(path: path, image: i, most: CGSize(width: 960, height: 680)).clipShape(RoundedRectangle(cornerRadius: 10)) } else { Empty(icon: "photo", title: "This picture isn’t there any more") }
         }.padding(20).frame(minWidth: 420, minHeight: 300)
     }
 }
