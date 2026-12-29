@@ -2,6 +2,20 @@
 
 The app shows the part for its next version under "What's new". Every version needs one.
 
+## 3.0.0
+
+- A real Mac app, made anew with Apple's own tools. Everything is where it was, your chats and settings stay, and it opens faster and needs less memory. It needs macOS 15 and Apple silicon
+- Answer right in a notification, and allow or refuse what an AI asks for there
+- See what an AI changed, line by line, with one button at the top of the chat
+- Long chats in a few points, written by Apple's model on your Mac. That uses none of your plans
+- A chat or a group in a window of its own, if you like above all other windows
+- Your chats in Spotlight, and Siri and Shortcuts can ask an AI, start a group or say what's left on your plans
+- The quick question picks the AI with the most left by itself, and takes a part of the screen or words you selected in another app
+- Quiet during calendar events, such as classes
+- ChatGPT chats connected both ways: what you write here goes into the real chat, and its answer comes back. A small mark in the list shows which ones
+- What you started to write and didn't send stands in the chat list
+- Files you added to a message are still there when you change pages quickly
+
 ## 2.0.2
 
 - Nothing of the app stands in the menu bar at the top right any more, neither the icon nor the percentages. What it had is in the app, in the widget and in the menus: Quick Question is under File

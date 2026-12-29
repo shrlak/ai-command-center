@@ -73,6 +73,7 @@ enum Drive {
         case "key": return key(j.key.str, j.mods.list.map(\.str), j.window.string)
         case "pick": guard let s = await find(j) else { return ["ok": false, "why": "not there"] }; return await pick(j.item.list.map(\.str), s)
         case "items": guard let s = await find(j) else { return ["ok": false, "why": "not there"] }; return await items(s)
+        case "use": return use()
         case "attach": NotificationCenter.default.post(name: .attach, object: j.box.str, userInfo: ["files": j.files.list.map { URL(filePath: $0.str) }]); return ["ok": true]
         case "close": NSApp.windows.first { $0.isVisible && $0 != stage && $0.title.contains(j.title.str) }?.performClose(nil); return ["ok": true]
         case "front": front = j.on.isTrue; System.shared.arrange(); return ["ok": true]
@@ -85,6 +86,14 @@ enum Drive {
         }
     }
     private static func row(_ s: Seen) -> [String: Any] { ["role": s.role, "label": s.label, "value": s.value, "on": s.on, "chosen": s.chosen, "x": s.frame.minX, "y": s.frame.minY, "w": s.frame.width, "h": s.frame.height, "depth": s.depth] }
+    /// Seconds of processor time so far, and the memory in MB as Activity Monitor counts it.
+    private static func use() -> [String: Any] {
+        var r = rusage(); getrusage(RUSAGE_SELF, &r)
+        let cpu: Double = Double(r.ru_utime.tv_sec + r.ru_stime.tv_sec) + Double(r.ru_utime.tv_usec + r.ru_stime.tv_usec) / 1e6
+        var v = task_vm_info_data_t(), n = mach_msg_type_number_t(MemoryLayout<task_vm_info_data_t>.size / MemoryLayout<natural_t>.size)
+        let ok = withUnsafeMutablePointer(to: &v) { $0.withMemoryRebound(to: integer_t.self, capacity: Int(n)) { task_info(mach_task_self_, task_flavor_t(TASK_VM_INFO), $0, &n) } }
+        return ["cpu": cpu, "mb": ok == KERN_SUCCESS ? Int(v.phys_footprint >> 20) : 0]
+    }
     private static func find(_ j: JSON) async -> Seen? {
         let label = j.label.str, role = j.role.str, part = j.part.isTrue
         let all = Eyes.look().filter { s in

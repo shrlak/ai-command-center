@@ -4,9 +4,9 @@ A Mac app that shows your Claude, ChatGPT, Gemini and Grok work in one place: ev
 
 ## Install
 
-You need macOS 13 or newer.
+You need a Mac with Apple silicon and macOS 15 or newer.
 
-1. Download `AI-Command-Center-2.0.2.dmg` from the newest release of this repository and open it.
+1. Download `AI-Command-Center-3.0.0.dmg` from the newest release of this repository and open it.
 2. Drag **AI Command Center** to Applications and open it there.
 
 You can also just open the app in the disk image's window. It then offers to move itself to Applications, and replaces an older version that is there, even one that is open. Your chats and settings stay. The app can only update itself from Applications.
@@ -19,15 +19,13 @@ gh release download --repo YOUR-NAME/ai-command-center --pattern '*.dmg' --dir ~
 
 ### With Terminal instead
 
-This builds the app on your own Mac. Download `ai-command-center-2.0.2.zip`, double-click it in Downloads to unpack it, then run this:
+Download `ai-command-center-3.0.0.zip`, double-click it in Downloads to unpack it, then run this:
 
 ```bash
-bash ~/Downloads/ai-command-center-2.0.2/install.sh
+bash ~/Downloads/ai-command-center-3.0.0/install.sh
 ```
 
-If macOS asks whether Terminal may open your Downloads folder, choose Allow.
-
-The script downloads the app frame ([Electron](https://github.com/electron/electron/releases), about 120 MB), checks it against its published checksum, builds **AI Command Center.app** with its icon, puts it in Applications and opens it.
+If macOS asks whether Terminal may open your Downloads folder, choose Allow. The script checks the app, puts it in Applications and opens it. It downloads nothing.
 
 ### Look around first
 
@@ -42,7 +40,7 @@ open -n -a "AI Command Center" --args --demo
 **Check for Updates…** in the app's menu looks for new versions right away and says what it found. **Settings → Updates** has the same button, shows every version and has the switch. By itself, the app
 
 - keeps Claude Code, Codex, Antigravity CLI and Grok Build current with each company's own update command, about once a day and never while one of them is writing a reply here. Tools that Homebrew installed show the command to run instead.
-- looks every few hours for a new version of itself, downloads it and builds it next to the running one. That's a few MB, because the app frame is taken from the installed app as long as it's the same.
+- looks every few hours for a new version of itself, downloads it, checks it and puts it next to the running one.
 - puts the new version in place while you're away: when nobody has touched the Mac for ten minutes, or its screen is locked. It waits for a reply that's being written, for a question that's open, for an import, and for a chat or group that goes on by itself once a limit has reset. What was open comes back without coming to the front, and messages you haven't sent are still there. **Restart to update** does it right away, and so does quitting.
 
 If macOS doesn't let the app replace itself, allow it once in **System Settings → Privacy & Security → App Management**, then press **Try again**.
@@ -52,10 +50,10 @@ New versions of the app come from the releases of a repository named `ai-command
 If a new version causes trouble, this puts the one before it back:
 
 ```bash
-bash "/Applications/AI Command Center.app/Contents/Resources/app/install.sh" --back
+bash "/Applications/AI Command Center.app/Contents/Resources/engine/install.sh" --back
 ```
 
-To publish a version: raise `version` in `package.json`, say what's new in `CHANGELOG.md`, commit and push. Then press **Run workflow** on GitHub under **Actions → Release**, or push a tag such as `v1.3.0`. The workflow in `.github/workflows/release.yml` tests the app, packs the zip, makes the disk image out of it on one of GitHub's Macs, and publishes both. `npm run pack` builds the same zip here, and `npm run dmg` the disk image, on a Mac.
+To publish a version: raise `version` in `package.json`, say what's new in `CHANGELOG.md`, commit and push. Then press **Run workflow** on GitHub under **Actions → Release**, or push a tag such as `v1.3.0`. The workflow in `.github/workflows/release.yml` tests the engine, builds the app with Xcode on one of GitHub's Macs, opens it once with sample data, packs the zip and the disk image, and publishes both. On a Mac with Xcode, `bash tools/build-app.sh` builds the same app.
 
 ## Connect your plans
 
@@ -184,6 +182,18 @@ If your plan runs out, your message waits and is answered by itself once the lim
 
 Drop them on a chat, paste them, or press the paperclip. Every AI gets them, in chats, groups and quick questions. One file can have up to 100 MB.
 
+### Seeing what an AI changed
+
+Where an AI changed files, a button at the top of the chat shows them all, line by line: what came, what went, and in which file. It works for Claude Code, Codex, Antigravity and Grok Build. Files that were changed by a command aren't in it.
+
+### A chat in short
+
+Long chats and groups have a button that sums them up in a few points. Apple's own model on your Mac writes them, so nothing is sent anywhere and none of your plans is used. It needs macOS 26 or newer and Apple Intelligence.
+
+### A chat in its own window
+
+⇧⌘N, or a right click on a chat, opens it in a window of its own. The pin keeps that window above all others. When you open the app again, the windows are back where they were.
+
 ### Handing a chat to another AI
 
 The arrow at the top of a chat gives it to another AI, or to a group. The other one reads the whole chat and goes on in a new one, in the same folder. The first chat stays as it is. The AI with the most left on its plan is suggested, and if a plan runs out, the button is right there.
@@ -267,11 +277,15 @@ Click it to see the details. Drag the strip anywhere: it settles at the edge whe
 
 ## Quick question
 
-**⌥⇧Space** opens a small field over any app. Ask one AI or the whole group, read the answer there, and press **Open chat** for more. Esc or a click elsewhere puts it away. **Settings → General** changes the keys or turns them off.
+**⌥⇧Space** opens a small field over any app. Ask one AI or the whole group, or let **Automatic** pick the AI with the most left on its plan. Read the answer there, and press **Open chat** for more. Esc or a click elsewhere puts it away. **Settings → General** changes the keys or turns them off.
+
+The camera button adds a part of the screen to your question. For words in another app, select them, right-click and choose **Services → Ask AI Command Center**.
+
+**With Siri, Spotlight and Shortcuts** you can ask an AI, start a group, hear what's left on your plans, or open a chat. Spotlight (⌘Space) also finds your chats and groups by title, project and last message. **Settings → General** turns that off.
 
 ## Notifications
 
-Your Mac tells you when an AI has answered or needs your OK, when a limit is almost used up or has reset, when a scheduled task couldn't start, and when a build or release fails in one of your GitHub repositories. A click opens the right chat. **Settings → Notifications** has a switch for each, and **Send a test**. With **quiet times**, for example for classes, nothing comes in between, and afterwards one line says what you missed. A daily summary comes at the time you choose, if you want one.
+Your Mac tells you when an AI has answered or needs your OK, when a limit is almost used up or has reset, when a scheduled task couldn't start, and when a build or release fails in one of your GitHub repositories. A click opens the right chat, and you can answer right in the notification, or allow what an AI asks for. **Settings → Notifications** has a switch for each, and **Send a test**. With **quiet times**, for example for classes, nothing comes in between, and afterwards one line says what you missed. The same goes for the events in your calendar, if you switch that on and pick the calendars. A daily summary comes at the time you choose, if you want one.
 
 **Home → Since yesterday** shows the same at any time: what waits for you, what got done, what comes next.
 
@@ -301,7 +315,7 @@ npm run check    # is every chat in the running app, with every message?
 
 `npm run check -- --copy` starts this version on a copy of your data, compares every chat with what the AI tools have stored, and removes the copy again. That way you can try a new version before you publish it. Both print only numbers.
 
-`server/` is the local server, `web/` the interface (no build step), `app/` the Mac shell, `connector/` the mailbox, once for Cloudflare and once as a ChatGPT Site, `demo/` the sample data and stand-in tools that the tests also use. `node tools/icons.mjs` redraws the icon.
+`server/` is the local server, `web/` the interface for the browser, `mac/` the Mac app in Swift, which starts the server and shows everything, `connector/` the mailbox, once for Cloudflare and once as a ChatGPT Site, `demo/` the sample data and stand-in tools that the tests also use. `node tools/icons.mjs` redraws the icon.
 
 ## Logos
 
