@@ -244,20 +244,20 @@ export const foldersOf = (id) => { const w = chatsOf(id); return w ? q(`SELECT D
 const KINDS = ['repo', 'folder', ...Object.keys(PROVIDERS), '']; // in this order
 const FEW = 3;
 /** With many sections, those further down show only their newest chat, so that a repository is quickly found. */
-const fewIn = (s, i, total) => { const n = total <= 8 || i < 5 || !s.place ? FEW : 1; return s.n <= n + 1 ? s.n : n; };
-/** One section for each place, with its newest chats. open: the places that show more, and how many chats each: place → number. limit: how many sections. The filters are those of listChats. */
+const fewIn = (s, i, total) => { const n = total <= 8 || i < 5 || !s.place ? FEW : 1, rest = s.n - s.busy; return rest <= n + 1 ? rest : n; };
+/** One section for each place, with its newest chats. Those at work come on top of the few: the page can show them in a part of their own. open: the places that show more, and how many chats each: place → number. limit: how many sections. The filters are those of listChats. */
 export function chatsByPlace({ open = new Map(), limit = 60, ...filters }) {
   const of = new Map(find().filter((p) => p.key && (p.auto || yours.ids.get(p.key) === p.id)).map((p) => [p.key, p]));
   let total = 0;
   const { groups, counts } = listChats({ ...filters, group: (base, args) => {
     const sections = db.prepare(`WITH c AS (SELECT id, status, pinned, updated_at, place_of(repo, cwd, project_key) AS place ${base})
-      SELECT place, COUNT(*) AS n, MAX(updated_at) AS at FROM c GROUP BY place`).all(...args);
+      SELECT place, COUNT(*) AS n, SUM(status = 'working') AS busy, MAX(updated_at) AS at FROM c GROUP BY place`).all(...args);
     const rank = (s) => KINDS.indexOf(kindOf(s.place));
     total = sections.length;
     const shown = sections.sort((a, b) => rank(a) - rank(b) || (b.at || 0) - (a.at || 0)).slice(0, limit).map((s, i) => ({ ...s, few: fewIn(s, i, total) })), list = new Map(shown.map((s) => [s.place, []]));
     for (const c of db.prepare(`WITH c AS (SELECT id, status, place_of(repo, cwd, project_key) AS place, pinned, updated_at ${base}),
-        n AS (SELECT *, ROW_NUMBER() OVER (PARTITION BY place ORDER BY pinned DESC, updated_at DESC) AS i FROM c), s AS (SELECT key AS k, value AS most FROM json_each(?))
-      SELECT chats.*, n.status, n.place FROM n JOIN s ON s.k = n.place JOIN chats ON chats.id = n.id WHERE n.i <= s.most ORDER BY n.i`).all(...args, JSON.stringify(Object.fromEntries(shown.map((s) => [s.place, Math.max(s.few, open.get(s.place) || 0)]))))) list.get(c.place).push(present(c));
+        n AS (SELECT *, ROW_NUMBER() OVER (PARTITION BY place, status = 'working' ORDER BY pinned DESC, updated_at DESC) AS i FROM c), s AS (SELECT key AS k, value AS most FROM json_each(?))
+      SELECT chats.*, n.status, n.place FROM n JOIN s ON s.k = n.place JOIN chats ON chats.id = n.id WHERE n.i <= s.most OR n.status = 'working' ORDER BY n.pinned DESC, n.updated_at DESC`).all(...args, JSON.stringify(Object.fromEntries(shown.map((s) => [s.place, Math.max(s.few, open.get(s.place) || 0)]))))) list.get(c.place).push(present(c));
     return shown.map((s) => {
       const p = of.get(s.place) || places.get(s.place);
       return { key: s.place, name: called(p?.name, kindOf(s.place)), owner: p?.owner || null, kind: kindOf(s.place) || null, project: of.get(s.place)?.id || null, count: s.n, few: s.few, at: s.at, chats: list.get(s.place) };

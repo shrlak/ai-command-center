@@ -84,6 +84,13 @@ test('search and filters keep working, and the counts fit them', () => {
   assert.deepEqual(done.counts, all); assert.deepEqual(all, listChats({}).counts); assert.equal(all.all, chatsByPlace({}).groups.reduce((n, g) => n + g.count, 0));
   assert.deepEqual(chatsByPlace({ search: 'nothing like this' }), { groups: [], sections: 0, counts: { all: 0, working: 0, waiting: 0, quiet: 0, done: 0, unread: 0 } });
 });
+test('what is at work comes on top of the few, and the counts stay right', () => {
+  const busy = ['s1', 's2'].map((id) => `claude-code:${id}`), was = busy.map((id) => db.prepare('SELECT turn, updated_at FROM chats WHERE id = ?').get(id));
+  for (const id of busy) db.prepare("UPDATE chats SET turn = 'working', updated_at = ? WHERE id = ?").run(Date.now(), id);
+  const g = chatsByPlace({}).groups.find((x) => x.name === 'Site'); assert.deepEqual([g.count, g.few, g.chats.length, g.chats.filter((c) => c.status === 'working').length], [5, 3, 5, 2]);
+  assert.deepEqual(g.chats.map((c) => c.updatedAt), g.chats.map((c) => c.updatedAt).sort((x, y) => y - x), 'the newest first');
+  busy.forEach((id, i) => db.prepare('UPDATE chats SET turn = ?, updated_at = ? WHERE id = ?').run(was[i].turn, was[i].updated_at, id));
+});
 test('only so many sections at once', () => { const { groups, sections } = chatsByPlace({ limit: 2 }); assert.deepEqual([groups.length, sections], [2, 7]); });
 
 test('every repository, folder and website project with chats is a project', () => {

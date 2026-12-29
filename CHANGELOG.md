@@ -2,6 +2,11 @@
 
 The app shows the part for its next version under "What's new". Every version needs one.
 
+## 2.0.1
+
+- Every chat stands in the list once. What's being worked on is at the top under Working now, and no longer a second time below
+- Working now marks the chat you have open and says which app and repository it belongs to. Its rows keep their height, so the list no longer jumps
+
 ## 2.0.0
 
 - Notifications on your Mac when an AI has answered or needs your OK, a limit is almost used up or has reset, or a build on GitHub fails. Quiet times keep classes and nights free
