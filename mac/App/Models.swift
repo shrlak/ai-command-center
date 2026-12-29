@@ -16,7 +16,7 @@ enum Pick {
         let n = low(name); guard !n.isEmpty else { return nil }
         if let m = list.first(where: { low($0["id"].string) == n }) { return (m, nil) }
         for m in list { if let l = m.levels.list.first(where: { low($0.use.string) == n && $0.use.has }) { return (m, l["id"].string) } }
-        let short = n.replacing(/^(claude|gemini) /, with: "")
+        let short = n.replacing(/^(claude|gemini)\s/, with: "")
         return (list.first { low($0.real.string) == n } ?? list.first { bare($0.real.string ?? $0["id"].string) == bare(n) } ?? list.first { low($0.name.string) == n || low($0.name.string) == short }).map { ($0, nil) }
     }
     /// A name to read for a model that's on no list.

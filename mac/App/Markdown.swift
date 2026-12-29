@@ -56,7 +56,7 @@ nonisolated enum Mark {
                 flush(); var items: [Block.Item] = []; let base = b.indent, dot = b.mark.count > 1
                 while i < lines.count, let n = bullet(lines[i]), n.indent <= base + 1, (n.mark.count > 1) == dot {
                     var body = [n.rest], done: Bool?; i += 1
-                    if let c = n.rest.firstMatch(of: /^\[([ xX])\] /) { done = c.1 != " "; body[0] = String(n.rest.dropFirst(4)) }
+                    if let c = n.rest.firstMatch(of: /^\[([ xX])\]\s/) { done = c.1 != " "; body[0] = String(n.rest.dropFirst(4)) }
                     while i < lines.count {
                         let x = lines[i]
                         if x.trimmingCharacters(in: .whitespaces).isEmpty { // an empty line stays in the item if something of it follows
