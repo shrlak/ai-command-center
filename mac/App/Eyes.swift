@@ -1,36 +1,43 @@
-// For checking the app: it reads its own window the way a screen reader does, and presses what it finds. Nothing on the screen or the mouse is touched.
+// For checking the app: it reads its own window the way a screen reader does, and presses what it finds. Nothing on the screen or the mouse is touched,
+// and it also works while the Mac is locked.
 import AppKit
 
 /// One thing in the window that a screen reader would name.
-nonisolated struct Seen: @unchecked Sendable {
-    let role: String, label: String, value: String, frame: CGRect, depth: Int, on: Bool, element: AXUIElement
-    var line: String { String(repeating: " ", count: depth) + "\(role.replacingOccurrences(of: "AX", with: "")) “\(label.prefix(90))”" + (value.isEmpty ? "" : " = “\(value.prefix(60))”") + (on ? "" : " off") }
+struct Seen {
+    let role: String, label: String, value: String, frame: CGRect, depth: Int, on: Bool, chosen: Bool, element: NSObject
+    var line: String { String(repeating: " ", count: depth) + "\(role) “\(label.prefix(90))”" + (value.isEmpty ? "" : " = “\(value.prefix(60))”") + (chosen ? " *" : "") + (on ? "" : " off") }
 }
-nonisolated enum Eyes {
-    private static func read(_ e: AXUIElement, _ key: String) -> CFTypeRef? { var v: CFTypeRef?; return AXUIElementCopyAttributeValue(e, key as CFString, &v) == .success ? v : nil }
-    private static func text(_ e: AXUIElement, _ key: String) -> String { (read(e, key) as? String) ?? "" }
-    private static func frame(_ e: AXUIElement) -> CGRect {
-        var p = CGPoint.zero, s = CGSize.zero
-        if let v = read(e, "AXPosition"), CFGetTypeID(v) == AXValueGetTypeID() { AXValueGetValue(v as! AXValue, .cgPoint, &p) }
-        if let v = read(e, "AXSize"), CFGetTypeID(v) == AXValueGetTypeID() { AXValueGetValue(v as! AXValue, .cgSize, &s) }
-        return CGRect(origin: p, size: s)
+enum Eyes {
+    private static func ask(_ o: NSObject, _ name: String) -> Any? { let s = Selector((name)); return o.responds(to: s) ? o.perform(s)?.takeUnretainedValue() : nil }
+    private static func yes(_ o: NSObject, _ name: String) -> Bool? {
+        let s = Selector((name)); guard o.responds(to: s) else { return nil }
+        typealias F = @convention(c) (NSObject, Selector) -> Bool; return unsafeBitCast(o.method(for: s), to: F.self)(o, s)
     }
-    /// Everything in every window of this app. It has to run away from the main thread, because that one answers.
-    static func look() async -> [Seen] {
-        await Task.detached(priority: .userInitiated) {
-            let app = AXUIElementCreateApplication(getpid()); AXUIElementSetMessagingTimeout(app, 5)
-            var out: [Seen] = []
-            func walk(_ e: AXUIElement, _ depth: Int) {
-                guard depth < 70, out.count < 6000 else { return }
-                let role = text(e, "AXRole")
-                guard role != "AXApplication" else { return }
-                let title = text(e, "AXTitle"), about = text(e, "AXDescription"), value = read(e, "AXValue")
-                out.append(Seen(role: role, label: about.isEmpty ? title : about, value: (value as? String) ?? (value as? NSNumber).map { "\($0)" } ?? "", frame: frame(e), depth: depth, on: (read(e, "AXEnabled") as? Bool) ?? true, element: e))
-                for c in (read(e, "AXChildren") as? [AXUIElement]) ?? [] { walk(c, depth + 1) }
+    private static func frame(_ o: NSObject) -> CGRect {
+        let s = Selector(("accessibilityFrame")); guard o.responds(to: s) else { return .zero }
+        typealias F = @convention(c) (NSObject, Selector) -> NSRect; let r = unsafeBitCast(o.method(for: s), to: F.self)(o, s)
+        // Screens count from the bottom left, everyone else from the top left.
+        return CGRect(x: r.minX, y: (NSScreen.screens.first?.frame.height ?? 0) - r.maxY, width: r.width, height: r.height)
+    }
+    /// Everything in every window of this app.
+    static func look() -> [Seen] {
+        var out: [Seen] = [], met: Set<ObjectIdentifier> = []
+        func walk(_ o: NSObject, _ depth: Int) {
+            guard depth < 90, out.count < 8000, met.insert(ObjectIdentifier(o)).inserted, yes(o, "isAccessibilityHidden") != true else { return }
+            let kids = (ask(o, "accessibilityChildren") as? [Any])?.compactMap { $0 as? NSObject } ?? []
+            var deeper = depth
+            // A screen reader doesn't stop at things that are only there to hold others.
+            if yes(o, "isAccessibilityElement") != false || o is NSWindow {
+                let about = ask(o, "accessibilityLabel") as? String ?? "", title = ask(o, "accessibilityTitle") as? String ?? "", v = ask(o, "accessibilityValue")
+                let role = (ask(o, "accessibilityRole") as? String ?? "").replacingOccurrences(of: "AX", with: "")
+                let value = (v as? String) ?? (v as? NSAttributedString)?.string ?? (v as? NSNumber).map { "\($0)" } ?? ""
+                out.append(Seen(role: role, label: about.isEmpty ? title : about, value: value, frame: frame(o), depth: depth, on: yes(o, "isAccessibilityEnabled") ?? true, chosen: yes(o, "isAccessibilitySelected") ?? false, element: o)); deeper += 1
             }
-            for w in (read(app, "AXWindows") as? [AXUIElement]) ?? [] { walk(w, 0) }
-            return out
-        }.value
+            for k in kids { walk(k, deeper) }
+        }
+        for w in NSApp.windows where w.isVisible { walk(w, 0) }
+        return out
     }
-    @discardableResult static func press(_ s: Seen, _ action: String = "AXPress") async -> Bool { await Task.detached { AXUIElementPerformAction(s.element, action as CFString) == .success }.value }
+    @discardableResult static func press(_ s: Seen) -> Bool { yes(s.element, "accessibilityPerformPress") ?? false }
+    static func menu(_ s: Seen) -> Bool { yes(s.element, "accessibilityPerformShowMenu") ?? false }
 }

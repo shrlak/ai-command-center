@@ -32,7 +32,7 @@ enum Snapshot {
         v.cacheDisplay(in: v.bounds, to: rep)
         try? rep.representation(using: .png, properties: [:])?.write(to: URL(filePath: folder).appending(path: "\(name).png"))
         print("ok \(name) \(Int(v.bounds.width))x\(Int(v.bounds.height))")
-        if CommandLine.arguments.contains("--tree") { for s in await Eyes.look() { print(s.line) } }
+        if CommandLine.arguments.contains("--tree") { for s in Eyes.look() { print(s.line) } }
     }
     private static func widget(_ folder: String, _ wait: Double) async {
         let s = Strip("picture"); s.pinned = true; s.place(CGRect(x: 0, y: 0, width: 1440, height: 900))

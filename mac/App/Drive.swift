@@ -52,13 +52,13 @@ enum Drive {
     // ---- What a test can ask for ----
     private static func act(_ j: JSON) async -> [String: Any] {
         switch j["do"].str {
-        case "look": return ["seen": await Eyes.look().map(row), "route": Store.shared.route.hash, "query": Store.shared.route.query, "toasts": Store.shared.toasts.map(\.text)]
+        case "look": return ["seen": Eyes.look().map(row), "route": Store.shared.route.hash, "query": Store.shared.route.query, "toasts": Store.shared.toasts.map(\.text)]
         case "go": if let r = Route(j.to.str) { Store.shared.route = r }; return ["ok": true]
         case "size": stage?.setContentSize(NSSize(width: j.w.double ?? 1280, height: j.h.double ?? 820)); return ["ok": true]
         case "dark": stage?.appearance = NSAppearance(named: j.on.isTrue ? .darkAqua : .aqua); return ["ok": true]
         case "shot": return shot(j.path.str, j.window.string)
         case "menu": return menu(j.path.list.map(\.str))
-        case "press": guard let s = await find(j) else { return ["ok": false, "why": "not there"] }; return ["ok": await Eyes.press(s, j.action.string ?? "AXPress"), "on": s.on]
+        case "press": guard let s = await find(j) else { return ["ok": false, "why": "not there"] }; return ["ok": j.action.str == "menu" ? Eyes.menu(s) : Eyes.press(s), "on": s.on]
         case "type": guard let s = await find(j) else { return ["ok": false, "why": "not there"] }; return type(j.text.str, at: s.frame, more: j.more.isTrue)
         case "key": return key(j.key.str, j.mods.list.map(\.str), j.window.string)
         case "pick": guard let s = await find(j) else { return ["ok": false, "why": "not there"] }; return pick(j.item.list.map(\.str), at: s.frame)
@@ -68,11 +68,11 @@ enum Drive {
         default: return ["ok": false, "why": "unknown"]
         }
     }
-    private static func row(_ s: Seen) -> [String: Any] { ["role": s.role.replacingOccurrences(of: "AX", with: ""), "label": s.label, "value": s.value, "on": s.on, "x": s.frame.minX, "y": s.frame.minY, "w": s.frame.width, "h": s.frame.height, "depth": s.depth] }
+    private static func row(_ s: Seen) -> [String: Any] { ["role": s.role, "label": s.label, "value": s.value, "on": s.on, "chosen": s.chosen, "x": s.frame.minX, "y": s.frame.minY, "w": s.frame.width, "h": s.frame.height, "depth": s.depth] }
     private static func find(_ j: JSON) async -> Seen? {
         let label = j.label.str, role = j.role.str, part = j.part.isTrue
-        let all = await Eyes.look().filter { s in
-            (role.isEmpty || s.role == "AX" + role) && (label.isEmpty || (part ? s.label.localizedCaseInsensitiveContains(label) || s.value.localizedCaseInsensitiveContains(label) : s.label == label || s.value == label))
+        let all = Eyes.look().filter { s in
+            (role.isEmpty || s.role == role) && (label.isEmpty || (part ? s.label.localizedCaseInsensitiveContains(label) || s.value.localizedCaseInsensitiveContains(label) : s.label == label || s.value == label))
         }
         let n = j.nth.int; return all.indices.contains(n) ? all[n] : nil
     }

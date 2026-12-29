@@ -43,4 +43,4 @@ export class App {
 }
 const same = (a, b) => (b instanceof RegExp ? b.test(a) : a === b);
 export const fits = (s, q) => (!q.role || s.role === q.role) && (q.label === undefined || same(s.label, q.label)) && (q.value === undefined || same(s.value, q.value)) && (q.text === undefined || same(s.label, q.text) || same(s.value, q.text)) && (q.on === undefined || s.on === q.on);
-export const tree = (seen) => seen.map((s) => `${' '.repeat(s.depth)}${s.role} “${s.label.slice(0, 110)}”${s.value ? ` = “${s.value.slice(0, 70)}”` : ''}${s.on ? '' : ' off'} ${Math.round(s.x)},${Math.round(s.y)} ${Math.round(s.w)}x${Math.round(s.h)}`).join('\n');
+export const tree = (seen) => seen.map((s) => `${' '.repeat(s.depth)}${s.role} “${s.label.slice(0, 110)}”${s.value ? ` = “${s.value.slice(0, 70)}”` : ''}${s.chosen ? ' *' : ''}${s.on ? '' : ' off'} ${Math.round(s.x)},${Math.round(s.y)} ${Math.round(s.w)}x${Math.round(s.h)}`).join('\n');
