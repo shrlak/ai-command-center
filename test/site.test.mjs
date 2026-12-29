@@ -7,7 +7,6 @@ import http from 'node:http';
 import path from 'node:path';
 import { after, test } from 'node:test';
 import { pathToFileURL } from 'node:url';
-import { NEEDS, browser } from './browser.mjs';
 import { app, tmp, until } from './helper.mjs';
 
 const a = await app(), { DatabaseSync } = await import('node:sqlite'), config = await import('../server/config.mjs'), site = await import('../server/site.mjs');
@@ -127,19 +126,6 @@ test('says what’s wrong, and goes on by itself', { timeout: 60_000 }, async ()
   assert.match((await until(async () => { const s = await state(); return s.state === 'error' && s; }, 20_000)).error, /Set it up again/);
   box.token = TOKEN; site.connectSite(); await until(async () => (await state()).state === 'live'); assert.equal((await state()).error, null);
   box.down = () => 404; site.connectSite(); assert.match((await until(async () => { const s = await state(); return s.state === 'error' && s; }, 20_000)).error, /isn’t there any more/);
-});
-
-test('Settings, Sync, ChatGPT: the four steps lead to a connected mailbox', NEEDS, async () => {
-  await a.post('site/off', {}); const p = await (await browser(a.port))('#/settings/sync'), box = await host(codeIn((await a.get('site')).text));
-  await p.click('ChatGPT', 'main [role="tablist"]'); await p.see('New chats, by themselves', 'main'); await p.click('Set up', '.way'); for (const x of ['Let ChatGPT make your mailbox', 'Install the plugin', 'Personalization', 'January 31, 2027']) await p.see(x, 'main');
-  await p.click('Connect mailbox', 'main'); await p.see('Paste the last two lines', 'main');
-  const fill = (text) => p.run((t) => { const e = document.querySelector('main .way textarea'); e.value = t; e.dispatchEvent(new Event('input', { bubbles: true })); }, text);
-  await fill(`Address: ${box.url}`); await p.click('Connect mailbox', 'main'); await p.see('The key is missing', 'main');
-  await fill(`Address: ${box.url}\nKey: ${TOKEN}`); await p.click('Connect mailbox', 'main'); await p.see('A private website in your ChatGPT account', 'main');
-  await box.note({ title: 'Shown on the page', reply: 'Yes.' }); await until(async () => (await chats()).some((c) => c.title === 'Shown on the page'), 8000); await p.see('Last note', 'main');
-  await p.click('Shown on the page', '.way'); await p.see('Yes.', '.thread'); await p.run(() => { location.hash = '#/settings/sync'; }); await p.see('A private website in your ChatGPT account', 'main');
-  await p.click('Turn off', '.way'); await p.see('Turn off new ChatGPT chats?'); await p.click('Turn off', 'dialog'); await p.see('New ChatGPT chats are off.'); assert.equal((await a.get('site')).address, null);
-  assert.equal(p.errors.length, 2, p.errors.join('\n')); assert.ok(p.errors.every((e) => /400 .*site\/setup/.test(e)), 'only the two wrong answers were refused'); await p.close();
 });
 
 for (const real of [false, true]) test(`what you write here goes into the real chat at chatgpt.com, and its answer comes back${real ? ', on Cloudflare’s local runtime' : ''}`, { skip: real && !Miniflare && 'Cloudflare’s local runtime isn’t installed' }, async () => {

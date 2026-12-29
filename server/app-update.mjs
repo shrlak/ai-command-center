@@ -18,7 +18,7 @@ const ROOT = path.join(import.meta.dirname, '..');
 const PKG = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8'));
 const NAME = PKG.name, APP = `${PKG.productName}.app`;
 const DIR = path.join(DATA_DIR, 'updates');
-/** Where the running Mac app is. In the browser version there's nothing to replace, so it only says what's new. */
+/** Where the running Mac app is. A build that Xcode just made isn't replaced. It only says what's new. */
 const BUNDLE = process.env.ACC_BUNDLE || null;
 /** An app on a disk image, or one that macOS runs from a hidden place because it was never moved, can't be exchanged. */
 const fixed = () => { try { fs.accessSync(path.dirname(BUNDLE), fs.constants.W_OK); return false; } catch { return true; } };
@@ -228,14 +228,11 @@ export function checkApp({ asked, fetchIt } = {}) {
   })().finally(() => { job = null; }));
 }
 
-/** The command for the browser version, which can't replace itself. */
-const command = (n) => (fs.existsSync(path.join(ROOT, '.git')) ? `cd ${JSON.stringify(ROOT)} && git pull && npm install` : `cd ~/Downloads && gh release download v${n.version} --repo ${n.repo} --pattern '*.zip' && unzip ${NAME}-${n.version}.zip`);
-
 export function appUpdate() {
   const last = kvGet('app-update-last'), n = ready || now.next, state = ready ? 'ready' : now.state;
   return {
     state, version: VERSION, self: !!BUNDLE, checking: !!job, checkedAt: kvGet('app-update-checked') || null, repo: kvGet('app-update-repo') || null,
-    next: n ? { version: n.version, notes: n.notes, url: n.url } : null, command: state === 'available' && !BUNDLE ? command(n) : null,
+    next: n ? { version: n.version, notes: n.notes, url: n.url } : null,
     error: ready ? failure() : now.error, missing: ready ? null : now.missing, restarting, onQuit: !!pendingInstall()?.onQuit, alone: !!ready && settings().updates.auto && !failure(),
     updatedAt: last?.version === VERSION ? last.at : null,
   };

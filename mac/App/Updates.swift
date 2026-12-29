@@ -91,7 +91,6 @@ private struct AppUpdate: View {
             face("Version \(new) is available", "You have \(app.version.str)") {
                 if app["self"].isTrue { Button("Download") { store.call("updates/download") }.buttonStyle(.primary) } else { Out("Open on GitHub", app.next.url.str) }
             }
-            if app.command.has { SetupBox { Text("Get it in Terminal, then start the app again:"); Command(app.command.str) } }
             news
         case "downloading", "preparing": face(Self.name, mine) { Tag(app.state.str == "preparing" ? "Preparing \(new)" : "Downloading \(new)", .busy) }
         case "checking": face(Self.name, mine) { Tag("Checking", .busy) }

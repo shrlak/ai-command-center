@@ -1,5 +1,6 @@
 // Uses the whole app the way a person does, out of sight and with sample data, and compares what it shows with what the engine knows.
 //   node all.mjs [rounds] [words of a check] … every round starts the app anew. The last line counts what passed.
+//   PART=1/3 takes a third of the checks, so three machines can share them. SEE=1 says what stood there when one failed.
 import { randomUUID } from 'node:crypto';
 import { appendFile, mkdir, mkdtemp, readFile, readdir, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -410,7 +411,7 @@ check('light and dark, wide and narrow', async (a) => {
 });
 
 // ---- Run them ----
-const [rounds = '1', ...words] = process.argv.slice(2), only = words.join(' '), list = checks.filter((c) => only.split('|').some((o) => c.name.includes(o))), port = Number(process.env.ACC_PORT) || 4873;
+const [rounds = '1', ...words] = process.argv.slice(2), only = words.join(' '), [part, of] = (process.env.PART || '1/1').split('/').map(Number), list = checks.filter((c) => only.split('|').some((o) => c.name.includes(o))).filter((_, i) => i % of === part - 1), port = Number(process.env.ACC_PORT) || 4873;
 let ok = 0, bad = 0;
 for (let n = 1; n <= Number(rounds); n++) {
   let a = await new App(port).start(); const from = Date.now();

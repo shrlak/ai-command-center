@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { after, test } from 'node:test';
-import { next } from '../web/js/pick.js';
+import { next } from '../server/pick.mjs';
 import { app, put, until } from './helper.mjs';
 
 const a = await app();

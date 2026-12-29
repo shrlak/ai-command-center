@@ -3,7 +3,7 @@
 // With an id it brings one chat with its messages to this computer. The app has it do so for “/usage”, which asks Claude nothing, reads the copy and deletes it.
 import fs from 'node:fs';
 import path from 'node:path';
-import { place } from '../../web/js/turns.js';
+import { place } from '../turns.mjs';
 import { launch, lastLine, parseLine, providerBin, run, stopTree, whenReady } from '../cli.mjs';
 import { SCRATCH_DIR, settings } from '../config.mjs';
 import { kvGet, kvSet, q, tx } from '../db.mjs';

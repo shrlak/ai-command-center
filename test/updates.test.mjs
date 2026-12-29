@@ -372,12 +372,11 @@ test('with automatic updates off, a new version waits for a click', async () => 
   await a.post('settings', { updates: { auto: true } });
 });
 
-test('the browser version only says what is new and how to get it', async () => {
+test('a build that isn’t installed only says what is new', async () => {
   const code = `const { checkApp, appUpdate, pendingInstall } = await import(${JSON.stringify(path.join(ROOT, 'server', 'app-update.mjs'))}); await checkApp(); console.log(JSON.stringify([appUpdate(), pendingInstall()])); process.exit()`;
   const { ACC_BUNDLE, ...env } = process.env;
   const [r, p] = JSON.parse(await new Promise((ok, no) => execFile(process.execPath, ['--no-warnings', '--input-type=module', '-e', code], { env }, (e, out) => (e ? no(e) : ok(out)))));
   assert.deepEqual([r.state, r.self, r.next.version, p], ['available', false, NEXT, null]);
-  assert.match(r.command, /^cd (".+" && git pull && npm install|~\/Downloads && gh release download v98\.2\.0 --repo sample\/ai-command-center --pattern '\*\.zip' && unzip ai-command-center-98\.2\.0\.zip)$/);
 });
 
 test('pack: the same files give the same zip, and private files or a wrong tag stop it', async () => {

@@ -7,16 +7,6 @@ import { emit } from './events.mjs';
 import { guarded } from './repos.mjs';
 
 // ---- Folders ----
-export function browse(dir) {
-  const at = path.resolve(dir || HOME);
-  // macOS asks you about some folders before an app may look into them. It should ask when you go there, not because their name is in this list.
-  const shut = (e) => !guarded(at) && (guarded(path.join(at, e.name)) || (e.isSymbolicLink() && guarded(path.resolve(at, fs.readlinkSync(path.join(at, e.name))))));
-  const folders = fs.readdirSync(at, { withFileTypes: true }).filter((e) => !e.name.startsWith('.') && e.name !== 'node_modules' && (e.isDirectory() || (e.isSymbolicLink() && (shut(e) || isDir(path.join(at, e.name))))))
-    .map((e) => ({ name: e.name, path: path.join(at, e.name), git: !shut(e) && fs.existsSync(path.join(at, e.name, '.git')) }))
-    .sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: 'base' }));
-  const parent = path.dirname(at);
-  return { path: at, name: path.basename(at) || at, parent: parent === at ? null : parent, home: HOME, git: fs.existsSync(path.join(at, '.git')), folders };
-}
 export const isDir = (p) => { try { return fs.statSync(p).isDirectory(); } catch { return false; } };
 
 async function git(dir, ...args) {

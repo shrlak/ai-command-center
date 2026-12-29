@@ -11,7 +11,7 @@ stop() { printf '\n%s\n' "$*" >&2; exit 1; }
 
 [ "$(uname -s)" = "Darwin" ] || stop "The app can only be built on a Mac."
 xcodebuild -version >/dev/null 2>&1 || stop "Xcode is missing. Install it from the App Store, open it once, then run this again."
-[ -e "$ROOT/node_modules/htm" ] || (cd "$ROOT" && npm ci --omit=dev --ignore-scripts)
+[ -e "$ROOT/node_modules/temml" ] || (cd "$ROOT" && npm ci --omit=dev --ignore-scripts)
 VERSION="$(plutil -extract version raw -o - "$ROOT/package.json")"
 
 WORK="$(cd "$(mktemp -d)" && pwd -P)"

@@ -7,7 +7,7 @@ import { after, test } from 'node:test';
 import { freePort, until } from './helper.mjs';
 
 test('the engine says where it listens and what goes on, does what the app tells it, and ends with it', async () => {
-  const first = await freePort(), child = spawn(process.execPath, ['--no-warnings', 'app/server.mjs'], { cwd: path.join(import.meta.dirname, '..'), env: { ...process.env, ACC_DEMO_APP: '1', ACC_PORT: String(first) }, stdio: ['pipe', 'pipe', 'inherit'] });
+  const first = await freePort(), child = spawn(process.execPath, ['--no-warnings', 'bin/engine.mjs'], { cwd: path.join(import.meta.dirname, '..'), env: { ...process.env, ACC_DEMO_APP: '1', ACC_PORT: String(first) }, stdio: ['pipe', 'pipe', 'inherit'] });
   const got = [], other = [], end = new Promise((r) => child.on('exit', (code) => r(code))); after(() => child.kill());
   createInterface({ input: child.stdout }).on('line', (l) => { try { got.push(JSON.parse(l)); } catch { other.push(l); } });
   const say = (m) => child.stdin.write(`${typeof m === 'string' ? m : JSON.stringify(m)}\n`);

@@ -84,7 +84,7 @@ function onScreen(line, { cols, rows }) {
 export function launch(bin, args, { cwd, env: more, screen, resting } = {}) {
   // The demo's stand-in tools are plain Node scripts.
   const env = { ...childEnv(), ...more }, tool = bin, counted = (child) => (resting ? child : count(tool, child));
-  if (bin.endsWith('.mjs')) { args = [bin, ...args]; bin = NODE; if (process.versions.electron) env.ELECTRON_RUN_AS_NODE = '1'; }
+  if (bin.endsWith('.mjs')) { args = [bin, ...args]; bin = NODE; }
   if (screen) { [bin, args] = onScreen([bin, ...args], screen); Object.assign(env, { TERM: 'xterm-256color', SHELL: '/bin/sh' }); }
   const base = { cwd, env, stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true };
   if (WIN && /\.(cmd|bat)$/i.test(bin)) {

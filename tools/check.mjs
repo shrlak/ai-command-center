@@ -240,7 +240,7 @@ async function onCopy(exports) {
     fs.mkdirSync(path.join(home, 'import'), { mode: 0o700 });
     for (const f of [...below(path.join(DATA, 'import'), 0, /./), ...exports]) { const to = path.join(home, 'import', path.basename(f)); fs.copyFileSync(f, to); fs.utimesSync(to, 1, 1); } // it waits with new files, in case they're still being copied
     let log = '';
-    child = spawn(process.execPath, [path.join(import.meta.dirname, '..', 'bin', 'start.mjs')], { env: { ...E, ACC_HOME: home, PORT: String(port), ACC_NO_OPEN: '1' }, stdio: ['ignore', 'ignore', 'pipe'] });
+    child = spawn(process.execPath, [path.join(import.meta.dirname, '..', 'bin', 'engine.mjs')], { env: { ...E, ACC_HOME: home, ACC_PORT: String(port) }, stdio: ['pipe', 'ignore', 'pipe'] });
     child.stderr.setEncoding('utf8').on('data', (d) => { log = (log + d).slice(-4000); });
     for (let i = 0; ; i++) { try { await ask('live', port); break; } catch { if (i > 100 || child.exitCode !== null) throw new Error(`It didn't start. ${log.slice(-400)}`); await wait(200); } }
     console.log('Started after', after());

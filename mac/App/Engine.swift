@@ -142,10 +142,10 @@ final class Engine {
     private func run() async throws {
         let engine = Bundle.main.resourceURL!.appending(path: "engine"), p = Process(), out = Pipe(), err = Pipe(), inn = Pipe()
         p.executableURL = Bundle.main.bundleURL.appending(path: "Contents/Helpers/node")
-        p.arguments = ["--no-warnings", engine.appending(path: "app/server.mjs").path]
+        p.arguments = ["--no-warnings", engine.appending(path: "bin/engine.mjs").path]
         p.currentDirectoryURL = FileManager.default.homeDirectoryForCurrentUser
         var env = ProcessInfo.processInfo.environment
-        env["ACC_NODE"] = p.executableURL!.path; env["ACC_NATIVE"] = "1"
+        env["ACC_NODE"] = p.executableURL!.path
         // The app itself, as a new version would replace it.
         if !Engine.demo, Bundle.main.bundleIdentifier == Mover.id { env["ACC_BUNDLE"] = Bundle.main.bundlePath }
         if Engine.demo { env["ACC_DEMO_APP"] = "1"; env["ACC_PORT"] = env["ACC_PORT"] ?? "4860" }

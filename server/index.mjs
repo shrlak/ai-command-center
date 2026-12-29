@@ -37,7 +37,6 @@ import { systemHistory, systemName, systemNow } from './system.mjs';
 import { today } from './today.mjs';
 import { startToolUpdates, tools, updateTool, updateTools } from './updates.mjs';
 
-const ROOT = path.join(import.meta.dirname, '..');
 const DEMO = !!process.env.ACC_DEMO;
 const { withFiles } = attach;
 class Bad extends Error {}
@@ -182,7 +181,6 @@ const routes = {
   'POST /api/again/now': ({ body }) => { again.goOn(String(body.kind), String(body.id)); return {}; },
   'POST /api/again/stop': ({ body }) => { again.cancel(String(body.kind), String(body.id)); return {}; },
   'GET /api/usage': ({ query }) => usage(Math.max(7, Math.min(90, +query.days || 14))),
-  'GET /api/browse': ({ query }) => { try { return places.browse(query.path); } catch (e) { throw new Bad(e.code === 'EACCES' || e.code === 'EPERM' ? 'This computer doesn’t let the app open that folder.' : 'That folder can’t be opened.'); } },
   'POST /api/projects': ({ body }) => projects.save(body, need),
   'POST /api/project/delete': ({ body }) => projects.remove(String(body.id)),
   'POST /api/project/restore': ({ body }) => projects.restore(String(body.id)),
@@ -216,19 +214,6 @@ const routes = {
   'POST /api/statusline': ({ body }) => { limits.setStatusLine(!!body.on); emit('settings'); return {}; },
 };
 
-const TYPES = { '.html': 'text/html; charset=utf-8', '.css': 'text/css; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.mjs': 'text/javascript; charset=utf-8', '.svg': 'image/svg+xml', '.png': 'image/png', '.webp': 'image/webp', '.woff2': 'font/woff2' };
-const LIBS = { '/lib/preact.js': 'htm/preact/standalone.module.js', '/lib/marked.js': 'marked/lib/marked.esm.js', '/lib/purify.js': 'dompurify/dist/purify.es.mjs', '/lib/temml.js': 'temml/dist/temml.mjs', '/lib/temml.css': 'temml/dist/Temml-Local.css', '/lib/Temml.woff2': 'temml/dist/Temml.woff2', '/lib/inter.woff2': '@fontsource-variable/inter/files/inter-latin-opsz-normal.woff2' };
-
-function serveFile(res, pathname) {
-  const file = LIBS[pathname] ? path.join(ROOT, 'node_modules', LIBS[pathname]) : path.join(ROOT, 'web', path.normalize(pathname === '/' ? 'index.html' : pathname));
-  const type = TYPES[path.extname(file)];
-  if (!type || (!LIBS[pathname] && !file.startsWith(path.join(ROOT, 'web') + path.sep)) || !fs.existsSync(file)) { res.writeHead(404); return res.end('Not found'); }
-  res.writeHead(200, { 'content-type': type, 'cache-control': 'no-cache', 'x-content-type-options': 'nosniff', 'referrer-policy': 'no-referrer', 'x-frame-options': 'DENY',
-    // Chat text can hold anything, so nothing on the page may load from or send to other sites.
-    'content-security-policy': "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src 'self'; form-action 'none'; base-uri 'none'; frame-ancestors 'none'" });
-  fs.createReadStream(file).pipe(res);
-}
-
 function sendPicture(res, p) {
   if (!p) { res.writeHead(404); return res.end('Not found'); }
   res.writeHead(200, { 'content-type': p.type, 'cache-control': 'private, max-age=86400', 'x-content-type-options': 'nosniff', 'content-security-policy': "default-src 'none'", 'cross-origin-resource-policy': 'same-origin' });
@@ -246,10 +231,10 @@ export function createServer(port) {
   return http.createServer(async (req, res) => {
     const json = (code, data) => { res.writeHead(code, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store', 'x-content-type-options': 'nosniff' }); res.end(JSON.stringify(data)); };
     try {
-      // This server can read your chats and start tools, so only this app's own page may talk to it.
+      // This server can read your chats and start tools, so only the app itself may talk to it.
       if (!hosts.has(req.headers.host)) return json(403, { error: 'Not allowed' });
       const url = new URL(req.url, `http://${req.headers.host}`);
-      if (!url.pathname.startsWith('/api/')) return req.method === 'GET' ? serveFile(res, url.pathname) : json(405, { error: 'Not allowed' });
+      if (!url.pathname.startsWith('/api/')) return json(404, { error: 'Not found' });
       const origin = req.headers.origin;
       if ((origin && !hosts.has(origin.replace(/^http:\/\//, ''))) || !['same-origin', 'none', undefined].includes(req.headers['sec-fetch-site'])) return json(403, { error: 'Not allowed' });
       if (req.method !== 'GET' && req.headers['x-command-center'] !== '1') return json(403, { error: 'Not allowed' });

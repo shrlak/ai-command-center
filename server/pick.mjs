@@ -1,4 +1,4 @@
-// Which model answers next, and with how much thinking. The page shows it and the server asks for it, both from here, so they can't disagree.
+// Which model answers next, and with how much thinking. The server asks for it, and the app shows it by the same rule (Models.swift), so the two have to change together.
 // A model: { id, name, text, levels: [{ id, name, text, use }], level: the recommended one, usual: the tool's own choice, more: one of the older or special ones, real: its full name }.
 // use: Gemini's tool has one id for each pair of model and level, so there the level is part of the name.
 const LEVEL = { none: 'Off', minimal: 'Minimal', low: 'Low', medium: 'Medium', high: 'High', xhigh: 'Extra high', max: 'Max', ultra: 'Ultra' };

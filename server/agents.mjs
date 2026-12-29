@@ -2,7 +2,7 @@
 // access: 'none' (just talk), 'read' (may read the project folder), 'write' (may also edit files in it), 'run' (and run commands there),
 // 'all' (anything on this computer, and nobody asks first).
 // resume: goes on with one of the tool's own chats and saves it there. Without it, nothing is saved.
-// model, level: which model, and how much it thinks. Left out, the tool decides. See web/js/pick.js.
+// model, level: which model, and how much it thinks. Left out, the tool decides. See pick.mjs.
 // dirs: more folders it may use besides cwd. env: what else its commands need, like a sign-in for Cloudflare.
 // extras: it may use its own skills and connectors, see extras.mjs. looks: what Claude's connectors may do at any time. look: the other tools may ask their connectors, too.
 import { randomUUID } from 'node:crypto';

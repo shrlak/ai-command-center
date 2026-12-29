@@ -13,7 +13,7 @@ const PATHS = { vm_stat: '/usr/bin/vm_stat', sysctl: '/usr/sbin/sysctl', netstat
 const tool = (name, args = []) => new Promise((done) => {
   const [bin, all] = FAKES ? [NODE, [path.join(FAKES, `${name}.mjs`), ...args]] : [PATHS[name], args];
   // sysctl ends with an error when one name is unknown, but still prints the others.
-  execFile(bin, all, { timeout: 4000, maxBuffer: 4 << 20, env: { ...process.env, LC_ALL: 'C', ...(FAKES && process.versions.electron && { ELECTRON_RUN_AS_NODE: '1' }) } }, (_e, out) => done(out || ''));
+  execFile(bin, all, { timeout: 4000, maxBuffer: 4 << 20, env: { ...process.env, LC_ALL: 'C' } }, (_e, out) => done(out || ''));
 });
 
 const UNIT = { K: 2 ** 10, M: 2 ** 20, G: 2 ** 30, T: 2 ** 40 };

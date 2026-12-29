@@ -403,7 +403,7 @@ async function turn(id, provider, step, ctl, filesBefore = null) {
   const did = [];
   steps.set(mid, did);
   let news = false, text = '', activity = null, timer = null, before = filesBefore, works = false, now = null, ready = [];
-  // At most ten updates a second reach the browser, however fast the tool writes.
+  // At most ten updates a second reach the app, however fast the tool writes.
   const push = () => { timer ??= setTimeout(() => { timer = null; emit('room-delta', { id, messageId: mid, text, activity, ...(news && { steps: did }) }); news = false; }, 100); };
   try {
     const why = await readyOrWhy(provider);

@@ -1,11 +1,8 @@
-// Runs the local server in a process of its own, so a long import never makes the windows stutter.
-// Electron has a port for messages. The native app writes and reads lines of JSON, and when it's gone, this process ends too.
-const port = process.parentPort || await lines();
-async function lines() {
-  const { createInterface } = await import('node:readline');
-  const input = createInterface({ input: process.stdin }).on('close', () => process.exit(0));
-  return { postMessage: (m) => process.stdout.write(`${JSON.stringify(m)}\n`), on: (_, fn) => input.on('line', (l) => { let data; try { data = JSON.parse(l); } catch { return; } fn({ data }); }) };
-}
+// Runs the local server for the Mac app, in a process of its own, so a long import never makes the windows stutter.
+// The two talk in lines of JSON. When the app is gone, this process ends too.
+import { createInterface } from 'node:readline';
+
+const say = (m) => process.stdout.write(`${JSON.stringify(m)}\n`), heard = createInterface({ input: process.stdin }).on('close', () => process.exit(0));
 const warn = process.emitWarning;
 process.emitWarning = (w, ...a) => { if (!/SQLite/i.test(String(w?.message || w))) warn.call(process, w, ...a); };
 
@@ -23,14 +20,15 @@ for (let n = first; n < first + 30 && !at; n++) {
 if (!at) throw new Error('No free port between 4820 and 4849');
 
 let timer = null;
-const send = () => { timer = null; port.postMessage({ live: live(), update: pendingInstall() }); };
+const send = () => { timer = null; say({ live: live(), update: pendingInstall() }); };
 const soon = () => { timer ??= setTimeout(send, 250); };
-listen((type, data) => { if (type === 'restart') { send(); port.postMessage({ restart: { quiet: !!data.quiet } }); } else if (type === 'notice') port.postMessage({ notice: data }); else if (type !== 'room-delta' && type !== 'chat-delta') soon(); });
+listen((type, data) => { if (type === 'restart') { send(); say({ restart: { quiet: !!data.quiet } }); } else if (type === 'notice') say({ notice: data }); else if (type !== 'room-delta' && type !== 'chat-delta') soon(); });
 setInterval(soon, 30_000);
 
 let started = false;
 const start = () => { if (!started) { started = true; startBackground(); soon(); } };
-port.on('message', ({ data }) => {
+heard.on('line', (line) => {
+  let data; try { data = JSON.parse(line); } catch { return; }
   // The tools are often installed in a folder that only the Terminal's PATH names.
   if (data.path !== undefined) { if (data.path) process.env.PATH = data.path; start(); }
   if (data.settings) { applySettings(data.settings); soon(); }
@@ -39,6 +37,6 @@ port.on('message', ({ data }) => {
   if (data.away) updateWhileAway(data.away);
   if (data.noticed !== undefined) shown(data.noticed);
 });
-port.postMessage({ port: at });
+say({ port: at });
 send();
 setTimeout(start, 6000);

@@ -21,8 +21,7 @@ test('only this app’s own page may talk to the server', async () => {
   assert.equal(await s('POST', '/api/settings', { ...own, origin: 'null' }, '{}'), 403);
   assert.equal(await s('GET', '/../server/config.mjs', {}), 404);
   assert.equal(await s('GET', '/%2e%2e/package.json', {}), 404);
-  const page = await a.raw('GET', '/');
-  assert.match(page.headers['content-security-policy'], /default-src 'none'; script-src 'self'/);
+  assert.equal(await s('GET', '/', {}), 404, 'there are no pages, only the app');
 });
 test('tokens go in and never come back', async () => {
   await a.post('settings', { githubToken: KEY });

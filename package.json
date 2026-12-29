@@ -6,29 +6,19 @@
   "updates": {
     "repo": ""
   },
-  "description": "A local dashboard for ChatGPT, Gemini, Claude and Claude Code: chats, plan limits, projects and a group chat between the three.",
+  "description": "A Mac app for ChatGPT, Gemini, Claude, Claude Code and Grok: chats, plan limits, projects and group chats between them.",
   "type": "module",
   "engines": {
     "node": ">=22.15"
   },
-  "bin": {
-    "ai-command-center": "bin/start.mjs"
-  },
   "scripts": {
-    "start": "node bin/start.mjs",
-    "demo": "node bin/start.mjs --demo",
     "test": "node --test --test-concurrency=4 test/*.test.mjs",
     "check": "node tools/check.mjs",
     "pack": "node tools/pack.mjs",
     "dmg": "bash tools/build-dmg.sh"
   },
   "dependencies": {
-    "@fontsource-variable/inter": "^5.3.2",
-    "dompurify": "^3.5.2",
-    "htm": "^3.1.1",
-    "marked": "^18.4.4",
     "temml": "^0.14.1",
     "yauzl": "^3.4.0"
-  },
-  "main": "app/main.mjs"
+  }
 }

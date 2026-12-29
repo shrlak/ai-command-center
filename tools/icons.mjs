@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import zlib from 'node:zlib';
 
-const OUT = process.env.ICON_OUT || path.join(import.meta.dirname, '..', 'assets');
+const OUT = process.env.ICON_OUT || path.join(import.meta.dirname, '..', 'mac', 'App');
 const { abs, atan2, cos, exp, floor, hypot, max, min, PI, sin, sqrt } = Math;
 const mix = (a, b, t) => a + (b - a) * t;
 const step = (a, b, x) => { const t = min(1, max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
@@ -150,5 +150,3 @@ const parts = [['icp4', 16], ['icp5', 32], ['ic11', 32], ['ic12', 64], ['ic07', 
 const head = Buffer.alloc(8); head.write('icns', 0, 'ascii'); head.writeUInt32BE(8 + parts.reduce((s, p) => s + p.length, 0), 4);
 fs.mkdirSync(OUT, { recursive: true });
 fs.writeFileSync(path.join(OUT, 'icon.icns'), Buffer.concat([head, ...parts]));
-fs.writeFileSync(path.join(OUT, 'icon.png'), all[1024]);
-fs.writeFileSync(path.join(OUT, '..', 'web', 'icon.png'), all[256]);

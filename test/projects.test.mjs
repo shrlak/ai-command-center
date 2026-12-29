@@ -20,7 +20,6 @@ const { looked, repoNow, repoOf, startRepos } = await import('../server/repos.mj
 const { importJson } = await import('../server/sources/imports.mjs');
 const { addMessages, getChat, listChats, markChat, summarize, upsertChat } = await import('../server/store.mjs');
 const projects = await import('../server/projects.mjs');
-const { browse } = await import('../server/places.mjs');
 
 const need = (v, text) => { if (!v) throw new Error(text); return v; };
 const at = (...p) => path.join(home, ...p), MIN = 60_000, T = Date.now() - 100 * MIN;
@@ -174,14 +173,12 @@ test('protected folders are read only while their project is open', async () => 
   projects.list(); projects.refresh();
   await until(() => branches().find(([p, b]) => p === other && b === 'main'));
   assert.deepEqual(branches().find(([p]) => p === lab), [lab, null]);
-  // Not even when you look for a folder in your home folder. Its name is in the list, and that's all.
-  assert.deepEqual(browse(home).folders.find((f) => f.name === 'Documents'), { name: 'Documents', path: at('Documents'), git: false });
   assert.deepEqual(inLab(), []);
   const v = await projects.view(find().find((p) => p.path === lab).id);
   assert.deepEqual([v.repo, v.kind, v.git.branch], ['sample/lab', 'repo', 'main']);
   assert.deepEqual(names(), ['repo lab 1', 'repo lab 2'], 'and the folder in it belongs to it');
   assert.equal(listChats({ repo: 'sample/lab' }).counts.all, 2);
-  assert.ok(inLab().length); assert.equal(browse(at('Documents')).folders[0].git, true, 'there you are asked, because you went there');
+  assert.ok(inLab().length);
 });
 test('GitHub isn’t asked about every project all the time', async () => {
   clear();

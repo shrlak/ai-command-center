@@ -1,5 +1,5 @@
 // Tells you on the Mac what you would otherwise only see by looking: an AI has answered or asks something, a group is done, a limit runs low or is
-// back, a build failed on GitHub. The Mac app shows it (app/main.mjs). In your quiet hours, and while you’re busy, nothing comes, and afterwards one summary.
+// back, a build failed on GitHub. The Mac app shows it (System.swift). In your quiet hours, and while you’re busy, nothing comes, and afterwards one summary.
 import { MEMBERS, PROVIDERS, settings } from './config.mjs';
 import { kvGet, kvSet } from './db.mjs';
 import { emit, listen } from './events.mjs';

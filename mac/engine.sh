@@ -18,7 +18,7 @@ if [ ! -x "$node" ]; then
 fi
 
 mkdir -p "$to/node_modules" "$app/Helpers"
-for d in app bin server demo connector web; do rsync -a --delete "$root/$d/" "$to/$d/"; done
-for m in marked dompurify htm pend temml yauzl @fontsource-variable; do [ -d "$root/node_modules/$m" ] || { echo "error: Run npm ci in $root first."; exit 1; }; rsync -a --delete "$root/node_modules/$m/" "$to/node_modules/$m/"; done
+for d in bin server demo connector; do rsync -a --delete "$root/$d/" "$to/$d/"; done
+for m in pend temml yauzl; do [ -d "$root/node_modules/$m" ] || { echo "error: Run npm ci in $root first."; exit 1; }; rsync -a --delete "$root/node_modules/$m/" "$to/node_modules/$m/"; done
 cp "$root/package.json" "$root/CHANGELOG.md" "$root/install.sh" "$to/"
 cmp -s "$node" "$app/Helpers/node" || cp "$node" "$app/Helpers/node"

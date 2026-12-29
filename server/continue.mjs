@@ -5,7 +5,7 @@ import { execFile } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
-import { place } from '../web/js/turns.js';
+import { place } from './turns.mjs';
 import { cancel, later, limitStop, passing, stoppedAtLimit, waitingFor, whenDue } from './again.mjs';
 import { askAgent, refusedModel } from './agents.mjs';
 import { CliError } from './cli.mjs';

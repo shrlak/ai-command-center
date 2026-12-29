@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { CHATGPT, CLAUDE, GEMINI } from '../demo/fakes/models.mjs';
 import { empty } from './helper.mjs';
-import { find, next, readable, worthKeeping } from '../web/js/pick.js';
+import { find, next, readable, worthKeeping } from '../server/pick.mjs';
 
 empty();
 const { agyModelList, claudeModelList, codexModelList } = await import('../server/models.mjs');

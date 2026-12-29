@@ -83,7 +83,7 @@ export function saveSettings(patch) {
   return next;
 }
 
-/** What the browser may see: tokens and keys are reported as set or not set, never returned. */
+/** What the app may see: tokens and keys are reported as set or not set, never returned. */
 export function publicSettings() {
   const { githubToken, cloudflareToken, mailbox, chatgptSite, ...rest } = settings();
   return { ...rest, hasGithubToken: !!githubToken, hasCloudflareToken: !!cloudflareToken, hasMailbox: !!mailbox, importDir: IMPORT_DIR, dataDir: DATA_DIR };

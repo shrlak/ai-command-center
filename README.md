@@ -306,16 +306,16 @@ To uninstall, delete the app and that folder. If you set up website chats, first
 ## For developers
 
 ```bash
-npm install
-npm start        # in the browser, needs Node.js 22.15 or newer
-npm run demo     # the same with sample data
-npm test   # with Chrome or Chromium installed, it also clicks through the pages in a real browser
+npm install      # needs Node.js 22.15 or newer
+npm test         # the part that syncs, reads limits and lets the AIs work
 npm run check    # is every chat in the running app, with every message?
+open "mac/AI Command Center.xcodeproj"   # the app itself, needs Xcode 26 or newer
+node mac/check/all.mjs                   # uses the app Xcode built like a person would, with sample data
 ```
 
 `npm run check -- --copy` starts this version on a copy of your data, compares every chat with what the AI tools have stored, and removes the copy again. That way you can try a new version before you publish it. Both print only numbers.
 
-`server/` is the local server, `web/` the interface for the browser, `mac/` the Mac app in Swift, which starts the server and shows everything, `connector/` the mailbox, once for Cloudflare and once as a ChatGPT Site, `demo/` the sample data and stand-in tools that the tests also use. `node tools/icons.mjs` redraws the icon.
+`mac/` is the app in Swift, `server/` the part that does the work, which the app starts through `bin/engine.mjs`, `connector/` the mailbox, once for Cloudflare and once as a ChatGPT Site, `demo/` the sample data and stand-in tools that the tests also use. `node tools/icons.mjs` redraws the icon.
 
 ## Logos
 

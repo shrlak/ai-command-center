@@ -1,5 +1,5 @@
 // The models each AI offers, and how much each one can think, always as its own tool lists them. Nothing here calls a model.
-import { find, levelName, LEVELS, next, readable, worthKeeping } from '../web/js/pick.js';
+import { find, levelName, LEVELS, next, readable, worthKeeping } from './pick.mjs';
 import { MODEL_NAME } from './agents.mjs';
 import { parseLine, run } from './cli.mjs';
 import { MEMBERS, SCRATCH_DIR } from './config.mjs';

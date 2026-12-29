@@ -3,7 +3,7 @@ import { execFileSync, spawn } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { test } from 'node:test';
-import { compose, place } from '../web/js/turns.js';
+import { place } from '../server/turns.mjs';
 import { SLOW, app, tmp, until } from './helper.mjs';
 
 const a = await app();
@@ -17,7 +17,25 @@ await a.post('settings', { may: 'edit' });
 
 const find = async (title) => (await a.get('chats?limit=200')).chats.find((c) => c.title === title);
 const open = (id) => a.get(`chat?id=${encodeURIComponent(id)}`);
-/** The texts on the page, in order. */
+/** Everything the app draws, in order, the way Talk.swift does it: the chat, plus what your turns add to it for now.
+ *  keys: a Map kept from one drawing to the next. A text keeps its key when it moves from the turn into the chat, so it stays where it is instead of being drawn again. */
+function compose(messages, turns, keys = new Map()) {
+  const out = [], hidden = new Set(), first = messages[0]?.seq ?? 0;
+  for (const turn of turns) {
+    const p = place(turn, messages), end = turn.state === 'working' ? Infinity : p.at;
+    if (!p.you && turn.afterSeq < first - 1) continue; // further up than what's loaded
+    if (p.you) keys.set(p.you.seq, `y${turn.id}`);
+    p.replies.forEach((m, i) => keys.set(m.seq, `t${turn.id}-${i}`));
+    for (const m of p.echo) hidden.add(m.seq);
+    if (!p.you) out.push({ key: `y${turn.id}`, role: 'user', text: turn.text, ts: turn.at, at: turn.state === 'working' ? end : turn.afterSeq });
+    p.left.forEach((text, i) => out.push({ key: `t${turn.id}-${p.replies.length + i}`, role: 'assistant', text, ts: null, at: end }));
+    if (turn.state !== 'done') out.push({ key: `n${turn.id}`, turn, sent: !!p.you, begun: p.replies.length > 0, at: end });
+  }
+  const chat = messages.filter((m) => !hidden.has(m.seq)).map((m) => ({ key: keys.get(m.seq) || `m${m.seq}`, role: m.role, text: m.text, ts: m.ts, seq: m.seq, at: m.seq }));
+  // Sorting keeps the order of equals, so a turn's own texts follow the message they belong to.
+  return [...chat, ...out].sort((a, b) => (a.at === b.at ? 0 : a.at - b.at));
+}
+/** The texts you see, in order. */
 const page = (d) => compose(d.messages, d.turns).filter((i) => !i.turn).map((i) => `${i.role === 'user' ? 'you' : 'ai'}: ${i.text}`);
 const idle = (id) => until(async () => { const d = await open(id); return !d.turns.some((t) => t.state === 'working') && d; });
 const calls = (from = 0) => a.calls().slice(from);
@@ -252,7 +270,7 @@ test('a missing folder or chat gets a plain message, and it can carry on as a ne
 });
 
 test('quitting the app also ends the tools, and your message is still there afterwards', { skip: process.platform === 'win32' }, async () => {
-  const dir = tmp(), env = { ...process.env, ACC_HOME: path.join(dir, 'home'), ACC_FAKE_SPEED: '20', ACC_NO_OPEN: '1' }, root = path.join(import.meta.dirname, '..');
+  const dir = tmp(), env = { ...process.env, ACC_HOME: path.join(dir, 'home'), ACC_FAKE_SPEED: '20' }, root = path.join(import.meta.dirname, '..');
   // The same code in a program of its own, so it can be closed in the middle of a turn.
   const file = path.join(dir, 'run.mjs');
   fs.writeFileSync(file, `import { settings, saveSettings } from ${JSON.stringify(path.join(root, 'server/config.mjs'))}; saveSettings({ binPaths: { claude: ${JSON.stringify(path.join(root, 'demo/fakes/claude.mjs'))} } });

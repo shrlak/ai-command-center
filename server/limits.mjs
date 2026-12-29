@@ -177,7 +177,7 @@ const CLAUDE_DIR = () => process.env.CLAUDE_CONFIG_DIR || path.join(HOME, '.clau
 const BRIDGE = path.join(import.meta.dirname, '..', 'bin', 'statusline.mjs');
 const READING = path.join(DATA_DIR, 'claude-limits.json');
 const claudeSettings = () => path.join(CLAUDE_DIR(), 'settings.json');
-const command = () => `${process.versions.electron ? 'ELECTRON_RUN_AS_NODE=1 ' : ''}"${NODE}" "${BRIDGE}"`;
+const command = () => `"${NODE}" "${BRIDGE}"`;
 
 export function readStatusLine() {
   try {

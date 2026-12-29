@@ -31,8 +31,7 @@ import WebKit
         guard let web else {
             guard let file = Bundle.main.resourceURL?.appending(path: "engine/node_modules/temml/dist/temml.min.js"), let js = try? String(contentsOf: file, encoding: .utf8) else { return }
             let w = WKWebView(frame: NSRect(x: 0, y: 0, width: 900, height: 600)); w.navigationDelegate = self; self.web = w
-            let rules = (try? String(contentsOf: Bundle.main.resourceURL!.appending(path: "engine/web/js/math.js"), encoding: .utf8)) ?? "", known = rules.split(separator: "\n").filter { $0.hasPrefix("const UNITS") || $0.hasPrefix("const unit") || $0.hasPrefix("export const known") }.joined(separator: "\n").replacingOccurrences(of: "export const", with: "const")
-            w.loadHTMLString("<!doctype html><meta charset=utf-8><style>html,body{margin:0;background:transparent;color:#000}#f{position:absolute;left:0;top:0;padding:1px 2px;font-size:16px;white-space:nowrap}math{font-family:'STIX Two Math',math}</style><span id=f></span><script>\(js)</script><script>\(known)\nfunction show(tex,block){const f=document.getElementById('f');if(!block)tex=tex.replace(/\\\\tag\\{([^{}]*)\\}/g,'\\\\quad($1)');for(const d of block?[true]:[false,true]){try{temml.render(known(tex),f,{displayMode:d,throwOnError:true,strict:false});if(d){const r=f.getBoundingClientRect();return[Math.ceil(r.width),Math.ceil(r.height),block?0:Math.max(0,r.height/2-5)]}const m=document.createElement('span');m.style.cssText='display:inline-block;width:0;height:0';f.append(m);const r=f.getBoundingClientRect(),b=m.getBoundingClientRect().bottom;m.remove();return[Math.ceil(r.width),Math.ceil(r.height),Math.max(0,r.bottom-b)]}catch(e){}}return null}</script>", baseURL: nil)
+            w.loadHTMLString("<!doctype html><meta charset=utf-8><style>html,body{margin:0;background:transparent;color:#000}#f{position:absolute;left:0;top:0;padding:1px 2px;font-size:16px;white-space:nowrap}math{font-family:'STIX Two Math',math}</style><span id=f></span><script>\(js)</script><script>\(Formulas.units)\nfunction show(tex,block){const f=document.getElementById('f');if(!block)tex=tex.replace(/\\\\tag\\{([^{}]*)\\}/g,'\\\\quad($1)');for(const d of block?[true]:[false,true]){try{temml.render(known(tex),f,{displayMode:d,throwOnError:true,strict:false});if(d){const r=f.getBoundingClientRect();return[Math.ceil(r.width),Math.ceil(r.height),block?0:Math.max(0,r.height/2-5)]}const m=document.createElement('span');m.style.cssText='display:inline-block;width:0;height:0';f.append(m);const r=f.getBoundingClientRect(),b=m.getBoundingClientRect().bottom;m.remove();return[Math.ceil(r.width),Math.ceil(r.height),Math.max(0,r.bottom-b)]}catch(e){}}return null}</script>", baseURL: nil)
             return
         }
         guard ready else { return }
@@ -45,6 +44,12 @@ import WebKit
             busy = false; if line.isEmpty || line.count % 8 == 0 { drawn += 1 }; work()
         }
     }
+    /// Numbers with units, and the numbers of heat transfer and flow, which aren't part of the language itself.
+    private static let units = #"""
+        const UNITS = { meter: 'm', metre: 'm', gram: 'g', kilogram: 'kg', second: 's', newton: 'N', pascal: 'Pa', joule: 'J', watt: 'W', kelvin: 'K', celsius: '°C', degreeCelsius: '°C', degree: '°', volt: 'V', ampere: 'A', ohm: 'Ω', hertz: 'Hz', liter: 'L', litre: 'L', mole: 'mol', radian: 'rad', minute: 'min', hour: 'h', bar: 'bar', percent: '\\%', kilo: 'k', mega: 'M', giga: 'G', milli: 'm', micro: 'µ', nano: 'n', centi: 'c', per: '/' };
+        const unit = (s) => s.replace(/\\squared/g, '^2').replace(/\\cubed/g, '^3').replace(/\\([A-Za-z]+)\s*/g, (all, w) => UNITS[w] ?? all).replace(/~/g, '\\,');
+        const known = (tex) => tex.replace(/\\(?:SI|qty)\s*\{([^{}]*)\}\s*\{([^{}]*)\}/g, (_, n, u) => `${n}\\,\\mathrm{${unit(u)}}`).replace(/\\(?:si|unit)\s*\{([^{}]*)\}/g, (_, u) => `\\mathrm{${unit(u)}}`).replace(/\\num\s*\{([^{}]*)\}/g, '$1').replace(/\\(Re|Ra|Gr|Nu|Pr|Bi|Fo|Ma|We|Ca)(?![A-Za-z])/g, '\\mathrm{$1}');
+        """#
     /// The page behind the formula is white. What's dark on it becomes the picture, and the darker, the less see-through.
     private static func ink(_ pdf: Data, _ width: Double, _ height: Double) -> NSImage? {
         let k = 4.0, w = Int((width * k).rounded(.up)), h = Int((height * k).rounded(.up))
