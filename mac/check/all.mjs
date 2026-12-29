@@ -1,8 +1,10 @@
 // Uses the whole app the way a person does, out of sight and with sample data, and compares what it shows with what the engine knows.
 //   node all.mjs [rounds] [words of a check] … every round starts the app anew. The last line counts what passed.
-import { mkdtemp, readFile, writeFile } from 'node:fs/promises';
+import { randomUUID } from 'node:crypto';
+import { appendFile, mkdir, mkdtemp, readFile, readdir, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
 import { App, wait } from './app.mjs';
 
 const checks = [];
@@ -285,6 +287,108 @@ check('new: the quick question picks an AI by itself', async (a) => {
 });
 check('new: quiet during calendar events', async (a) => {
   await a.go('#/settings/notifications'); await a.press('Quiet during calendar events'); await a.sees({ text: /Church|School/ }); await quiet(a); await a.press('Quiet during calendar events'); await a.misses({ role: 'CheckBox', label: 'Church' });
+});
+
+// ---- What the pages of 2.0 were tested for, too ----
+const near = async (a, re) => (await a.look()).seen.filter((s) => re.test(`${s.label} ${s.value}`));
+const idle = (a, id) => a.until(async () => { const r = await a.api(`room?id=${encodeURIComponent(id)}`); return r.status !== 'running' && r; }, 'the end of the group', 60e3);
+const begun = async (a, text) => { await a.type('What should they work on?', text); await a.press('Send'); return a.until(async () => { const m = /^#\/groups\/([^/?]+)$/.exec((await a.look()).route); return m && !['new', 'scheduled'].includes(m[1]) && decodeURIComponent(m[1]); }, 'the new group'); };
+check('limits: one that moves shows by itself, on Usage, on Home and at the top', async (a) => {
+  const left = (n) => ({ text: new RegExp(`(^|\\D)${n}\\s?%`) }); await a.go('#/usage/claude'); await a.sees(left(64)); await world(a, { claude: { short: 71, week: 40 } });
+  try { await a.sees(left(29), 60e3); await a.go('#/home'); await a.sees(left(29)); await a.sees({ label: /Claude.*29%/ }); } finally { await world(a); } await a.sees(left(64), 60e3);
+});
+check('this Mac: memory and network move by themselves', async (a) => {
+  await a.go('#/usage/mac'); for (const t of [/Memory pressure/i, /of \d+ GB/, /Download/, /Upload/]) await a.sees({ text: t }); const now = async () => (await near(a, /B\/s/)).map((s) => s.value || s.label).join(), was = yes(await now(), 'no speed'); await a.until(async () => (await now()) !== was, 'a new speed', 20e3);
+});
+check('chats: what is written elsewhere comes in while you look', async (a) => {
+  const c = await open(a, 'Explain the ring buffer'), root = path.join(await sample(a), 'claude', 'projects'), name = (await readdir(root, { recursive: true })).find((f) => f.endsWith(`${c.id.split(':')[1]}.jsonl`)), file = path.join(root, yes(name, 'no file')), last = JSON.parse((await readFile(file, 'utf8')).trim().split('\n').findLast((l) => JSON.parse(l).type === 'assistant')), text = `Written in Terminal just now, ${Date.now() % 1e5}.`;
+  await appendFile(file, `${JSON.stringify({ ...last, uuid: randomUUID(), timestamp: new Date().toISOString(), message: { ...last.message, id: randomUUID(), content: [{ type: 'text', text }] } })}\n`); const from = Date.now(); await a.sees({ role: 'StaticText', value: text }, 15e3); yes(Date.now() - from < 8000, `it took ${Date.now() - from} ms`);
+});
+check('chats: one from a website goes on in a new one that knows what was said', async (a) => {
+  const c = await open(a, 'Practice questions for statistics'), old = (await a.api(`chat?id=${encodeURIComponent(c.id)}`)).messages[0].text, n = a.calls.length; await a.type(/^(Continue with|Message) ChatGPT$/, 'One more like that.'); await a.press('Send');
+  await a.until(async () => { const r = (await a.look()).route; return r.startsWith('#/chats/') && !r.includes(encodeURIComponent(c.id)); }, 'the new chat', 20e3); await a.sees({ role: 'StaticText', value: 'One more like that.' });
+  const call = await a.until(() => a.calls.slice(n).find((x) => x.prompt.includes('One more like that.')), 'the call'); yes(call.prompt.includes(old.slice(0, 60)), 'it wasn’t told what was said before');
+});
+check('chats: everything without asking, and one that may only read', async (a) => {
+  const c = await open(a, 'Turn the minutes into tasks'), after = (x, k) => x.args[x.args.indexOf(k) + 1], mode = async (want) => { await a.pick('What Claude may do in this chat', want); await a.until(async () => (await near(a, /What Claude may do/)).some((s) => s.value.startsWith(want)), want); }; await a.sees({ label: 'What Claude may do in this chat', value: /Everything, without asking/ });
+  let n = a.calls.length; await say(a, c.id, 'Message Claude', `Do it, ${Date.now() % 1e5}.`); same(after(a.calls.slice(n).find((x) => x.id === 'claude'), '--permission-mode'), 'bypassPermissions', 'how it runs');
+  await mode('Only read'); await a.until(async () => (await a.api(`chat?id=${encodeURIComponent(c.id)}`)).may === 'read', 'the choice'); n = a.calls.length; await say(a, c.id, 'Message Claude', `Only look, ${Date.now() % 1e5}.`);
+  const x = a.calls.slice(n).find((y) => y.id === 'claude'); yes(after(x, '--permission-mode') !== 'bypassPermissions' && !x.args.join(' ').includes('Bash'), x.args.join(' ')); await mode('Everything, without asking');
+});
+check('chats: everything that is being worked on stands at the top, once', async (a) => {
+  const c = await chat(a, 'Turn the minutes into tasks'); await a.go('#/chats'); let id; await a.held(async () => {
+    await a.api('chat/say', { id: c.id, text: 'Go on, please.' }); id = (await a.api('rooms', { seats: [{ provider: 'gemini' }, { provider: 'claude' }], lead: 'claude', places: [], text: 'Pick a colour.' })).id;
+    await a.until(async () => { const rows = (await a.all({ role: 'Button', label: starts(plain(c.title)) })); return rows.length === 1 && /Working|step|Thinking|Starting/i.test(rows[0].label + rows[0].value); }, 'the chat, once, at work'); await a.press('Pick a colour.', { part: true, role: 'Button' }); await a.until(async () => (await a.look()).route.includes(id), 'the group'); });
+  await idle(a, id); await settled(a, c.id, 2); await a.api('room/delete', { id });
+});
+check('groups: Grok and Duet join, and all five talk', async (a) => {
+  await a.go('#/groups/new'); await a.press('Grok', { role: 'Button' }); await a.sees({ role: 'Button', label: 'Remove Grok' }); await a.press('Duet', { role: 'Button' }); if ((await a.until(async () => (await near(a, /^(Add Duet|Remove Duet) /))[0], 'Duet')).label === 'Add Duet') await a.press('Add Duet'); await a.sees({ role: 'Button', label: 'Remove Duet' });
+  const id = await begun(a, `Pick a colour, all five, ${Date.now() % 1e5}.`), r = await idle(a, id); same([...new Set(r.messages.filter((m) => m.author !== 'you').map((m) => m.author))].sort(), ['chatgpt', 'claude', 'duet', 'gemini', 'grok'], 'who spoke'); await a.sees({ text: /^Final answer/ }); await quiet(a); await a.api('room/delete', { id });
+  await a.go('#/groups/new'); for (const x of ['Grok', 'Duet']) if ((await a.all({ role: 'Button', label: `Remove ${x}` })).length) await a.press(`Remove ${x}`);
+});
+check('groups: every seat has a model of its own, and one changes in the middle', async (a) => {
+  await a.go('#/groups/new'); const model = async (name) => (await a.sees({ role: 'MenuButton', label: starts(`Model of ${name}`) })).label, was = {}, other = {};
+  for (const n of ['Claude', 'ChatGPT', 'Gemini']) { const m = await model(n), all = (await a.ask({ do: 'items', label: m })).items; was[n] = all.find((x) => x.chosen)?.title; other[n] = all.find((x) => x.on && !x.chosen && !x.more.length && x.title !== 'Default').title; await a.pick(m, other[n]); await a.sees({ role: 'MenuButton', label: starts(`Model of ${n}: ${other[n]}`) }); }
+  const n = a.calls.length, id = await begun(a, `Pick a colour with other models, ${Date.now() % 1e5}.`), r = await idle(a, id); yes(r.seats.every((s) => s.model), JSON.stringify(r.seats.map((s) => s.model))); for (const s of r.seats) { const own = a.calls.slice(n).filter((c) => c.id === s.provider); yes(own.length && own.every((c) => c.args.join(' ').includes(s.model)), `${s.provider} ran without ${s.model}`); }
+  await a.api('room/delete', { id }); await a.go('#/groups/new'); for (const k of Object.keys(was)) if (was[k]) await a.pick(await model(k), was[k]);
+});
+check('groups: they work in your folder without asking, and show what changed', async (a) => {
+  const dir = (await a.api('state')).projects.find((x) => x.name === 'Sensor logger').path, file = path.join(dir, 'src', 'logger.c'), was = await readFile(file, 'utf8');
+  try {
+    const { id } = await a.api('rooms', { seats: ['claude', 'chatgpt', 'gemini'].map((provider) => ({ provider })), lead: 'claude', places: [{ kind: 'folder', path: dir }], text: 'The pressure logger loses samples. Fix it.' }); await a.go(`#/groups/${id}`); await idle(a, id); yes((await readFile(file, 'utf8')) !== was, 'nothing was changed');
+    await a.sees({ text: /1 file changed/ }); await a.sees({ text: /src\/logger\.c/ }); same((await a.all({ label: /^Make these changes/ })).length, 0, 'a question that isn’t needed'); await a.api('room/delete', { id });
+  } finally { await writeFile(file, was); }
+});
+check('groups: details say what can’t be opened, and it can be taken away', async (a) => {
+  const { id } = await a.api('rooms', { seats: ['claude', 'gemini'].map((provider) => ({ provider })), lead: 'claude', text: 'Pick a colour.', places: [{ kind: 'folder', path: '/nowhere/at-all' }, { kind: 'cloudflare', account: 'acc1', type: 'worker', name: 'upload-api' }] }); await idle(a, id); await a.go(`#/groups/${id}`);
+  await a.sees({ text: /couldn’t be opened, so they go on without it/ }); await a.press('Group details'); await a.sees({ text: /can’t be found/ }); await a.sees({ text: /upload-api/ }); await a.press('Remove at-all'); await a.until(async () => (await a.api(`room?id=${id}`)).places.length === 1, 'one place'); await a.misses({ text: /couldn’t be opened/ }); await a.press('Close details'); await a.api('room/delete', { id });
+});
+check('one AI alone: started from Settings, and the next group has everyone', async (a) => {
+  await a.go('#/settings/sync'); await a.press('ChatGPT', { role: 'Button' }); await a.sees({ text: 'From your phone' }); await a.press('New chat with ChatGPT'); await a.sees({ role: 'Heading', label: 'New chat with ChatGPT' }); same((await a.all({ role: 'Button', label: /^Remove (Claude|Gemini|Grok)$/ })).length, 0, 'someone else');
+  const n = a.calls.length; await a.type(/^(Message ChatGPT|What should they work on\?|Message)$/, 'Which unit is torque in?'); await a.press('Send'); const id = await a.until(async () => { const m = /^#\/groups\/([0-9a-f-]{20,})/.exec((await a.look()).route); return m && m[1]; }, 'the chat'); await idle(a, id); same([...new Set(a.calls.slice(n).filter((c) => c.prompt.includes('torque')).map((c) => c.id))], ['chatgpt'], 'who answered');
+  await a.api('room/delete', { id }); await a.go('#/groups/new'); for (const x of ['Claude', 'ChatGPT', 'Gemini']) await a.sees({ role: 'Button', label: `Remove ${x}` });
+});
+check('sync: an export that lands in Downloads comes in by itself', async (a) => {
+  await a.go('#/settings/sync'); await a.press('Claude', { role: 'Button' }); await a.press('Look in Downloads'); await a.sees({ role: 'Button', label: 'Stop watching' });
+  const title = `Straight from Downloads ${Date.now() % 1e5}`, iso = new Date(Date.now() - 60_000).toISOString(), at = path.join(await sample(a), 'downloads', `conversations-${Date.now() % 1000}`); await mkdir(at, { recursive: true });
+  await writeFile(path.join(at, 'conversations.json'), JSON.stringify([{ uuid: randomUUID(), name: title, created_at: iso, updated_at: iso, chat_messages: [{ uuid: 'm1', sender: 'human', text: 'Hello from the website', created_at: iso, content: [{ type: 'text', text: 'Hello from the website' }], attachments: [], files: [] }] }]));
+  await a.until(async () => (await chats(a)).some((c) => c.title === title), 'the chat', 60e3); await a.go('#/chats'); await a.type('Search every message', title); await a.sees({ role: 'Button', label: starts(title) }); await a.type('Search every message', ''); await a.go('#/settings/sync'); await a.press('Claude', { role: 'Button' }); await a.press('Stop watching');
+});
+check('settings: the keys for a quick question, off and on again', async (a) => {
+  await a.go('#/settings/general'); const now = async () => (await settings(a)).ui.quick, was = await now(); await a.pick('Keys for a quick question', 'Off'); await a.until(async () => (await now()) === '', 'off'); await a.pick('Keys for a quick question', '⌥⇧Space'); await a.until(async () => (await now()) === 'Alt+Shift+Space', 'on'); if (was !== 'Alt+Shift+Space') await a.api('settings', { ui: { quick: was } });
+});
+check('settings: skills and connectors of every AI, and one switch turns them off', async (a) => {
+  await a.go('#/settings/skills'); for (const t of [/Skills and connectors/, /Google Drive/, /Gmail/, /3 skills/, /The connectors at grok\.com work only there/]) await a.sees({ text: t }, 20e3); await a.press('Check again'); await a.until(async () => (await a.all({ role: 'Button', label: 'Check again' })).some((b) => b.on), 'the check', 20e3);
+  await a.press('Use skills and connectors', { role: 'CheckBox' }); await a.until(async () => (await settings(a)).extras === false, 'off'); try { await a.go('#/groups/new'); await a.type('What should they work on?', '/'); await wait(700); same((await near(a, /lab-report/)).length, 0, 'skills in the list'); await a.type('What should they work on?', ''); } finally { await a.api('settings', { extras: true }); }
+});
+check('the forecast: Home and Usage say when a limit runs out, and who has the most left', async (a) => {
+  const db = new DatabaseSync(path.join(await sample(a), 'home', 'data.db')), last = await a.until(() => db.prepare("SELECT * FROM readings WHERE provider = 'claude' AND key = 'five_hour' ORDER BY at DESC LIMIT 1").get(), 'a reading'); const at = last.at - 50 * 60_000;
+  try { db.prepare('INSERT OR REPLACE INTO readings (provider, key, at, used, resets_at) VALUES (?, ?, ?, ?, ?)').run('claude', 'five_hour', at, 2, last.resets_at); await a.until(async () => (await a.api('live')).limits.claude.short.runsOutAt, 'the forecast', 60e3); await a.go('#/home'); await a.sees({ text: /At this pace .*runs out/ }, 30e3); await a.sees({ text: /has the most left, \d+%/ }); await a.go('#/usage'); await a.sees({ text: /At this pace it runs out/ }); }
+  finally { db.prepare("DELETE FROM readings WHERE provider = 'claude' AND key = 'five_hour' AND at = ?").run(at); db.close(); }
+});
+check('side by side: still there after another page, and closing one keeps what you were writing', async (a) => {
+  const x = 'Tests for the CSV importer', y = 'Add retry to the sensor upload'; await a.ask({ do: 'size', w: 1500, h: 900 }); try { await pair(a, x, y); await a.go('#/usage'); await a.press('Chats', { part: true, role: 'Button' }); for (const t of [x, y]) await a.sees({ role: 'Heading', label: t });
+    await a.type('Message ChatGPT', 'Half a sentence'); await a.press('Close this side'); await a.misses({ role: 'Heading', label: x }); await a.sees({ role: 'TextArea', label: 'Message ChatGPT', value: 'Half a sentence' }); await a.type('Message ChatGPT', ''); } finally { await a.ask({ do: 'size', w: 1280, h: 820 }); }
+});
+check('side by side: a group next to a chat, and it works there', async (a) => {
+  const { id } = await a.api('rooms', { seats: ['claude', 'gemini'].map((provider) => ({ provider })), lead: 'claude', text: 'Pick a colour.' }); await idle(a, id); const c = await chat(a, 'Add retry to the sensor upload'), { title } = await a.api(`room?id=${id}`); await a.ask({ do: 'size', w: 1500, h: 900 });
+  try { await a.go(`#/chats/${encodeURIComponent(c.id)}?beside=${encodeURIComponent(`groups/${id}`)}`); await a.sees({ role: 'Heading', label: title }); await a.type('Message the group', '@Gemini one more thing?'); await a.press('Send', { nth: 1 }); await a.sees({ role: 'StaticText', value: /one more thing\?/ }); await a.until(async () => (await a.api(`room?id=${id}`)).messages.at(-1).author === 'gemini', 'the answer', 40e3);
+    await a.press('Close this side'); await a.until(async () => (await a.look()).route === `#/groups/${id}`, 'the group alone'); } finally { await a.ask({ do: 'size', w: 1280, h: 820 }); await a.api('room/delete', { id }); }
+});
+check('text: signs no font has are left out, and pictures are named', async (a) => {
+  const c = await open(a, 'Explain the ring buffer'), root = path.join(await sample(a), 'claude', 'projects'), file = path.join(root, (await readdir(root, { recursive: true })).find((f) => f.endsWith(`${c.id.split(':')[1]}.jsonl`))), last = JSON.parse((await readFile(file, 'utf8')).trim().split('\n').findLast((l) => JSON.parse(l).type === 'assistant'));
+  await appendFile(file, `${JSON.stringify({ ...last, uuid: randomUUID(), timestamp: new Date().toISOString(), message: { ...last.message, id: randomUUID(), content: [{ type: 'text', text: '\uf0b7 First point \u0007\n\nDone\u0007 \ufffd\ue123now. ![A valve](https://example.com/v.png) [The data](sandbox:/mnt/data/out.csv)' }] } })}\n`);
+  await a.sees({ text: /First point/ }, 15e3); await a.sees({ text: /A valve/ }); same((await near(a, /[\u0000-\u0008\ufffd\ue000-\uf8ff]/)).map((s) => s.value || s.label), [], 'odd signs');
+});
+check('very long names stay inside', async (a) => {
+  const { id } = await a.api('projects', { name: `${'Averylongnamewithoutanyspace'.repeat(3)}`.slice(0, 80), path: await mkdtemp(path.join(tmpdir(), 'acc-check-')) });
+  try { for (const [w, h] of [[1280, 820], [620, 700]]) { await a.ask({ do: 'size', w, h }); for (const p of ['projects', `projects/${encodeURIComponent(id)}`, 'home', 'groups/new']) { await a.go(`#/${p}`); await quiet(a); const { seen } = await a.look(), win = seen[0]; same(seen.filter((s) => s.w && /Button|StaticText|Heading/.test(s.role) && /Averylong/.test(s.label + s.value) && s.x + s.w > win.x + win.w + 1).map((s) => s.label || s.value), [], `sticks out on ${p} at ${w}`); } } }
+  finally { await a.ask({ do: 'size', w: 1280, h: 820 }); await a.api('project/delete', { id }); }
+});
+check('Duet: set up in Sync, and its chats have their own button', async (a) => {
+  await world(a, { duet: { notes: ['Note for AI Command Center\nChat: Main thread\nYou: What’s on today?\nDuet: Two meetings, and a draft that needs your OK.\nStatus: done'] } }); await a.api('duet', { do: 'forget' });
+  try { await a.go('#/settings/sync'); await a.press('Duet', { role: 'Button' }); await a.press('Set up'); await a.sees({ text: 'Tell Duet' }); await a.sees({ text: /^Last note/ }, 30e3); await a.press('Main thread', { part: true }); await a.sees({ role: 'StaticText', value: /Two meetings, and a draft/ }); await a.go('#/chats'); await a.press('Duet', { role: 'Button' }); await a.sees({ role: 'Button', label: starts('Main thread') }); await a.press('Duet', { role: 'Button' });
+    await a.go('#/settings/sync'); await a.press('Duet', { role: 'Button' }); await a.press('Turn off'); await a.sees({ text: 'Turn off new Duet chats?' }); await a.press('Turn off', { last: true }); await a.until(async () => !(await a.api('duet')).on, 'off'); } finally { await a.api('duet', { do: 'forget' }); await world(a); }
 });
 
 // ---- Settings ----

@@ -1,6 +1,6 @@
 // Runs the real app out of sight with sample data, presses its buttons, types into it, and reads what it shows.
 import { execFileSync, spawn } from 'node:child_process';
-import { rmSync, writeFileSync } from 'node:fs';
+import { readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import readline from 'node:readline';
@@ -10,11 +10,13 @@ const APP = process.env.APP || path.join(import.meta.dirname, '..', 'build/Build
 
 export class App {
   #child; #wait = []; #ready;
-  constructor(port) { this.port = port; this.said = []; this.slow = path.join(tmpdir(), `acc-slow-${port}`); rmSync(this.slow, { force: true }); }
+  constructor(port) { this.port = port; this.said = []; this.slow = path.join(tmpdir(), `acc-slow-${port}`); this.log = path.join(tmpdir(), `acc-calls-${port}.jsonl`); for (const f of [this.slow, this.log]) rmSync(f, { force: true }); }
+  /** What the sample AIs were started with, oldest first. */
+  get calls() { try { return readFileSync(this.log, 'utf8').split('\n').slice(0, -1).map((l) => JSON.parse(l)); } catch { return []; } }
   /** While this runs, the sample AIs don't answer. */
   async held(f) { writeFileSync(this.slow, ''); try { return await f(); } finally { rmSync(this.slow, { force: true }); } }
   async start() {
-    const child = this.#child = spawn(APP, ['--demo', '--drive', '-ApplePersistenceIgnoreState', 'YES'], { env: { ...process.env, ACC_PORT: String(this.port), ACC_FAKE_HOLD: this.slow }, stdio: ['pipe', 'pipe', 'pipe'] });
+    const child = this.#child = spawn(APP, ['--demo', '--drive', '-ApplePersistenceIgnoreState', 'YES'], { env: { ...process.env, ACC_PORT: String(this.port), ACC_FAKE_HOLD: this.slow, ACC_FAKE_LOG: this.log }, stdio: ['pipe', 'pipe', 'pipe'] });
     child.stderr.on('data', (d) => this.said.push(String(d)));
     child.on('exit', (code, signal) => { this.gone = `The app quit (${signal ?? code}).`; for (const w of this.#wait.splice(0)) w.no(new Error(this.gone)); });
     readline.createInterface({ input: child.stdout }).on('line', (l) => { if (l[0] !== '@') return this.said.push(l); const d = JSON.parse(l.slice(1)); const w = this.#wait.shift(); w?.yes(d); });
@@ -49,7 +51,7 @@ export class App {
   async go(to) { await this.ask({ do: 'go', to }); await wait(350); }
   /** Like a click: it waits until the button is there and can be pressed. */
   async press(label, more = {}) { return this.until(async () => { const r = await this.ask({ do: 'press', label, ...more }); if (r.on === false) throw new Error('It’s off.'); return r.ok; }, `a button “${label}”`); }
-  async type(label, text, more = {}) { return this.until(async () => (await this.ask({ do: 'type', label, text, ...more })).ok, `a text box “${label}”`); }
+  async type(label, text, more = {}) { if (label instanceof RegExp) label = (await this.sees({ role: 'TextArea', label })).label; return this.until(async () => (await this.ask({ do: 'type', label, text, ...more })).ok, `a text box “${label}”`); }
   async pick(label, item, more = {}) { return this.until(async () => { const r = await this.ask({ do: 'pick', label, item: [item].flat(), ...more }); if (!r.ok) throw new Error(`${r.why} ${JSON.stringify(r.items ?? '')}`); return true; }, `“${item}” in “${label}”`); }
   key(key, mods = [], window) { return this.ask({ do: 'key', key, mods, window }); }
   menu(...p) { return this.ask({ do: 'menu', path: p }); }
