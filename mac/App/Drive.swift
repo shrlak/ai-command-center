@@ -26,10 +26,13 @@ enum Drive {
     static func hide() {
         let none: @convention(block) (NSApplication, Bool) -> Void = { _, _ in }
         if let m = class_getInstanceMethod(NSApplication.self, #selector(NSApplication.activate(ignoringOtherApps:))) { method_setImplementation(m, imp_implementationWithBlock(none)) }
-        let kept: @convention(block) (NSMenu, NSMenuItem?, NSPoint, NSView?) -> Bool = { m, _, _, _ in caught = m; return false }
-        if let m = class_getInstanceMethod(NSMenu.self, #selector(NSMenu.popUp(positioning:at:in:))) { method_setImplementation(m, imp_implementationWithBlock(kept)) }
-        let held: @convention(block) (AnyObject, NSMenu, NSEvent, NSView) -> Void = { _, m, _, _ in caught = m }
-        if let m = class_getClassMethod(NSMenu.self, #selector(NSMenu.popUpContextMenu(_:with:for:))) { method_setImplementation(m, imp_implementationWithBlock(held)) }
+        _ = NotificationCenter.default.addObserver(forName: NSMenu.didBeginTrackingNotification, object: nil, queue: nil) { n in
+            MainActor.assumeIsolated {
+                guard let m = n.object as? NSMenu, m != NSApp.mainMenu else { return }
+                caught = m; for w in NSApp.windows { w.vanish() }
+                m.cancelTrackingWithoutAnimation(); RunLoop.main.perform(inModes: [.eventTracking, .common]) { MainActor.assumeIsolated { m.cancelTrackingWithoutAnimation() } }
+            }
+        }
         for s in [#selector(NSWindow.order(_:relativeTo:)), #selector(NSWindow.orderFront(_:)), #selector(NSWindow.orderFrontRegardless), #selector(NSWindow.makeKeyAndOrderFront(_:))] { swap(NSWindow.self, s) }
         for (a, b) in [(#selector(getter: NSWindow.isKeyWindow), #selector(getter: NSWindow.drivenKey)), (#selector(getter: NSWindow.isMainWindow), #selector(getter: NSWindow.drivenKey))] {
             if let m = class_getInstanceMethod(NSWindow.self, a), let n = class_getInstanceMethod(NSWindow.self, b) { method_setImplementation(m, method_getImplementation(n)) }
