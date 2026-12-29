@@ -9,7 +9,7 @@ const older = (a, b) => a.localeCompare(b, 'en', { numeric: true }) < 0;
 export function installed(folders, name = 'AI Command Center.app') {
   for (const f of folders) {
     const at = path.join(f, name);
-    try { const p = JSON.parse(fs.readFileSync(path.join(at, 'Contents', 'Resources', 'app', 'package.json'), 'utf8')); if (p.name === 'ai-command-center') return { path: at, version: p.version }; } catch { /* not there, or something else */ }
+    for (const d of ['engine', 'app']) try { const p = JSON.parse(fs.readFileSync(path.join(at, 'Contents', 'Resources', d, 'package.json'), 'utf8')); if (p.name === 'ai-command-center') return { path: at, version: p.version }; } catch { /* not there, or something else */ }
   }
   return null;
 }
