@@ -115,7 +115,7 @@ enum Drive {
         let all = Eyes.look().filter { s in
             (role.isEmpty || s.role == role) && (label.isEmpty || (part ? s.label.localizedCaseInsensitiveContains(label) || s.value.localizedCaseInsensitiveContains(label) : s.label == label || s.value == label))
         }
-        let n = j.nth.int; return all.indices.contains(n) ? all[n] : nil
+        let n = j.last.isTrue ? all.count - 1 : j.nth.int; return all.indices.contains(n) ? all[n] : nil
     }
     private static func views<V: NSView>(_: V.Type) -> [V] {
         func all(_ v: NSView) -> [V] { ((v as? V).map { [$0] } ?? []) + v.subviews.flatMap(all) }
