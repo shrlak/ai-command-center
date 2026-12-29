@@ -120,9 +120,11 @@ enum Drive {
     /// A menu that would open on the screen is only noted here.
     private static var caught: NSMenu?
     private static var tracking = 0
+    /// A menu that was closed waits for one more event before it lets go.
+    private static func nudge() { if let e = NSEvent.otherEvent(with: .applicationDefined, location: .zero, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: 0, context: nil, subtype: 0, data1: 0, data2: 0) { NSApp.postEvent(e, atStart: true) } }
     private static func opened(_ s: Seen) async -> NSMenu? {
         var m = nearest(NSPopUpButton.self, s.frame)?.menu
-        if m == nil { caught = nil; if s.role == "MenuButton" { Eyes.press(s) } else { _ = Eyes.menu(s) }; for _ in 0..<10 where caught == nil || tracking > 0 { try? await Task.sleep(for: .milliseconds(50)) }; m = caught }
+        if m == nil { caught = nil; if s.role == "MenuButton" { Eyes.press(s) } else { _ = Eyes.menu(s) }; for _ in 0..<10 where caught == nil || tracking > 0 || RunLoop.main.currentMode == .eventTracking { nudge(); try? await Task.sleep(for: .milliseconds(50)) }; m = caught }
         if let m { m.delegate?.menuNeedsUpdate?(m); m.delegate?.menuWillOpen?(m); m.update() }
         return m
     }
