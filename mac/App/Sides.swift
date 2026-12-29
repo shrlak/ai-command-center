@@ -199,7 +199,7 @@ private struct Halves: View {
             }
             .coordinateSpace(.named("sides"))
             .overlay(alignment: .topLeading) { if let over { Here(over: over, line: middle(g.size.width, CGFloat(at)), width: g.size.width) } }
-            .onDrop(of: [UTType.plainText, UTType.fileURL], delegate: Landing(s: s, line: middle(g.size.width, CGFloat(at)), areas: shown.map { areas[$0.id] }, over: $over))
+            .onDrop(of: [UTType.plainText, UTType.fileURL], delegate: Landing(s: s, line: middle(g.size.width, CGFloat(at)), areas: shown.map { areas[$0.id] }, all: areas, over: $over))
         }
     }
     private func inside(_ p: Shown, _ two: Bool) -> some View {
@@ -276,12 +276,14 @@ private struct Here: View {
 /// Where the files for each chat go. It stays the same while a chat is moved to the other side.
 private final class Areas {
     private var kept: [String: DropArea] = [:]
+    /// What was dragged is down. macOS 27.0 reports one more movement after that, which would bring the hint back for good.
+    var down = false
     subscript(id: String) -> DropArea { if let a = kept[id] { return a }; let a = DropArea(); kept[id] = a; return a }
 }
 /// Takes chats from the list for one of the sides, and files for the chat under them.
 /// Rows are dragged as the text of their address. Text with a look of its own comes from somewhere else.
 private struct Landing: DropDelegate {
-    let s: SidesState, line: CGFloat, areas: [DropArea]
+    let s: SidesState, line: CGFloat, areas: [DropArea], all: Areas
     @Binding var over: Over?
     private func half(_ i: DropInfo) -> Over { s.left == nil ? .all : i.location.x < line + gap / 2 ? .left : .right }
     private func files(_ i: DropInfo) -> Bool { i.hasItemsConforming(to: [UTType.fileURL]) }
@@ -290,19 +292,20 @@ private struct Landing: DropDelegate {
     private func hint(_ a: DropArea?) { for x in areas where x.over != (x === a) { x.over = x === a } }
     private func show(_ o: Over?) { if over != o { withAnimation(.snappy(duration: 0.2)) { over = o } } }
     func validateDrop(info: DropInfo) -> Bool { files(info) ? areas.contains { $0.draft != nil } : s.wide && info.hasItemsConforming(to: [UTType.plainText]) && !info.hasItemsConforming(to: [UTType.rtf, UTType.html, UTType.url, UTType.fileURL]) }
-    func dropEntered(info: DropInfo) { if files(info) { hint(area(info)) } else { show(half(info)) } }
+    func dropEntered(info: DropInfo) { all.down = false; if files(info) { hint(area(info)) } else { show(half(info)) } }
     func dropUpdated(info: DropInfo) -> DropProposal? {
+        if all.down { return nil }
         guard files(info) else { show(half(info)); return DropProposal(operation: .copy) }
         let a = area(info); hint(a); return DropProposal(operation: a == nil ? .forbidden : .copy)
     }
     func dropExited(info: DropInfo) { show(nil); hint(nil) }
     func performDrop(info: DropInfo) -> Bool {
         let side: SidesState.Half = half(info) == .right ? .right : .left, state = s
-        show(nil); hint(nil)
+        all.down = true; show(nil); hint(nil)
         if files(info) {
             guard let a = area(info) else { return false }
-            let all = info.itemProviders(for: [UTType.fileURL])
-            Task { @MainActor in var f: [URL] = []; for p in all { if let u = await address(p) { f.append(u) } }; _ = a.take(f) }
+            let given = info.itemProviders(for: [UTType.fileURL])
+            Task { @MainActor in var f: [URL] = []; for p in given { if let u = await address(p) { f.append(u) } }; _ = a.take(f) }
             return true
         }
         guard let p = info.itemProviders(for: [UTType.plainText]).first else { return false }
