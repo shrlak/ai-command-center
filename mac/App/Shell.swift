@@ -5,6 +5,8 @@ import SwiftUI
 final class Main: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuItemValidation {
     static var shared: Main? { NSApp.delegate as? Main }
     private(set) var window: NSWindow?
+    /// Whether somebody can see it right now, not just the widget or a chat in a window of its own.
+    var seen: Bool { window.map { $0.isVisible && ($0.occlusionState.contains(.visible) || Drive.on) } ?? false }
     private var closing = false
     private var store: Store { .shared }
 

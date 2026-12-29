@@ -34,8 +34,8 @@ import SwiftUI
         if group { let last = setup.any as? [String: Any] ?? [:]; body.merge(last) { mine, _ in mine } }
         else { body.merge(QuickAsk.alone(ai, setup)) { $1 } }
         let new = try await API.call("rooms", body)
-        guard who == mine else { return }
-        chosen = ai; id = new["id"].str; feed = RoomFeed(new["id"].str)
+        // Whoever you picked in the meantime: what you just asked is what you see.
+        who = mine; chosen = ai; id = new["id"].str; feed = RoomFeed(new["id"].str)
     }
     /// A chat with just this one, with the model it had in your last group. Shortcuts asks the same way.
     static func alone(_ ai: String, _ setup: JSON) -> [String: Any] {

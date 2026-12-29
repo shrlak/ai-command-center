@@ -57,7 +57,7 @@ struct NotifyPane: View {
         return VStack(alignment: .leading, spacing: 9) {
             Inset("Daily summary") {
                 Setting("Send a summary", "What got done since yesterday, and what waits for you") { Switch("Send a daily summary", !at.isEmpty) { store.set(["notify": ["daily": $0 ? "08:30" : ""]]) } }
-                if !at.isEmpty { Setting("Time") { SavedTime(label: "Time", value: at) { store.set(["notify": ["daily": $0]]) } } }
+                if !at.isEmpty { Setting("Time") { SavedTime(label: "Time", value: at) { t in if !store.settings.notify.daily.str.isEmpty { store.set(["notify": ["daily": t]]) } } } }
             }
             HStack(spacing: 4) { Text("You can open it at any time:").quiet(); Button("Since yesterday") { store.go(.home, "today") }.buttonStyle(.wordy) }.font(.system(size: 13)).padding(.horizontal, 16)
         }

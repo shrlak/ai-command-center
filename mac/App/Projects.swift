@@ -187,7 +187,7 @@ private struct ProjectView: View {
     }
     /// Changes arrive by themselves. Asking again now and then tells the engine that this project is on the screen, so it looks more often.
     private func stay() async {
-        while true { try? await Task.sleep(for: .seconds(20)); if Task.isCancelled { return }; if NSApp.occlusionState.contains(.visible) { await feed.load() } }
+        while true { try? await Task.sleep(for: .seconds(20)); if Task.isCancelled { return }; if Main.shared?.seen == true { await feed.load() } }
     }
     /// It can become part of another one, once its folder turns out to belong to a repository that's here already.
     private func moved() { if let now = feed.data?["id"].string, now != id, store.route.section == .projects, store.route.id == id { store.replace(Route(.projects, now)) } }

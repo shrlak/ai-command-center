@@ -131,8 +131,10 @@ enum Drive {
         return views(k).min { off($0) < off($1) }.flatMap { off($0) < 60 ? $0 : nil }
     }
     private static func type(_ text: String, at f: CGRect, more: Bool) -> [String: Any] {
-        if let v = nearest(NSTextView.self, f) { v.window?.makeFirstResponder(v); v.insertText(text, replacementRange: more ? v.selectedRange() : NSRange(location: 0, length: (v.string as NSString).length)); return ["ok": true] }
-        if let v = nearest(NSTextField.self, f) { v.window?.makeFirstResponder(v); if let e = v.currentEditor() as? NSTextView { e.insertText(text, replacementRange: more ? e.selectedRange() : NSRange(location: 0, length: (e.string as NSString).length)); return ["ok": true] } }
+        // Somebody who writes also lets go of the last key.
+        func letGo(_ w: NSWindow?) { if let w, let e = NSEvent.keyEvent(with: .keyUp, location: .zero, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: w.windowNumber, context: nil, characters: " ", charactersIgnoringModifiers: " ", isARepeat: false, keyCode: 49) { NSApp.postEvent(e, atStart: false) } }
+        if let v = nearest(NSTextView.self, f) { v.window?.makeFirstResponder(v); v.insertText(text, replacementRange: more ? v.selectedRange() : NSRange(location: 0, length: (v.string as NSString).length)); letGo(v.window); return ["ok": true] }
+        if let v = nearest(NSTextField.self, f) { v.window?.makeFirstResponder(v); if let e = v.currentEditor() as? NSTextView { e.insertText(text, replacementRange: more ? e.selectedRange() : NSRange(location: 0, length: (e.string as NSString).length)); letGo(v.window); return ["ok": true] } }
         return ["ok": false, "why": "no text box there"]
     }
     private static func key(_ k: String, _ mods: [String], _ title: String?) -> [String: Any] {

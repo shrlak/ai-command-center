@@ -71,8 +71,7 @@ struct Details: View {
                 }.frame(maxWidth: .infinity).padding(.vertical, 8) }.buttonStyle(RowStyle())
             } }.padding(.top, 6)
             ForEach(store.plans.filter { Words.ending(l.limits[$0]) != nil }.prefix(2), id: \.self) { a in
-                let w = Words.ending(l.limits[a])!
-                Button { pick(Route(.usage, a)) } label: { Label("\(Words.name(a)), \(Words.windowTitle(w.label.str) == "Weekly" ? "week" : Words.windowTitle(w.label.str)): \(Words.pace(w)!.replacingOccurrences(of: "At", with: "at", options: .anchored))", systemImage: "clock").font(.system(size: 12)).quiet().frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 10).padding(.vertical, 6) }.buttonStyle(RowStyle())
+                if let w = Words.ending(l.limits[a]), let pace = Words.pace(w) { Button { pick(Route(.usage, a)) } label: { Label("\(Words.name(a)), \(Words.windowTitle(w.label.str) == "Weekly" ? "week" : Words.windowTitle(w.label.str)): \(pace.replacingOccurrences(of: "At", with: "at", options: .anchored))", systemImage: "clock").font(.system(size: 12)).quiet().frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 10).padding(.vertical, 6) }.buttonStyle(RowStyle()) }
             }
             if l.ui.widgetMac != .bool(false), store.full.percent != nil { Button { pick(Route(.usage, "mac")) } label: { MacLine().padding(.horizontal, 10).padding(.vertical, 8) }.buttonStyle(RowStyle()) }
         }.padding(12).foregroundStyle(Look.ink).environment(\.colorScheme, .dark).background { EllipticalGradient(colors: [Color(0x45454b), Color(0x1d1d20), Color(0x0a0a0c)], center: UnitPoint(x: 0.5, y: -0.4), startRadiusFraction: 0, endRadiusFraction: 1.2).ignoresSafeArea() }

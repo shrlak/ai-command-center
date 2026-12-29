@@ -120,7 +120,7 @@ struct HomePage: View {
         let limits = known.flatMap { a in [l.limits[a].short, l.limits[a].long].filter(\.has).map { (a, $0) } }, low = limits.min { $0.1.left.double ?? 0 < $1.1.left.double ?? 0 }
         let early = known.compactMap { a in Words.ending(l.limits[a]).map { (a, $0) } }.min { $0.1.runsOutAt.double! < $1.1.runsOutAt.double! }, tight = early ?? (low.map { $0.1.left.int < 25 } == true ? low : nil)
         func window(_ w: JSON) -> String { let t = Words.windowTitle(w.label.str); return t == "Weekly" ? "week" : "\(t) limit" }
-        if let e = early, let low, low.1.left.int > 0 { t.append(Words.pace(e.1)!.replacingOccurrences(of: " it ", with: " \(Words.name(e.0))’s \(window(e.1)) ") + ".") }
+        if let e = early, let pace = Words.pace(e.1), let low, low.1.left.int > 0 { t.append(pace.replacingOccurrences(of: " it ", with: " \(Words.name(e.0))’s \(window(e.1)) ") + ".") }
         else if let low { let left = low.1.left.int; t.append(left <= 0 ? "\(Words.name(low.0))’s limit is used up\(low.1.resetsAt.date.map { " until \(Words.when($0))" } ?? "")." : left < 50 ? "Your tightest limit is \(Words.name(low.0))’s \(window(low.1)), with \(left)% left." : known.count == all.count ? "All \(word(all.count).lowercased()) plans have plenty left." : "\(Words.list(known.map(Words.name))) \(known.count == 1 ? "has" : "have") plenty left.") }
         if let tight, let o = Words.roomiest(l.limits, not: tight.0) { t.append("\(Words.name(o.ai)) has the most left, \(o.left)%.") }
         return (n > 0 ? "\(word(n)) new \(n == 1 ? "reply" : "replies")" : w > 0 ? "Everyone’s working" : store.s.counts.all.double == 0 ? "Let’s connect your AIs" : "You’re all caught up", t.joined(separator: " "))

@@ -454,6 +454,8 @@ private struct RoomDetails: View {
     let room: JSON, count: Int, side: Side, sheet: Bool; let onClose: () -> Void
     @State private var choosing = false
     @State private var question: Question?
+    /// An AI you just removed. What was still being written about it must not bring it back.
+    @State private var gone: Set<String> = []
     private var id: String { room["id"].str }
     private func save(_ patch: [String: Any]) { Store.shared.call("room/update", patch.merging(["id": id]) { $1 }) }
     private func heading(_ t: String) -> some View { Text(t).font(.system(size: 13, weight: .semibold)).padding(.top, 10).accessibilityAddTraits(.isHeader) }
@@ -477,10 +479,14 @@ private struct RoomDetails: View {
         heading("Members")
         ForEach(seats, id: \.provider.str) { s in
             let ai = s.provider.str
-            SeatEditor(seat: Seat(s), onChange: { (n: Seat) in save(["seats": seats.map { (x: JSON) -> Any in x.provider.str == ai ? n.body as Any : x.any }]) }, onRemove: seats.count > 1 ? { save(["seats": seats.filter { $0.provider.str != ai }.map(\.any)]) } : nil)
+            SeatEditor(seat: Seat(s), onChange: { (n: Seat) in if !gone.contains(ai) { save(["seats": seats.map { (x: JSON) -> Any in x.provider.str == ai ? n.body as Any : x.any }]) } }, onRemove: seats.count > 1 ? { remove(ai, seats) } : nil)
         }
-        Wrap(gap: 8) { Join(seats: ais) { a in let all: [Any] = seats.map(\.any) + [Seat.blank(a).body as Any]; save(["seats": all]) } }
+        Wrap(gap: 8) { Join(seats: ais) { a in gone.remove(a); let all: [Any] = seats.map(\.any) + [Seat.blank(a).body as Any]; save(["seats": all]) } }
         if able.count > 1 { heading("Final answer by"); OneOf(label: "Final answer by", ais: able, value: room.lead.str, fill: true) { save(["lead": $0]) } }
+    }
+    private func remove(_ ai: String, _ seats: [JSON]) {
+        gone.insert(ai); let rest: [Any] = seats.filter { $0.provider.str != ai }.map(\.any), group = id
+        Task { if !(await Store.shared.attempt { try await API.call("room/update", ["id": group, "seats": rest]) }) { gone.remove(ai) } }
     }
     @ViewBuilder private var places: some View {
         let all = room.places.list

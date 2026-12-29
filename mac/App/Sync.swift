@@ -31,7 +31,7 @@ struct SyncPane: View {
             if let s = feed.data { rest(s) }
         }
         .task { await feed.follow("sync") }
-        .task { while !Task.isCancelled { try? await Task.sleep(for: .seconds(10)); if Task.isCancelled { return }; if NSApp.occlusionState.contains(.visible) { await feed.load() } } }
+        .task { while !Task.isCancelled { try? await Task.sleep(for: .seconds(10)); if Task.isCancelled { return }; if Main.shared?.seen == true { await feed.load() } } }
         .onChange(of: ai) { Shown.ai = ai }
         .onChange(of: store.route.query["ai"], initial: true) { if store.route.section == .settings, let a = store.route.query["ai"] { if Store.order.contains(a) || a == "duet" { ai = a; sent = true }; store.route.query["ai"] = nil } }
     }

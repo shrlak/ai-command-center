@@ -37,7 +37,9 @@ import WebKit
         guard ready else { return }
         let (key, tex, block) = line.removeFirst(); busy = true
         Task {
-            if let r = try? await web.callAsyncJavaScript("return show(tex, block)", arguments: ["tex": tex, "block": block], contentWorld: .page) as? [Double], r.count == 3, r[0] > 4 {
+            // Without its process the page is gone, too. The next formula then gets a new one.
+            var r: [Double]?; do { r = try await web.callAsyncJavaScript("return show(tex, block)", arguments: ["tex": tex, "block": block], contentWorld: .page) as? [Double] } catch { if (error as? WKError)?.code == .webContentProcessTerminated { ended() } }
+            if let r, r.count == 3, r[0] > 4 {
                 let c = WKPDFConfiguration(); c.rect = CGRect(x: 0, y: 0, width: r[0], height: r[1])
                 if let d = try? await web.pdf(configuration: c), let i = Formulas.ink(d, r[0], r[1]) { shapes[key] = Shape(image: i, below: r[2]) }
             } else { odd.insert(key) }
@@ -63,6 +65,9 @@ import WebKit
         let i = NSImage(cgImage: image, size: NSSize(width: width, height: height)); i.isTemplate = true; return i
     }
     func webView(_ w: WKWebView, didFinish n: WKNavigation!) { ready = true; work() }
+    /// macOS can end the page's process at any time, for example when memory runs short.
+    func webViewWebContentProcessDidTerminate(_ w: WKWebView) { if w === web { ended() }; work() }
+    private func ended() { web = nil; ready = false }
 }
 struct FormulaView: View {
     let tex: String, size: CGFloat

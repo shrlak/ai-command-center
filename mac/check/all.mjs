@@ -331,6 +331,14 @@ check('new: quiet during calendar events', async (a) => {
 const near = async (a, re) => (await a.look()).seen.filter((s) => re.test(`${s.label} ${s.value}`));
 const idle = (a, id) => a.until(async () => { const r = await a.api(`room?id=${encodeURIComponent(id)}`); return r.status !== 'running' && r; }, 'the end of the group', 60e3);
 const begun = async (a, text) => { await a.type('What should they work on?', text); await a.press('Send'); return a.until(async () => { const m = /^#\/groups\/([^/?]+)$/.exec((await a.look()).route); return m && !['new', 'scheduled'].includes(m[1]) && decodeURIComponent(m[1]); }, 'the new group'); };
+check('groups: an AI you remove stays out, also while you’re writing about it', async (a) => {
+  await a.go('#/groups/new'); const id = await begun(a, `Pick a metal, ${Date.now() % 1e5}.`), who = async () => (await a.api(`room?id=${encodeURIComponent(id)}`)).seats.map((s) => s.provider); await idle(a, id); same(await who(), ['claude', 'chatgpt', 'gemini'], 'who is in it');
+  await a.press('Group details'); await a.press('Instructions', { nth: 2 }); await a.type('Extra instructions', 'Only what you can weld.'); await a.press('Remove Gemini'); await a.until(async () => (await who()).length === 2, 'two of them'); await wait(1500); same(await who(), ['claude', 'chatgpt'], 'who is left'); await a.press('Close details'); await a.api('room/delete', { id });
+});
+check('usage: what a plan costs, also with a comma', async (a) => {
+  const now = async () => (await a.api('state')).settings.plans.claude.price, was = await now(); await a.go('#/settings/ais');
+  try { for (const [text, n] of [['1,250', 1250], ['19,99', 19.99], ['$20', 20]]) { await a.type('Price a month', text); await a.key('return'); await a.until(async () => (await now()) === n, `${text} as ${n}`); } } finally { await a.type('Price a month', was ? String(was) : ''); await a.key('return'); }
+});
 check('limits: one that moves shows by itself, on Usage, on Home and at the top', async (a) => {
   const left = (n) => ({ text: new RegExp(`(^|\\D)${n}\\s?%`) }); await a.go('#/usage/claude'); await a.sees(left(64)); await world(a, { claude: { short: 71, week: 40 } });
   try { await a.sees(left(29), 60e3); await a.go('#/home'); await a.sees(left(29)); await a.sees({ label: /Claude.*29%/ }); } finally { await world(a); } await a.sees(left(64), 60e3);
@@ -412,7 +420,7 @@ check('side by side: ⌘\\ opens and closes it, and a chat from the list goes to
   const x = 'Tests for the CSV importer', y = 'Add retry to the sensor upload', z = 'Explain the ring buffer', heads = async (...t) => { for (const w of t) await a.sees({ role: 'Heading', label: new RegExp(esc(w)) }); }; await a.ask({ do: 'size', w: 1500, h: 900 });
   try {
     await a.go('#/chats'); await a.key('\\', ['command']); await a.until(async () => (await a.look()).toasts.some((t) => t.startsWith('Open a chat first.')), 'the hint'); await open(a, x); await a.key('\\', ['command']); await a.sees({ text: /Pick a second chat/ }); await a.key('\\', ['command']); await a.misses({ text: /Pick a second chat/ }); await heads(x);
-    await pair(a, x, y); await a.type('Message ChatGPT', ''); await a.type('Search every message', z); await a.press(z, { part: true, role: 'Button' }); await heads(x, z); await a.misses({ role: 'Heading', label: new RegExp(esc(y)) }); await a.press(z, { part: true, role: 'Button' }); await heads(x, z); same((await a.all({ role: 'Heading', label: new RegExp(esc(z)) })).length, 1, 'how often it’s open'); await a.press('Close this side');
+    await pair(a, x, y); await a.type('Message ChatGPT', ''); await wait(300); await a.type('Search every message', z); await a.press(z, { part: true, role: 'Button' }); await heads(x, z); await a.misses({ role: 'Heading', label: new RegExp(esc(y)) }); await a.press(z, { part: true, role: 'Button' }); await heads(x, z); same((await a.all({ role: 'Heading', label: new RegExp(esc(z)) })).length, 1, 'how often it’s open'); await a.press('Close this side');
   } finally { await a.type('Search every message', '').catch(() => {}); await a.ask({ do: 'size', w: 1280, h: 820 }); }
 });
 check('side by side: a chat dropped on a side opens there, and two change places', async (a) => {

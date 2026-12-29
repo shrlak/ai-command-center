@@ -80,7 +80,7 @@ import UserNotifications
         Task { try? await Task.sleep(for: .milliseconds(60)); arranging = false; place() }
     }
     private func place() {
-        let w = Main.shared?.window, seen = w.map { $0.isVisible && ($0.occlusionState.contains(.visible) || Drive.on) } ?? false, on = live.has && live.ui.widget != .bool(false)
+        let w = Main.shared?.window, seen = Main.shared?.seen == true, on = live.has && live.ui.widget != .bool(false)
         Widgets.shared.show(on, hidden: inFront ? w?.screen : nil)
         // The engine looks around less often when nobody is watching.
         Bus.shared.watch(seen || Windows.shared.seen ? "main" : on || Quick.shared.isOpen || Engine.shared.borrowed || !live.has ? "widget" : nil)

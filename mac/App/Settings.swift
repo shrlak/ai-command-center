@@ -169,7 +169,8 @@ private struct PlanInset: View {
     }
     private func written(_ n: JSON) -> String { n.double.map { $0 == $0.rounded() && abs($0) < 1e12 ? String(Int($0)) : String($0) } ?? "" }
     private func price(_ text: String) {
-        let t = text.replacingOccurrences(of: ",", with: ".").replacingOccurrences(of: "$", with: "").trimmingCharacters(in: .whitespaces)
+        // 1,000 is a thousand, and 19,99 is what many write for 19.99.
+        let plain = text.replacingOccurrences(of: "$", with: "").trimmingCharacters(in: .whitespaces), t = plain.replacingOccurrences(of: ",", with: plain.contains(/^\d{1,3}(,\d{3})+(\.\d+)?$/) ? "" : ".")
         if t.isEmpty { keep("price", NSNull()) } else if let n = Double(t), n.isFinite { keep("price", n) } else { store.toast("The price has to be a number.") }
     }
     private func day(_ text: String) {
