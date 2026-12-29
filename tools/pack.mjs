@@ -1,11 +1,14 @@
-// Packs the project into the zip that a release carries: dist/ai-command-center-<version>.zip
+// Packs the zip that a release carries: dist/ai-command-center-<version>.zip
+// It holds the finished app (app.zip, from tools/build-app.sh) and what installs it.
 // The same files always give the same zip. --tag v1.2.0 stops if the tag and package.json disagree.
 import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { zip } from './zip.mjs';
 
-const KEEP = ['.github', '.gitignore', 'CHANGELOG.md', 'README.md', 'app', 'assets', 'bin', 'connector', 'demo', 'install.sh', 'node_modules', 'package-lock.json', 'package.json', 'server', 'test', 'tools', 'web'];
+const KEEP = ['CHANGELOG.md', 'README.md', 'app.zip', 'install.sh', 'package.json', 'tools/build-dmg.sh', 'tools/dmg'];
+// Versions before 3.0 look for these files before they take a new version. Nothing uses what's in them.
+const OLD = ['app/main.mjs', 'server/index.mjs', 'web/index.html', 'node_modules/htm/package.json'];
 const SKIP = /^(\.mf|\.bin|\.DS_Store|\.package-lock\.json)$|\.log$/;
 const PRIVATE = /^(\.env(\..*)?|settings\.json|\.npmrc|\.netrc|id_[a-z0-9]+)$|\.(pem|key|p12|db|sqlite)$/i;
 
@@ -22,14 +25,14 @@ function add(p) {
   if (s.isSymbolicLink()) stop(`${p} is a link. A release holds only real files.`);
   if (s.isDirectory()) { for (const n of fs.readdirSync(full).sort()) if (!SKIP.test(n)) add(`${p}/${n}`); return; }
   // The app's own code never uses these names, so something private slipped in.
-  if (!p.startsWith('node_modules/') && PRIVATE.test(path.basename(p))) stop(`${p} looks private, so nothing was packed.`);
+  if (PRIVATE.test(path.basename(p))) stop(`${p} looks private, so nothing was packed.`);
   files.push(p);
 }
 for (const k of KEEP) if (fs.existsSync(path.join(root, k))) add(k); else stop(`${k} is missing.`);
 
 // Everything gets the same time: the last commit's if the build gives it, else the start of 2026.
 const at = new Date((Number(process.env.SOURCE_DATE_EPOCH) || Date.UTC(2026, 0, 1) / 1000) * 1000);
-const data = zip(files.map((p) => ({ name: `${name}-${version}/${p}`, data: fs.readFileSync(path.join(root, p)), mode: p === 'install.sh' ? 0o100755 : 0o100644 })), at);
+const data = zip([...files.map((p) => ({ name: `${name}-${version}/${p}`, data: fs.readFileSync(path.join(root, p)), mode: p === 'install.sh' ? 0o100755 : 0o100644 })), ...OLD.map((p) => ({ name: `${name}-${version}/${p}`, data: '' }))], at);
 
 const dist = path.resolve(process.argv.find((a, i) => process.argv[i - 1] === '--out') || path.join(root, 'dist')), out = path.join(dist, `${name}-${version}.zip`);
 fs.mkdirSync(dist, { recursive: true });

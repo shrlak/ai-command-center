@@ -7,3 +7,6 @@ dist/
 mac/.node/
 mac/build/
 xcuserdata/
+
+# The finished app, from tools/build-app.sh
+/app.zip

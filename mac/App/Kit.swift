@@ -10,9 +10,9 @@ struct Choice<V: Hashable>: Identifiable {
 }
 /// One choice out of a few, with a highlight that slides to it. The arrow keys move it.
 struct Segments<V: Hashable>: View {
-    let label: String, value: V, options: [Choice<V>]; var fill = false; let pick: (V) -> Void
-    init(_ label: String, _ value: V, _ options: [Choice<V>], fill: Bool = false, pick: @escaping (V) -> Void) { self.label = label; self.value = value; self.options = options; self.fill = fill; self.pick = pick }
-    init(_ label: String, _ value: Binding<V>, _ options: [Choice<V>], fill: Bool = false) { self.init(label, value.wrappedValue, options, fill: fill) { value.wrappedValue = $0 } }
+    let label: String, value: V, options: [Choice<V>]; var fill = false, snug = false; let pick: (V) -> Void
+    init(_ label: String, _ value: V, _ options: [Choice<V>], fill: Bool = false, snug: Bool = false, pick: @escaping (V) -> Void) { self.label = label; self.value = value; self.options = options; self.fill = fill; self.snug = snug; self.pick = pick }
+    init(_ label: String, _ value: Binding<V>, _ options: [Choice<V>], fill: Bool = false, snug: Bool = false) { self.init(label, value.wrappedValue, options, fill: fill, snug: snug) { value.wrappedValue = $0 } }
     @Namespace private var lens
     var body: some View {
         HStack(spacing: 0) { ForEach(options) { o in
@@ -24,7 +24,7 @@ struct Segments<V: Hashable>: View {
                     Text(o.label).lineLimit(1)
                     if o.count > 0 { Text(o.count > 9999 ? Words.short(Double(o.count)) : "\(o.count)").monospacedDigit().foregroundStyle(Look.ink2).lineLimit(1) }
                 }
-                .font(.system(size: 12.5, weight: .medium)).padding(.horizontal, fill ? 6 : 13).frame(maxWidth: fill ? .infinity : nil).frame(height: 27)
+                .font(.system(size: 12.5, weight: .medium)).padding(.horizontal, fill || snug ? 6 : 13).frame(maxWidth: fill ? .infinity : nil).frame(height: 27)
                 .background { if on { Capsule().fill(Color.pair(.white, Color(0x5b5b61))).shadow(color: .black.opacity(0.14), radius: 1.5, y: 1).matchedGeometryEffect(id: "lens", in: lens) } }.contentShape(Capsule())
             }.buttonStyle(.plain).accessibilityLabel(o.count > 0 ? "\(o.label), \(o.count)" : o.label).accessibilityAddTraits(on ? .isSelected : [])
         } }

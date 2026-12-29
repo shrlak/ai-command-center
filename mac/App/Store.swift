@@ -31,8 +31,15 @@ struct Picture: Identifiable { let id: String }
     static let shared = Store()
     static let order = ["claude", "chatgpt", "gemini", "grok"]
 
-    var route = Route() { didSet { if route != oldValue { places[route.section] = Store.stays(route) ? route : Route(route.section); if route.section != oldValue.section || route.id != oldValue.id { past.append(oldValue); if past.count > 50 { past.removeFirst() } } } } }
+    var route = Route() {
+        didSet {
+            guard route != oldValue else { return }
+            places[route.section] = Store.stays(route) ? route : Route(route.section)
+            if !returning, route.section != oldValue.section || route.id != oldValue.id || route.query["beside"] != oldValue.query["beside"] { past.append(oldValue); if past.count > 50 { past.removeFirst() } }
+        }
+    }
     private var past: [Route] = []
+    @ObservationIgnored private var returning = false
     private var places: [Section: Route] = [:]
     private static func stays(_ r: Route) -> Bool { !(r.section == .groups && r.id == "new") }
 
@@ -62,7 +69,7 @@ struct Picture: Identifiable { let id: String }
     func go(_ s: Section, _ id: String? = nil, _ q: [String: String] = [:]) { go(Route(s, id, q)) }
     /// A click on a section takes you back to where you were in it. A second click shows its start.
     func tab(_ s: Section) { go(s == route.section ? Route(s) : places[s] ?? Route(s)) }
-    func back() { if let r = past.popLast() { withAnimation(.snappy(duration: 0.28)) { route = r }; past.removeAll { $0 == r && past.last == r } } }
+    func back() { guard let r = past.popLast() else { return }; returning = true; go(r); returning = false }
     var canGoBack: Bool { !past.isEmpty }
 
     func toast(_ text: String, action: String? = nil, _ run: @escaping () -> Void = {}) {

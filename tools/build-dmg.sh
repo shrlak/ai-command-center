@@ -1,11 +1,10 @@
 #!/bin/bash
 # Makes the disk image that installs the app: dist/AI-Command-Center-<version>.dmg
-# It holds the finished app and a link to Applications, in a window that shows what to do.
+# It holds the finished app from app.zip (tools/build-app.sh makes it) and a link to Applications, in a window that shows what to do.
 #
 #   bash tools/build-dmg.sh
 #
-# Runs on a Mac with macOS 14, the Xcode Command Line Tools and Python 3.11, or newer ones. An installed app isn't touched and can
-# stay open. Apart from the image in dist, only the app frame stays, in the installer's usual cache.
+# Runs on a Mac with macOS 15, the Xcode Command Line Tools and Python 3.11, or newer ones. An installed app isn't touched and can stay open.
 set -eu
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 NAME="AI Command Center"
@@ -31,8 +30,7 @@ let_go() { local n; for n in 1 2 3 4 5; do if hdiutil detach "$DISK" -quiet 2>/d
 trap '[ -z "$MOUNTED" ] || let_go || true; rm -rf "$WORK"' EXIT
 mkdir "$WORK/app" "$WORK/tools" "$DISK"
 
-# The frame always comes from Electron's own checked download, never from an app that's installed here.
-env -u ACC_BUNDLE bash "$ROOT/install.sh" --prepare "$WORK/app"
+bash "$ROOT/install.sh" --prepare "$WORK/app"
 APP="$WORK/app/$NAME.app"
 
 # dmgbuild writes the look of the window into the image, so nothing opens on the screen while it works.

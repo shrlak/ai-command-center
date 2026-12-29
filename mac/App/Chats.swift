@@ -1,6 +1,5 @@
 // The list of all chats with every AI: what's being worked on right now, then everything else by repository, by time or by app.
 import Accessibility
-import AppKit
 import SwiftUI
 
 /// What you chose in the list, and which sections show more than their newest chats, until the app quits.
@@ -48,8 +47,8 @@ struct ChatsPage: View {
     private var by: String { ["time", "ai"].contains(chosenBy) ? chosenBy : "repo" }
     private var filtered: Bool { !show.isEmpty || !ai.isEmpty || !kind.isEmpty || !find.isEmpty }
     private var ask: Ask {
-        func some(_ s: String) -> String? { s.isEmpty ? nil : s }
-        var q: [String: String?] = ["by": by == "repo" ? "repo" : nil, "status": some(show), "provider": some(ai), "kind": some(kind), "search": some(find)]
+        func given(_ s: String) -> String? { s.isEmpty ? nil : s }
+        var q: [String: String?] = ["by": by == "repo" ? "repo" : nil, "status": given(show), "provider": given(ai), "kind": given(kind), "search": given(find)]
         let filter = API.path("chats", q)
         q["limit"] = String(limit)
         if by == "repo", !opened.isEmpty { q["open"] = opened.sorted { $0.key < $1.key }.map { "\($0.key)\t\($0.value)" }.joined(separator: "\n") }
@@ -119,7 +118,7 @@ struct ChatsPage: View {
             Pop("Arrange chats", by, [("repo", "By repo"), ("time", "Newest"), ("ai", "By app")], small: true) { chosenBy = $0; limit = ChatsPage.first }
         }.padding(.leading, 12).padding(.trailing, 8).padding(.vertical, 9)
     }
-    /// The numbers go first where there isn't room for all of them.
+    /// In a narrow list there isn't room for every number. The one of “Done” matters least, so it's left out first.
     private var states: some View {
         ViewThatFits(in: .horizontal) { segments(["waiting", "working", "done"]).fixedSize(); segments(["waiting", "working"]).fixedSize(); segments(["waiting"]).fixedSize(); segments([]).fixedSize() }.frame(maxWidth: .infinity, alignment: .leading)
     }
@@ -127,7 +126,7 @@ struct ChatsPage: View {
         let counts = answer?.data.counts ?? .null
         let names: [(String, String)] = [("", "All"), ("waiting", "Your turn"), ("working", "Working"), ("done", "Done")]
         let options: [Choice<String>] = names.map { Choice($0.0, $0.1, count: counted.contains($0.0) ? counts[$0.0].int : 0) }
-        return Segments("Show", show, options) { show = $0 }
+        return Segments("Show", show, options, snug: true) { show = $0 }
     }
     private var who: some View {
         HStack(spacing: 2) { ForEach(store.ais + ["duet"], id: \.self) { a in
@@ -141,7 +140,7 @@ struct ChatsPage: View {
     @ViewBuilder private func content(_ s: SidesState, _ scroll: ScrollViewProxy) -> some View {
         if let e = feed.error { Failed(error: e, retry: feed.load).padding(.horizontal, 18) }
         else if let a = answer {
-            if !(a.places ?? a.data.chats.list).isEmpty { rows(a, s, scroll) } else if filtered { nothing } else { none }
+            if !(a.places ?? a.data.chats.list).isEmpty { rows(a, s, scroll) } else if filtered { nothing } else { unconnected }
         } else { Waiting(rows: 7).padding(.horizontal, 18).padding(.vertical, 8) }
     }
     private func rows(_ a: Answer, _ s: SidesState, _ scroll: ScrollViewProxy) -> some View {
@@ -171,13 +170,13 @@ struct ChatsPage: View {
             }
             return out
         }
-        let here = a.data.chats.list, total = total(a.data), next: Next? = total > here.count ? .page(here.count + ChatsPage.step) : nil
+        let here = a.data.chats.list, all = total(a.data), next: Next? = all > here.count ? .page(here.count + ChatsPage.step) : nil
         if by == "time" { add(below(here), next) } else {
             var names: [String] = [], groups: [String: [JSON]] = [:]
             for c in below(here) { let n = Words.sources[c.source.str] ?? Words.name(c.provider.str); if groups[n] == nil { names.append(n) }; groups[n, default: []].append(c) }
             for n in names { out.append(.app(n)); add(groups[n] ?? [], n == names.last ? next : nil) }
         }
-        if let next { out.append(.more(next, here.count, total)) }
+        if let next { out.append(.more(next, here.count, all)) }
         return out
     }
     @ViewBuilder private func entry(_ e: Entry, _ s: SidesState, _ scroll: ScrollViewProxy) -> some View {
@@ -187,8 +186,9 @@ struct ChatsPage: View {
         case .chat(let c, let next): ChatRow(c: c, s: s).onAppear { if let next { more(next) } }
         case .more(let next, let have, let total): wide("Show more (\(have) of \(total))") { more(next, asked: true) }.onAppear { more(next) }
         case .all(let g, let open, let count):
-            Button(open ? "Show fewer" : "Show all \(count)") { if open { fewer(g.key.str, scroll) } else { opened[g.key.str] = ChatsPage.step } }.buttonStyle(.wordy).font(.system(size: 13, weight: .medium))
-                .accessibilityLabel("\(open ? "Show fewer" : "Show all \(count)") chats in \(g.name.has ? g.name.str : "this section")").frame(height: 28).padding(.leading, 67).padding(.bottom, 4)
+            let title: String = open ? "Show fewer" : "Show all \(count)"
+            Button(title) { if open { fewer(g.key.str, scroll) } else { opened[g.key.str] = ChatsPage.step } }.buttonStyle(.wordy).font(.system(size: 13, weight: .medium))
+                .accessibilityLabel("\(title) chats in \(g.name.has ? g.name.str : "this section")").frame(height: 28).padding(.leading, 67).padding(.bottom, 4)
         }
     }
     private func wide(_ title: String, _ run: @escaping () -> Void) -> some View { Button(title, action: run).buttonStyle(.wordy).fontWeight(.medium).monospacedDigit().frame(maxWidth: .infinity).padding(.vertical, 14) }
@@ -217,7 +217,7 @@ struct ChatsPage: View {
             Button("Show all chats") { search = ""; find = ""; ai = ""; kind = ""; show = "" }.buttonStyle(.wordy)
         }.padding(.horizontal, 18).padding(.vertical, 8)
     }
-    private var none: some View {
+    private var unconnected: some View {
         VStack(alignment: .leading, spacing: 8) {
             Text("Chats from Claude Code, Claude Cowork, Codex, Antigravity and Grok Build appear by themselves. You can connect the websites and your phone too.").quiet().fixedSize(horizontal: false, vertical: true)
             Button("Connect the websites") { store.go(.settings, "sync") }.buttonStyle(.wordy)
@@ -229,7 +229,7 @@ struct ChatsPage: View {
 /// A heading in the list, with a number at the end.
 private struct Heading<Name: View>: View {
     let count: Int; @ViewBuilder let name: Name
-    var body: some View { HStack(spacing: 10) { name; Spacer(minLength: 0); Text("\(count)").font(.system(size: 12.5)).monospacedDigit().quiet() }.font(.system(size: 14, weight: .semibold)).padding(.leading, 18).padding(.trailing, 12).padding(.top, 16).padding(.bottom, 5) }
+    var body: some View { HStack(spacing: 10) { name; Spacer(minLength: 0); Text(String(count)).font(.system(size: 12.5)).monospacedDigit().quiet().accessibilityHidden(true) }.font(.system(size: 14, weight: .semibold)).padding(.leading, 18).padding(.trailing, 12).padding(.top, 16).padding(.bottom, 5) }
 }
 /// A repository, a folder, or a project on a website. If it's one of your projects, its name leads there.
 private struct PlaceName: View {
@@ -242,9 +242,9 @@ private struct PlaceName: View {
     var body: some View {
         let spoken = "\(g.name.has ? g.name.str : "No project"), \(Words.plural(count, "chat"))"
         Heading(count: count) {
-            if g.project.has { Button { Store.shared.go(.projects, g.project.str) } label: { HStack(spacing: 4) { name.lineLimit(1); Image(systemName: "chevron.right").font(.system(size: 10.5, weight: .bold)).foregroundStyle(Look.ink3) }.contentShape(Rectangle()) }.buttonStyle(.plain).accessibilityLabel(spoken) }
-            else { name.lineLimit(1).accessibilityLabel(spoken) }
-        }.accessibilityAddTraits(.isHeader)
+            if g.project.has { Button { Store.shared.go(.projects, g.project.str) } label: { HStack(spacing: 4) { name.lineLimit(1); Image(systemName: "chevron.right").font(.system(size: 10.5, weight: .bold)).foregroundStyle(Look.ink3) }.contentShape(Rectangle()) }.buttonStyle(.plain).accessibilityLabel(spoken).accessibilityAddTraits(.isHeader) }
+            else { name.lineLimit(1).accessibilityLabel(spoken).accessibilityAddTraits(.isHeader) }
+        }
     }
 }
 /// Everything that's being worked on right now, chats and groups, with what each is doing.
@@ -255,7 +255,7 @@ private struct AtWork: View {
         let list = store.l.sessions.list
         if !list.isEmpty {
             VStack(spacing: 2) {
-                Heading(count: store.l.working.int) { Text("Working now").lineLimit(1) }.accessibilityElement(children: .combine).accessibilityAddTraits(.isHeader)
+                Heading(count: store.l.working.int) { Text("Working now").lineLimit(1).accessibilityLabel("Working now, \(store.l.working.int)").accessibilityAddTraits(.isHeader) }
                 ForEach(list) { w in row(w) }
             }.animation(.spring(duration: 0.45), value: list.map(\.id)).accessibilityElement(children: .contain).accessibilityLabel("Working now")
         }
@@ -279,20 +279,24 @@ private enum Short {
 }
 private struct ChatRow: View {
     let c: JSON, s: SidesState
+    private var text: String {
+        if c.status.str == "working" { return c.tasks.has ? "\(c.tasks.done.int) of \(c.tasks.total.int) steps done" : "Working" }
+        if c.again.has { return Pause.line(c.again) }
+        let said = Short.of(c.lastText.str); return c.lastRole.str == "user" ? "You: \(said)" : said
+    }
     var body: some View {
-        let face = Words.face(c), home = Words.home(c), working = c.status.str == "working", done = c.status.str == "done"
-        let text = working ? (c.tasks.has ? "\(c.tasks.done.int) of \(c.tasks.total.int) steps done" : "Working") : c.again.has ? Pause.line(c.again) : (c.lastRole.str == "user" ? "You: " : "") + Short.of(c.lastText.str)
-        Row(s: s, route: .chat(c["id"].str), title: c.title.str, who: Words.sources[c.source.str] ?? Words.name(c.provider.str), rest: home.isEmpty ? "" : ", \(home)", said: done ? "Done. \(text)" : text, at: c.updatedAt.date, new: c.unread.isTrue, glow: Look.ai(face)) { Avatar(ai: face, size: 38) } below: { on in
+        let face = Words.face(c), home = Words.home(c), working = c.status.str == "working", done = c.status.str == "done", text = self.text
+        Row(s: s, route: .chat(c["id"].str), title: c.title.str, who: Words.sources[c.source.str] ?? Words.name(c.provider.str), rest: home.isEmpty ? "" : ", \(home)", said: done ? "Done. \(text)" : text, at: c.updatedAt.date, new: c.unread.isTrue, linked: c.linked.isTrue, glow: Look.ai(face)) { Avatar(ai: face, size: 38) } below: { on in
             // Every row is two lines high, so the list doesn't jump while you scroll through thousands of them.
             if working { HStack(alignment: .top, spacing: 6) { Dots(ai: on ? "mac" : face).padding(.top, 2); Text(text) }.lineLimit(2, reservesSpace: true) }
-            else { (done ? Text(Image(systemName: "checkmark")).fontWeight(.semibold) + Text(" \(text)") : Text(text)).lineLimit(2, reservesSpace: true) }
+            else { (done ? Text(Image(systemName: "checkmark")).fontWeight(.semibold) + Text(verbatim: " " + text) : Text(verbatim: text)).lineLimit(2, reservesSpace: true) }
         }
     }
 }
 /// A face, a title with a time at its end, where it's from, and what was said last. It opens on the side you're in, and you can drag it onto one.
 private struct Row<Face: View, Below: View>: View {
     let s: SidesState, route: Route, title: String, who: String, rest: String, said: String
-    var at: Date?, note = "", new = false, glow = Color.clear
+    var at: Date?, note = "", new = false, linked = false, glow = Color.clear
     @ViewBuilder let face: Face
     @ViewBuilder let below: (Bool) -> Below
     var body: some View {
@@ -305,7 +309,7 @@ private struct Row<Face: View, Below: View>: View {
         return HStack(spacing: 11) {
             face
             VStack(alignment: .leading, spacing: 1) {
-                HStack(alignment: .firstTextBaseline, spacing: 8) { Text(title).fontWeight(.semibold).lineLimit(1).foregroundStyle(ink); Spacer(minLength: 0); end.font(.system(size: 12)).monospacedDigit().lineLimit(1).fixedSize() }
+                HStack(alignment: .firstTextBaseline, spacing: 8) { Text(title).fontWeight(.semibold).lineLimit(1).foregroundStyle(ink); if linked { Image(systemName: "arrow.left.arrow.right").font(.system(size: 9.5, weight: .bold)).help("Connected both ways. What you write here goes into the real chat at chatgpt.com.") }; Spacer(minLength: 0); end.font(.system(size: 12)).monospacedDigit().lineLimit(1).fixedSize() }
                 (Text(who).fontWeight(.medium).foregroundStyle(ink) + Text(rest)).font(.system(size: 11.5)).lineLimit(1)
                 below(on).font(.system(size: 12.5)).multilineTextAlignment(.leading)
             }.foregroundStyle(soft).frame(maxWidth: .infinity, alignment: .leading)
@@ -314,11 +318,11 @@ private struct Row<Face: View, Below: View>: View {
     }
     @ViewBuilder private var end: some View { if let at { TimelineView(.everyMinute) { _ in Text(Words.ago(at)) } } else if !note.isEmpty { Text(note) } }
     private func spoken(_ beside: Bool) -> String {
-        let parts: [String] = [title, at == nil ? note : Words.ago(at), who + rest, beside ? "Open on the other side." : "", new ? "New." : "", said]
+        let parts: [String] = [title, at == nil ? note : Words.ago(at), who + rest, beside ? "Open on the other side." : "", new ? "New." : "", linked ? "Connected both ways." : "", said]
         return parts.filter { !$0.isEmpty }.joined(separator: ", ")
     }
 }
-private struct Dragged: ViewModifier {
+struct Dragged: ViewModifier {
     let on: Bool, hash: String, title: String
     func body(content: Content) -> some View {
         if on { content.draggable(hash) { Text(title).fontWeight(.medium).lineLimit(1).foregroundStyle(Look.ink).padding(.horizontal, 14).padding(.vertical, 8).background(Look.face1, in: Capsule()) } } else { content }

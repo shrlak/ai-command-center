@@ -9,6 +9,7 @@ import { inUse, providerBin } from './cli.mjs';
 import { DATA_DIR, IMPORT_DIR, MAY, MEMBERS, PROVIDERS, publicSettings, saveSettings, settings } from './config.mjs';
 import { cancelDuet, connectDuet, duetChats, duetSync, forgetDuet, quietDuet, renewDuet, startDuet, thisIsDuet } from './duet.mjs';
 import { q } from './db.mjs';
+import { listens } from './ears.mjs';
 import { emit, subscribe } from './events.mjs';
 import * as go from './continue.mjs';
 import { chatsByPlace, chatsOf, removed } from './found.mjs';
@@ -140,7 +141,7 @@ const routes = {
     const which = { provider: s.provider, kind: s.kind, status: s.status, search: s.search?.trim(), ready: !!s.ready, limit: Math.min(20_000, +s.limit || 60) };
     // One section for each project. open: the sections that show more than their newest chats, one on each line, and after a tab how many.
     const r = s.by === 'repo' ? chatsByPlace({ ...which, open: new Map((s.open || '').split('\n').map((l) => l.split('\t')).map(([key, n]) => [key, Math.min(20_000, +n || 200)]).slice(s.open === undefined ? 1 : 0)) }) : listChats({ ...which, ...(s.project && (chatsOf(s.project) || { places: [] })), offset: +s.offset || 0 });
-    for (const c of r.chats || r.groups.flatMap((g) => g.chats)) c.again = again.waitingFor('chat', c.id);
+    for (const c of r.chats || r.groups.flatMap((g) => g.chats)) { c.again = again.waitingFor('chat', c.id); if (listens(c.id)) c.linked = true; }
     return r;
   },
   'GET /api/chat': ({ query }) => ({ ...need(getChat(query.id, { before: query.before ? +query.before : undefined }), 'This chat no longer exists.'), ...(!query.before && go.continued(query.id)) }),

@@ -1,6 +1,6 @@
 // New versions of this app. They come as releases of a repository in the user's own GitHub account and nowhere else.
 // A download counts only if it matches the checksum GitHub publishes and holds this app in a higher version.
-// The Mac app builds the new version next to the running one, so all that's left for the restart is to swap the two.
+// The Mac app unpacks and checks the new version next to the running one, so all that's left for the restart is to swap the two.
 import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -107,12 +107,12 @@ export function unpack(file, to, top) {
 export function inspect(folder, version) {
   const p = readJson(path.join(folder, 'package.json'));
   if (p?.name !== NAME || p.version !== version || !newer(p.version, VERSION)) throw new Error('The download holds something else than the release says, so it was thrown away.');
-  for (const part of ['install.sh', 'app/main.mjs', 'server/index.mjs', 'web/index.html', 'node_modules/htm/package.json']) if (!fs.existsSync(path.join(folder, part))) throw new Error(`The download is incomplete: ${part} is missing.`);
+  for (const part of ['install.sh', 'app.zip']) if (!fs.existsSync(path.join(folder, part))) throw new Error(`The download is incomplete: ${part} is missing.`);
 }
 
 const words = (e) => (e.code === 'ENOSPC' ? 'There isn’t enough free space on this computer.' : e.message === 'fetch failed' || e.message === 'terminated' || e.name === 'AbortError' ? 'GitHub can’t be reached right now.' : e.message);
 
-/** Downloads, checks and builds in a folder of its own. Only the finished whole gets the version's name. */
+/** Downloads, unpacks and checks in a folder of its own. Only the finished whole gets the version's name. */
 async function get(next) {
   fs.mkdirSync(DIR, { recursive: true, mode: 0o700 });
   const { bavail, bsize } = fs.statfsSync(DIR);
@@ -127,7 +127,7 @@ async function get(next) {
     inspect(path.join(work, top), next.version);
     set({ state: 'preparing', next });
     const r = await run('/bin/bash', [path.join(work, top, 'install.sh'), '--prepare', work], { cwd: work, timeout: 30 * MIN });
-    if (r.code !== 0 || !fs.existsSync(path.join(work, APP))) throw new Error(`The new version couldn’t be built. ${lastLine(r.stderr) || lastLine(r.stdout)}`.trim());
+    if (r.code !== 0 || !fs.existsSync(path.join(work, APP))) throw new Error(`The new version couldn’t be unpacked. ${lastLine(r.stderr) || lastLine(r.stdout)}`.trim());
     fs.renameSync(path.join(work, top, 'install.sh'), path.join(work, 'install.sh'));
     fs.rmSync(path.join(work, top), { recursive: true, force: true });
     fs.writeFileSync(path.join(work, 'ready.json'), JSON.stringify({ version: next.version, notes: next.notes, url: next.url, asked: !!next.asked }));

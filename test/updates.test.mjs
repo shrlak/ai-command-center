@@ -5,7 +5,7 @@ import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { test } from 'node:test';
-import { APP, ID, fakeMac, makeApp, versionAt } from './mac.mjs';
+import { APP, fakeMac, makeApp, packed, versionAt } from './mac.mjs';
 import { app, put, tmp, until } from './helper.mjs';
 import { KEY } from '../demo/fake-apis.mjs';
 import { zip } from '../tools/zip.mjs';
@@ -113,7 +113,7 @@ test('an update waits for a reply in progress, and a new reply waits for the upd
 
 // ---- This app ----
 const project = (version = NEXT, top = `ai-command-center-${version}`, more = {}) => {
-  const files = { 'package.json': JSON.stringify({ name: 'ai-command-center', version }), 'install.sh': fs.readFileSync(path.join(ROOT, 'install.sh')), 'node_modules/htm/package.json': '{}', 'app/main.mjs': '', 'server/index.mjs': '', 'web/index.html': '', 'connector/x': '', 'bin/x': '', 'demo/x': '', 'assets/icon.icns': '', ...more };
+  const files = { 'package.json': JSON.stringify({ name: 'ai-command-center', version }), 'install.sh': fs.readFileSync(path.join(ROOT, 'install.sh')), 'app.zip': packed(version), ...more };
   return Object.entries(files).filter(([, data]) => data !== null).map(([n, data]) => ({ name: `${top}/${n}`, data, mode: n === 'install.sh' ? 0o100755 : 0o100644 }));
 };
 const LATEST = '/repos/sample/ai-command-center/releases/latest', FILE = '/repos/sample/ai-command-center/releases/assets/7';
@@ -172,7 +172,9 @@ test('a tampered, cut or foreign download is thrown away', async () => {
     [() => publish(Buffer.from('no zip at all')), /damaged/],
     [() => publish(zip(project('98.1.0', TOP))), /something else than the release says/],
     [() => publish(zip(project(NEXT, TOP, { 'package.json': '{"name":"other","version":"98.2.0"}' }))), /something else than the release says/],
-    [() => publish(zip(project(NEXT, TOP, { 'node_modules/htm/package.json': null }))), /incomplete/],
+    [() => publish(zip(project(NEXT, TOP, { 'app.zip': null }))), /incomplete/],
+    [() => publish(zip(project(NEXT, TOP, { 'app.zip': packed('98.1.0') }))), /isn't the version it says/],
+    [() => publish(zip(project(NEXT, TOP, { 'app.zip': packed(NEXT, 'com.example.other') }))), /isn't the version it says/],
   ];
   for (const [prepare, why] of cases) {
     prepare();
@@ -192,7 +194,7 @@ test('a zip can’t write outside its folder, bring links or name a file twice',
   assert.ok(!fs.existsSync(path.join(dir, 'evil')) && !fs.existsSync(path.join(dir, 'out', 'evil')) && !fs.existsSync('/tmp/acc-evil'));
 });
 
-test('a new version is downloaded, checked and built while the app keeps running', async () => {
+test('a new version is downloaded, unpacked and checked while the app keeps running', async () => {
   publish(zip(project()));
   ASKED.length = 0;
   const news = [];
@@ -208,7 +210,8 @@ test('a new version is downloaded, checked and built while the app keeps running
   assert.equal(versionAt(path.join(updates, NEXT, APP)), NEXT);
   assert.equal(versionAt(installed), HERE);
   assert.ok(!mac.log().includes('open '));
-  assert.ok(!mac.log().includes('curl '), 'the frame came from the running app, not from the internet');
+  assert.ok(!mac.log().includes('curl '), 'everything it needs is in the release');
+  assert.match(mac.log(), /codesign --verify --deep --strict /);
   // Looking again downloads nothing.
   await look();
   assert.equal(ASKED.length, 1);
@@ -304,32 +307,14 @@ test('installs when the app quits and keeps the version before', async () => {
   assert.equal(fs.readFileSync(path.join(updates, 'result'), 'utf8'), `ok\n${NEXT}\n`);
 });
 
-/** Builds a version as an update does, from the app at `from`. Returns what it downloaded. */
-async function prepare(from, { cached } = {}) {
-  const home = tmp(), src = path.join(home, 'src'), out = path.join(home, 'out'), cache = path.join(home, 'Library', 'Caches', 'AI Command Center');
+test('a damaged app is never put in place', async () => {
+  const home = tmp(), src = path.join(home, 'src'), out = path.join(home, 'out');
   for (const f of project('99.0.0', '')) { const at = path.join(src, f.name); fs.mkdirSync(path.dirname(at), { recursive: true }); fs.writeFileSync(at, f.data); }
   fs.mkdirSync(out);
-  if (cached) { fs.mkdirSync(cache, { recursive: true }); fs.writeFileSync(path.join(cache, fs.readFileSync(path.join(ROOT, 'install.sh'), 'utf8').replace(/^.*?ELECTRON="([\d.]+)".*$/s, 'electron-v$1-darwin-arm64.zip')), ''); }
-  mac.clear();
-  await new Promise((ok, no) => execFile('/bin/bash', [path.join(src, 'install.sh'), '--prepare', out], { env: { PATH: process.env.PATH, HOME: home, TMPDIR: home, ...(from && { ACC_BUNDLE: from }) } }, (e, so, se) => (e ? no(new Error(so + se)) : ok())));
-  const app = path.join(out, APP), inside = path.join(app, 'Contents', 'Resources', 'app');
-  assert.equal(versionAt(app), '99.0.0');
-  assert.deepEqual([fs.readdirSync(path.join(app, 'Contents', 'MacOS')), fs.existsSync(path.join(inside, 'left-over')), fs.existsSync(path.join(inside, 'install.sh'))], [['AI Command Center'], false, true]);
-  assert.match(mac.log(), /codesign --force --deep --sign - .*\ncodesign --verify --deep /, 'signed anew and checked');
+  const prepare = () => new Promise((ok) => execFile('/bin/bash', [path.join(src, 'install.sh'), '--prepare', out], { env: { PATH: process.env.PATH, HOME: home, TMPDIR: home } }, (e, so, se) => ok(e ? so + se : 'ready')));
+  mac.breakSignature(true); assert.match(await prepare(), /damaged, so nothing was installed/); assert.deepEqual(fs.readdirSync(out), []);
+  mac.breakSignature(false); assert.equal(await prepare(), 'ready'); assert.equal(versionAt(path.join(out, APP)), '99.0.0');
   assert.deepEqual(fs.readdirSync(home).filter((n) => n.startsWith('tmp.')), [], 'nothing is left behind');
-  return mac.log().includes('curl ');
-}
-test('an update takes the frame from the running app only if it is the right one and unchanged', async () => {
-  const dir = tmp(), make = (name, ...how) => { const at = makeApp(path.join(dir, name, APP), '98.0.0', ...how); fs.writeFileSync(path.join(at, 'Contents', 'Resources', 'app', 'left-over'), ''); return at; };
-  const good = make('good'), before = fs.readdirSync(good, { recursive: true }).sort();
-  assert.equal(await prepare(good), false, 'nothing to download');
-  assert.deepEqual([versionAt(good), fs.readdirSync(good, { recursive: true }).sort()], ['98.0.0', before], 'the running app stays as it is');
-  assert.equal(await prepare(good, { cached: true }), false);
-  assert.equal(await prepare(null), true, 'without a running app');
-  assert.equal(await prepare(path.join(dir, 'nowhere', APP)), true);
-  assert.equal(await prepare(make('other Electron', ID, { frame: '45.8.1' })), true);
-  assert.equal(await prepare(make('Intel', ID, { kind: 'x86_64' })), true);
-  assert.equal(await prepare(make('foreign', 'com.example.other')), true);
 });
 
 test('a copy that can’t be exchanged where it is says so and downloads nothing', async () => {
@@ -397,7 +382,7 @@ test('the browser version only says what is new and how to get it', async () => 
 
 test('pack: the same files give the same zip, and private files or a wrong tag stop it', async () => {
   const dir = tmp(), root = path.join(dir, 'project');
-  for (const f of project('4.5.6', '', { '.github/x': '', '.gitignore': '', 'CHANGELOG.md': '# News\n\n## 4.5.6\n\n- Better\n\n## 4.5.5\n\n- Old\n', 'README.md': '', 'package-lock.json': '{}', 'test/x': '', 'tools/build-dmg.sh': '', 'tools/dmg/background@2x.png': '', 'node_modules/.bin/y': 'z', 'server/old.log': 'z' })) { const at = path.join(root, f.name); fs.mkdirSync(path.dirname(at), { recursive: true }); fs.writeFileSync(at, f.data); }
+  for (const f of project('4.5.6', '', { 'CHANGELOG.md': '# News\n\n## 4.5.6\n\n- Better\n\n## 4.5.5\n\n- Old\n', 'README.md': '', 'tools/build-dmg.sh': '', 'tools/dmg/background@2x.png': '', 'tools/dmg/old.log': 'z', 'server/secret.mjs': '' })) { const at = path.join(root, f.name); fs.mkdirSync(path.dirname(at), { recursive: true }); fs.writeFileSync(at, f.data); }
   const pack = (...args) => new Promise((r) => execFile(process.execPath, [path.join(ROOT, 'tools', 'pack.mjs'), '--root', root, ...args], (e, out, err) => r({ code: e?.code || 0, text: out + err })));
   assert.equal((await pack('--tag', 'v4.5.6')).code, 0);
   const file = path.join(root, 'dist', 'ai-command-center-4.5.6.zip'), first = fs.readFileSync(file);
@@ -407,8 +392,11 @@ test('pack: the same files give the same zip, and private files or a wrong tag s
   await unpack(file, to, 'ai-command-center-4.5.6');
   assert.ok(fs.statSync(path.join(to, 'ai-command-center-4.5.6', 'install.sh')).mode & 0o100);
   for (const f of ['build-dmg.sh', 'dmg/background@2x.png']) assert.ok(fs.existsSync(path.join(to, 'ai-command-center-4.5.6', 'tools', f)), `the disk image is made with ${f}`);
-  assert.ok(!fs.existsSync(path.join(to, 'ai-command-center-4.5.6', 'node_modules', '.bin')) && !fs.existsSync(path.join(to, 'ai-command-center-4.5.6', 'server', 'old.log')));
+  const inside = (f) => path.join(to, 'ai-command-center-4.5.6', f);
+  assert.ok(!fs.existsSync(inside('tools/dmg/old.log')) && !fs.existsSync(inside('server/secret.mjs')), 'only what installs the app');
+  // Version 2 looks for these before it takes a new version.
+  for (const f of ['install.sh', 'app/main.mjs', 'server/index.mjs', 'web/index.html', 'node_modules/htm/package.json']) assert.ok(fs.existsSync(inside(f)), f);
   assert.match((await pack('--tag', 'v4.5.7')).text, /package\.json says 4\.5\.6/);
-  fs.writeFileSync(path.join(root, 'server', '.env'), 'x'); assert.match((await pack()).text, /looks private/); fs.rmSync(path.join(root, 'server', '.env'));
-  fs.symlinkSync('/etc', path.join(root, 'web', 'link')); assert.match((await pack()).text, /is a link/);
+  fs.writeFileSync(path.join(root, 'tools', 'dmg', '.env'), 'x'); assert.match((await pack()).text, /looks private/); fs.rmSync(path.join(root, 'tools', 'dmg', '.env'));
+  fs.symlinkSync('/etc', path.join(root, 'tools', 'dmg', 'link')); assert.match((await pack()).text, /is a link/);
 });

@@ -72,7 +72,7 @@ struct GroupsPage: View {
     @ViewBuilder private func rows(_ s: SidesState) -> some View {
         if let d = rooms.data {
             if d.list.isEmpty { Text("Your group chats show up here.").quiet().padding(12) }
-            ForEach(d.list) { r in let to = Route.group(r["id"].str); GroupRow(r: r, chosen: s.isCurrent(to), beside: s.isBeside(to)) { s.open(to) }.draggable(to.hash) }.animation(.spring(duration: 0.45), value: d.list.map(\.id))
+            ForEach(d.list) { r in let to = Route.group(r["id"].str); GroupRow(r: r, chosen: s.isCurrent(to), beside: s.isBeside(to)) { s.open(to) }.modifier(Dragged(on: s.wide, hash: to.hash, title: r.title.str)) }.animation(.spring(duration: 0.45), value: d.list.map(\.id))
         } else if let e = rooms.error { Failed(error: e, retry: rooms.load).padding(.horizontal, 12) } else { Waiting(rows: 4).padding(12) }
     }
 }
@@ -83,15 +83,15 @@ private struct GroupRow: View {
         Button(action: open) {
             HStack(spacing: 11) {
                 GroupAvatar(ais: ais, size: 44)
-                VStack(alignment: .leading, spacing: 2) { HStack(alignment: .firstTextBaseline, spacing: 8) { Text(r.title.str).fontWeight(.semibold).lineLimit(1); Spacer(minLength: 0); Clock(at: r.updatedAt.date) }; text(ais) }
+                VStack(alignment: .leading, spacing: 2) { HStack(alignment: .firstTextBaseline, spacing: 8) { Text(r.title.str).fontWeight(.semibold).lineLimit(1).foregroundStyle(chosen ? .white : Look.ink); Spacer(minLength: 0); Clock(at: r.updatedAt.date, color: chosen ? .white : Look.ink3) }; text(ais) }
             }.padding(.horizontal, 12).padding(.vertical, 8).frame(maxWidth: .infinity, alignment: .leading)
         }
-        .buttonStyle(RowStyle(chosen: chosen)).background(beside ? Look.blue.opacity(0.17) : .clear, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-        .lit(r.updatedAt.double ?? 0, who.isEmpty || who == "you" ? Look.blue : Look.ai(who)).accessibilityAddTraits(chosen ? .isSelected : [])
+        .buttonStyle(Sided(current: chosen, beside: beside))
+        .lit(r.updatedAt.double ?? 0, chosen ? .clear : who.isEmpty || who == "you" ? Look.blue : Look.ai(who)).accessibilityAddTraits(chosen ? .isSelected : [])
     }
     @ViewBuilder private func text(_ ais: [String]) -> some View {
-        if r.status.str == "running" { HStack(spacing: 7) { Dots(ais: ais); Text(r.stage.string ?? "Starting").lineLimit(1) }.font(.system(size: 12.5)).quiet() }
-        else { let line = Rooms.line(r); Text(line.isEmpty ? "No messages" : line).font(.system(size: 12.5)).quiet().lineLimit(2).multilineTextAlignment(.leading) }
+        if r.status.str == "running" { HStack(spacing: 7) { Dots(ais: ais); Text(r.stage.string ?? "Starting").lineLimit(1) }.font(.system(size: 12.5)).foregroundStyle(chosen ? .white : Look.ink2) }
+        else { let line = Rooms.line(r); Text(line.isEmpty ? "No messages" : line).font(.system(size: 12.5)).foregroundStyle(chosen ? .white : Look.ink2).lineLimit(2).multilineTextAlignment(.leading) }
     }
 }
 

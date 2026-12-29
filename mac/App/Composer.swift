@@ -166,7 +166,8 @@ struct TypeBox: NSViewRepresentable {
         var hint = "", onFiles: ([URL]) -> Void = { _ in }
         override func draw(_ r: NSRect) { super.draw(r); if string.isEmpty { (hint as NSString).draw(at: NSPoint(x: 3, y: 3), withAttributes: [.font: font!, .foregroundColor: NSColor.placeholderTextColor]) } }
         override func paste(_ sender: Any?) { if let f = Tray.pasted() { onFiles(f) } else { pasteAsPlainText(sender) } }
-        override var acceptableDragTypes: [NSPasteboard.PasteboardType] { [.string] }
+        /// What's dropped here belongs to the page around it: files to the message, a chat from the list to this side of the split.
+        override var acceptableDragTypes: [NSPasteboard.PasteboardType] { [] }
         override func setFrameSize(_ s: NSSize) { let w = frame.width; super.setFrameSize(s); if s.width != w { (delegate as? Boss)?.measure(self) } }
         override func layout() { super.layout() }
     }

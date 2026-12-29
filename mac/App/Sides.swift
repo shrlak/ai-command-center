@@ -276,12 +276,12 @@ private struct Landing: DropDelegate {
     func dropUpdated(info: DropInfo) -> DropProposal? { show(half(info)); return DropProposal(operation: .copy) }
     func dropExited(info: DropInfo) { show(nil) }
     func performDrop(info: DropInfo) -> Bool {
-        let side: SidesState.Half = half(info) == .right ? .right : .left, s = s
+        let side: SidesState.Half = half(info) == .right ? .right : .left, state = s
         show(nil)
         guard let p = info.itemProviders(for: [UTType.plainText]).first else { return false }
         _ = p.loadObject(ofClass: NSString.self) { @Sendable text, _ in
             guard let hash = text as? String, hash.hasPrefix("#/") else { return }
-            Task { @MainActor in if let r = Route(hash) { s.drop(r, on: side) } }
+            Task { @MainActor in if let r = Route(hash) { state.drop(r, on: side) } }
         }
         return true
     }
