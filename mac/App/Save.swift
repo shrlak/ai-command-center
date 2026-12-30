@@ -33,7 +33,7 @@ nonisolated enum CodeName {
 nonisolated enum Cells {
     /// A cell without the signs that only format it.
     static func bare(_ s: String) -> String {
-        let t = s.replacing(/<br\s*\/?>/, with: "\n").replacing(Mark.inline) { Mark.written(Mark.tex($0)) }.replacing(/!?\[([^\]]*)\]\([^)\s]+[^)]*\)/) { String($0.1) }.replacing(/(\*\*|__|~~)(\S(?:.*?\S)?)\1/) { String($0.2) }.replacing(/(^|[\s(])[*_](\S(?:.*?\S)?)[*_](?=$|[\s).,;:])/) { "\($0.1)\($0.2)" }.replacing(/`([^`]*)`/) { String($0.1) }
+        let t = s.replacing(/<br\s*\/?>/, with: "\n").replacing(Tex.inline) { Tex.written(Tex.body($0)) }.replacing(/!?\[([^\]]*)\]\([^)\s]+[^)]*\)/) { String($0.1) }.replacing(/(\*\*|__|~~)(\S(?:.*?\S)?)\1/) { String($0.2) }.replacing(/(^|[\s(])[*_](\S(?:.*?\S)?)[*_](?=$|[\s).,;:])/) { "\($0.1)\($0.2)" }.replacing(/`([^`]*)`/) { String($0.1) }
         return t.replacing(/\\([|*_`\[\]])/) { String($0.1) }.trimmingCharacters(in: .whitespacesAndNewlines)
     }
     static func csv(_ head: [String], _ rows: [[String]]) -> String {
@@ -69,14 +69,14 @@ enum Printed {
     }
     /// The picture of a formula, once it's drawn. Until then, and if it can't be drawn, its letters.
     private static func formula(_ tex: String, _ block: Bool, _ size: CGFloat) -> NSAttributedString {
-        guard let s = Formulas.shared.shape(tex, block) else { return NSAttributedString(string: Mark.written(tex), attributes: [.font: font(size, italic: true), .foregroundColor: NSColor.black]) }
+        guard let s = Formulas.shared.shape(tex, block) else { return NSAttributedString(string: Tex.written(tex), attributes: [.font: font(size, italic: true), .foregroundColor: NSColor.black]) }
         let k = size / 16, a = NSTextAttachment(), i = s.image.copy() as! NSImage; i.isTemplate = false; a.image = i
         a.bounds = CGRect(x: 0, y: -s.below * k, width: s.image.size.width * k, height: s.image.size.height * k); return NSAttributedString(attachment: a)
     }
     /// One paragraph: bold, italic, code, links and formulas in the line.
     private static func inline(_ s: String, _ size: CGFloat, bold: Bool = false) -> NSMutableAttributedString {
         var found: [String] = []
-        let t = s.replacing(Mark.inline) { m in found.append(Mark.tex(m)); return "\u{E000}\(found.count - 1)\u{E001}" }.replacing(/<br\s*\/?>/, with: "\n")
+        let t = s.replacing(Tex.inline) { m in found.append(Tex.body(m)); return "\u{E000}\(found.count - 1)\u{E001}" }.replacing(/<br\s*\/?>/, with: "\n")
         let a = (try? AttributedString(markdown: t, options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace, failurePolicy: .returnPartiallyParsedIfPossible))) ?? AttributedString(t)
         let out = NSMutableAttributedString()
         for r in a.runs {
@@ -127,7 +127,7 @@ enum Printed {
 
     /// Formulas are drawn one after the other the first time. Six seconds is enough for hundreds.
     private static func ready(_ md: String) async -> NSAttributedString {
-        var t = text(md); let has = md.contains(Mark.inline) || md.contains("$$") || md.contains("\\[") || md.contains("\\begin{"); guard has else { return t }
+        var t = text(md); let has = md.contains(Tex.inline) || md.contains("$$") || md.contains("\\[") || md.contains("\\begin{"); guard has else { return t }
         let end = Date.now.addingTimeInterval(6); while Formulas.shared.waiting, end > .now { try? await Task.sleep(for: .milliseconds(120)) }
         t = text(md); return t
     }

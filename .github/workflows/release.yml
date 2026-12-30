@@ -74,6 +74,7 @@ jobs:
         with:
           node-version: 22
       - run: npm ci --omit=dev --ignore-scripts
+      - run: swiftc -swift-version 5 -enable-bare-slash-regex mac/check/tex/main.swift mac/Shared/Tex.swift -o "$RUNNER_TEMP/tex" && "$RUNNER_TEMP/tex"
       - run: bash tools/build-app.sh
       - name: Open the finished app with sample data
         run: |

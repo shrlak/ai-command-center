@@ -31,7 +31,9 @@ test('when a card comes back', () => {
   assert.deepEqual([next(fresh, 'good').days, next({ days: 1, ease: 2.5 }, 'good').days, next({ days: 3, ease: 2.5 }, 'good').days, next({ days: 8, ease: 2.5 }, 'good').days], [1, 3, 8, 20]);
   const c = { days: 10, ease: 2.5 }; assert.deepEqual(['again', 'hard', 'good', 'easy'].map((h) => [next(c, h).days, next(c, h).ease]), [[0, 2.3], [12, 2.35], [25, 2.5], [34, 2.65]]);
   assert.equal(next({ days: 1, ease: 1.3 }, 'hard').days, 2, 'always at least a day more'); assert.equal(next({ days: 5, ease: 1.3 }, 'again').ease, 1.3); assert.equal(next({ days: 5, ease: 3 }, 'easy').ease, 3); assert.equal(next({ days: 300, ease: 3 }, 'easy').days, 365);
-  assert.equal(rated(fresh, 'good', new Date(2026, 2, 4, 1, 0).getTime()).due_at, new Date(2026, 2, 4, 4).getTime(), 'learned after midnight, it’s still the evening before'); assert.throws(() => rated(fresh, 'maybe'), /how well you knew it/);
+  // Learned after midnight, it's still the evening before. But a card you knew never comes back before you've slept.
+  const from = (h, m, how = 'good') => { const t = new Date(2026, 2, 4, h, m).getTime(); return (rated(fresh, how, t).due_at - t) / HOUR; };
+  assert.deepEqual([from(1, 0), from(3, 52), from(3, 52, 'easy'), from(4, 0), from(22, 0), from(20, 0)], [8, 8, 80, 24, 8, 8]); assert.throws(() => rated(fresh, 'maybe'), /how well you knew it/);
   // Known every time, a card is seen rarely; and the more it’s forgotten, the more often.
   let k = fresh, days = 0, n = 0; while (days < 365) { k = rated(k, 'good', now); days += k.days; n++; } assert.ok(n <= 7, `${n} times in a year`);
 });

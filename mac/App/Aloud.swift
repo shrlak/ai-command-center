@@ -9,7 +9,7 @@ nonisolated extension Mark {
         blocks.flatMap { b -> [String] in
             switch b {
             case .heading(_, let t), .text(let t): return [said(t)]
-            case .formula(let f): return [written(f)]
+            case .formula(let f): return [Tex.written(f)]
             case .quote(let q): return spoken(q)
             case .list(let items): return items.flatMap { spoken($0.blocks) }
             case .table(let h, let rows, _): return rows.map { r in zip(h, r).filter { !$1.isEmpty }.map { a, c in a.isEmpty || c == r.first ? said(c) : "\(said(a)): \(said(c))" }.joined(separator: ", ") }

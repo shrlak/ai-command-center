@@ -65,7 +65,7 @@ nonisolated enum Piece: Hashable, Sendable {
     }
     /// For lists and VoiceOver: only the words, on one line.
     static func plain(_ s: String) -> String {
-        s.replacing(/```[\s\S]*?(```|$)/, with: " ").replacing(/!?\[([^\]]*)\]\([^)]*\)/) { String($0.1) }.replacing(/[*_`#>|]+/, with: "").replacing(/\s+/, with: " ").trimmingCharacters(in: .whitespaces)
+        s.replacing(/```[\s\S]*?(```|$)/, with: " ").replacing(Tex.inline) { Tex.written(Tex.body($0)) }.replacing(Tex.open) { Tex.written(String($0.1)) }.replacing(/!?\[([^\]]*)\]\([^)]*\)/) { String($0.1) }.replacing(/[*_`#>|]+/, with: "").replacing(/\s+/, with: " ").trimmingCharacters(in: .whitespaces)
     }
 }
 
@@ -75,7 +75,8 @@ struct Reader: View {
     private static let cache: NSCache<NSString, Kept> = { let c = NSCache<NSString, Kept>(); c.countLimit = 300; return c }()
     private static func pieces(_ s: String) -> [Piece] {
         if let k = cache.object(forKey: s as NSString) { return k.pieces }
-        let p = Piece.read(s)
+        // Formulas come in letters, and signs in them mean nothing else.
+        let p = Piece.read(Tex.out(s) { $0.replacing(/[\\`*_\[\]<>#~|]/) { "\\\($0.0)" } })
         cache.setObject(Kept(p), forKey: s as NSString)
         return p
     }

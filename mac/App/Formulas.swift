@@ -25,9 +25,9 @@ import WebKit
         return nil
     }
     func inline(_ tex: String, _ size: CGFloat) -> Text {
-        guard let s = shape(tex, false) else { return odd.contains("i" + tex) ? Text(tex).monospaced() : Text(Mark.written(tex)).italic() }
+        guard let s = shape(tex, false) else { return odd.contains("i" + tex) ? Text(tex).monospaced() : Text(Tex.written(tex)).italic() }
         let i = s.image.copy() as! NSImage, k = size / 16; i.size = NSSize(width: s.image.size.width * k, height: s.image.size.height * k); i.isTemplate = true
-        return Text(Image(nsImage: i)).baselineOffset(-s.below * k).accessibilityLabel(Mark.written(tex))
+        return Text(Image(nsImage: i)).baselineOffset(-s.below * k).accessibilityLabel(Tex.written(tex))
     }
     private func work() {
         guard !busy, !line.isEmpty else { return }
@@ -78,8 +78,8 @@ struct FormulaView: View {
     let tex: String, size: CGFloat
     var body: some View {
         let f = Formulas.shared; let _ = f.drawn
-        if let s = f.shape(tex, true) { let k = size / 15; ScrollView(.horizontal, showsIndicators: false) { Image(nsImage: s.image).resizable().renderingMode(.template).frame(width: s.image.size.width * k, height: s.image.size.height * k) }.accessibilityLabel(Mark.written(tex)) }
+        if let s = f.shape(tex, true) { let k = size / 15; ScrollView(.horizontal, showsIndicators: false) { Image(nsImage: s.image).resizable().renderingMode(.template).frame(width: s.image.size.width * k, height: s.image.size.height * k) }.accessibilityLabel(Tex.written(tex)) }
         else if f.odd.contains("b" + tex) { Text(tex).font(.system(size: size * 0.93, design: .monospaced)) }
-        else { Text(Mark.written(tex)).italic().font(.system(size: size)) }
+        else { Text(Tex.written(tex)).italic().font(.system(size: size)) }
     }
 }

@@ -161,8 +161,11 @@ export function restoreCard(c) { back(c, deckRow(c?.deck).id); news(); }
 // ---- When a card comes back ----
 export const HOW = ['again', 'hard', 'good', 'easy'];
 const SOON = { again: 10 * MIN, hard: 6 * 60 * MIN }, FIRST = { good: 1, easy: 4 }, MOST = 365;
-/** A day of studying ends at four in the morning. So what rests a day is there tomorrow from the start, not only at the hour you learned it. */
-const morning = (now, days) => { const d = new Date(now - 4 * 60 * MIN); return new Date(d.getFullYear(), d.getMonth(), d.getDate() + Math.max(1, Math.round(days)), 4).getTime(); };
+/**
+ * A day of studying ends at four in the morning. So what rests a day is there tomorrow from the start, not only at the hour you learned it.
+ * But there's always a night's sleep in between, for those who study at half past three, too.
+ */
+const morning = (now, days) => { const d = new Date(now - 4 * 60 * MIN), n = Math.max(1, Math.round(days)); return Math.max(new Date(d.getFullYear(), d.getMonth(), d.getDate() + n, 4).getTime(), now + (n - 1) * DAY + 8 * 60 * MIN); };
 /**
  * What an answer does to a card. days: how long it rests, 0 while you're still learning it. ease: by how much that grows each time.
  * “again” starts over, and from then on the card grows more slowly. “good” rests a day the first time, then ease times as long as before.
