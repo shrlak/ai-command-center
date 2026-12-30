@@ -32,7 +32,7 @@ private struct StarRow: View {
                 Avatar(ai: s.author.string ?? s.provider.str, size: 32).accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: 1) { Text(s.chatTitle.has ? s.chatTitle.str : s.title.str).fontWeight(.semibold).lineLimit(1); Text(Words.name(s.author.string ?? s.provider.str) + (s.createdAt.date.map { ", \(Words.stamp($0))" } ?? "")).font(.system(size: 12)).quiet() }.accessibilityElement(children: .combine)
                 Spacer(minLength: 0)
-                if let r = Route(s.hash.str) { Button { store.go(r) } label: { Image(systemName: "arrow.up.right") }.buttonStyle(Round(size: 28)).help("Open the chat").accessibilityLabel("Open the chat") }
+                if let r = Route(s["hash"].str) { Button { store.go(r) } label: { Image(systemName: "arrow.up.right") }.buttonStyle(Round(size: 28)).help("Open the chat").accessibilityLabel("Open the chat") }
                 Button { store.copy(text, "Answer copied.") } label: { Image(systemName: "doc.on.doc") }.buttonStyle(Round(size: 28)).help("Copy").accessibilityLabel("Copy")
                 Button { remove() } label: { Image(systemName: "star.fill").foregroundStyle(Color(0xf0a30a)) }.buttonStyle(Round(size: 28)).help("Remove star").accessibilityLabel("Remove star")
             }

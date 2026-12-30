@@ -42,7 +42,7 @@ private struct JumpView: View {
     }
     private func go(_ f: JSON) {
         if f.kind.str == "snippet" { store.copy(f.text.has ? f.text.str : f.title.str, "Snippet copied."); return }
-        if let r = Route(f.hash.str) { store.go(r) }
+        if let r = Route(f["hash"].str) { store.go(r) }
     }
     var body: some View {
         let all = goals
