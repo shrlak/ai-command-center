@@ -56,9 +56,9 @@ try {
 
   await update(next); done(`${old} got ${now} by itself, and ${now} runs`);
   await until(kept, 'the chat'); same((await kept())[0], true, 'the pin'); const s = (await api('state')).settings; same([s.ui.appearance, s.ui.widget, s.hasGithubToken], ['dark', false, true], 'the settings'); done('chats, pins and settings are still there');
-  // The app writes the new command when it starts. Until then the old one must not open anything.
+  // The app writes the new command when it starts. Until then the old one must not open anything. Since 3.0.0 the command is the same in every version.
   const used = (cmd, left) => new Promise((ok, no) => { const p = execFile('/bin/bash', ['-c', cmd], { timeout: 15e3 }, (e, out) => (e ? no(e) : ok(out))); p.stdin.end(JSON.stringify({ model: { display_name: 'Sample' }, rate_limits: { five_hour: { used_percentage: 100 - left, resets_at: Math.round(Date.now() / 1000) + 3600 } } })); });
-  await until(() => command() !== was && !/ELECTRON/.test(command()), 'the new command'); for (const [cmd, left] of [[was, 41], [command(), 37]]) { yes((await used(cmd, left)).includes(`5-hour ${left}% left`), 'the status line'); same(JSON.parse(fs.readFileSync(path.join(DATA, 'claude-limits.json'), 'utf8')).rate_limits.five_hour.used_percentage, 100 - left, 'the reading'); } same(running(), 1, 'copies that run'); done('Claude Code’s status line works with the old and the new command');
+  await until(() => !/ELECTRON/.test(command()), 'the new command'); for (const [cmd, left] of [[was, 41], [command(), 37]]) { yes((await used(cmd, left)).includes(`5-hour ${left}% left`), 'the status line'); same(JSON.parse(fs.readFileSync(path.join(DATA, 'claude-limits.json'), 'utf8')).rate_limits.five_hour.used_percentage, 100 - left, 'the reading'); } same(running(), 1, 'copies that run'); done('Claude Code’s status line works with the old and the new command');
 
   sh('bash', [path.join(to, 'install.sh'), '--back'], { stdio: 'inherit' }); await until(async () => (await api('updates')).app.version === old, `${old} to run again`, 120e3); await until(kept, 'the chat'); done(`back to ${old}, with everything`);
   await quit(); sh('bash', [path.join(to, 'install.sh'), '--no-open'], { stdio: 'inherit' }); same(plist('CFBundleShortVersionString'), now, 'the version installed'); done(`${now} installed by hand over ${old}`);
