@@ -58,12 +58,24 @@ CREATE TABLE IF NOT EXISTS cloud (
   id TEXT PRIMARY KEY, title TEXT, repo TEXT, lo INTEGER, hi INTEGER, place INTEGER, missed INTEGER NOT NULL DEFAULT 0, gone INTEGER NOT NULL DEFAULT 0, stale INTEGER NOT NULL DEFAULT 0,
   loaded_at INTEGER, took INTEGER, cut INTEGER NOT NULL DEFAULT 0, tries INTEGER NOT NULL DEFAULT 0, next_at INTEGER, error TEXT
 );
+CREATE TABLE IF NOT EXISTS queue (
+  id TEXT PRIMARY KEY, n REAL NOT NULL, title TEXT NOT NULL, text TEXT NOT NULL, setup TEXT NOT NULL, files TEXT NOT NULL DEFAULT '[]', state TEXT NOT NULL, room TEXT, provider TEXT, error TEXT,
+  tries INTEGER NOT NULL DEFAULT 0, tried TEXT, saved TEXT, chain TEXT, created_at INTEGER NOT NULL, started_at INTEGER, finished_at INTEGER
+);
+CREATE TABLE IF NOT EXISTS saved (
+  id TEXT PRIMARY KEY, title TEXT NOT NULL, text TEXT NOT NULL, setup TEXT NOT NULL, uses INTEGER NOT NULL DEFAULT 0, last_at INTEGER, last_room TEXT, next TEXT, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS saved_runs (room TEXT PRIMARY KEY, saved TEXT NOT NULL, chain TEXT NOT NULL, queued INTEGER NOT NULL DEFAULT 0, created_at INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS watches (id TEXT PRIMARY KEY, folder TEXT NOT NULL, pattern TEXT NOT NULL DEFAULT '', active INTEGER NOT NULL DEFAULT 0, seen TEXT NOT NULL DEFAULT '[]', last_at INTEGER, error TEXT);
 CREATE TABLE IF NOT EXISTS kv (key TEXT PRIMARY KEY, value TEXT);
 `);
 // steps: what an AI did between its messages, after: the message it came after. detail: what a helper answered.
 // cloud: what is known about the chats of Claude Code in the cloud. repo: null as long as nobody knows, empty if it has none. lo to hi: when something last happened there, as far as the list says.
 // place: where it stands in the newest list. missed: how often it wasn't there although it should be. gone: 1 archived or deleted there, 2 no chat of the cloud. stale: there may be more in it than what's here.
 // loaded_at: when its messages were last fetched, took: how long that took. cut: the part before Claude's last summary is missing.
+// queue: n: its place. tries: how often it was started again after the app was closed in the middle. tried: which AIs ran out while working on it, and until when. saved, chain: the saved task it comes from, and those before it.
+// saved_runs: groups a saved task started that aren't done yet, or whose follow-up hasn't started. watches: the folder a saved task looks after, by its id. seen: the files that were already there.
+// schedule: waits_from: it was due then, and waits until there's enough left.
 // Columns that came later, for a database an older version made.
 // chats: project: its project at claude.ai or chatgpt.com, by name. project_key: the same project for certain, like “claude:<its id>”. placed: you chose that one yourself. repo: the repository its folder belongs to,
 // like “owner/name” (GitHub) or “gitlab.com/owner/name”. exported_at: how new the export was that a chat came from. archived: what that export said.
@@ -75,6 +87,7 @@ const LATER = {
   chats: { project: 'TEXT', exported_at: 'INTEGER', archived: 'INTEGER', read_to: 'TEXT', repo: 'TEXT', project_key: 'TEXT', placed: 'INTEGER', level: 'TEXT' },
   rooms: { places: 'TEXT', mode: 'TEXT' },
   room_messages: { steps: 'TEXT' },
+  schedule: { waits_from: 'INTEGER' },
   projects: { auto: 'TEXT', key: 'TEXT', url: 'TEXT', hidden: 'INTEGER' },
 };
 for (const [table, columns] of Object.entries(LATER)) {

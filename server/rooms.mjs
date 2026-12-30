@@ -9,6 +9,7 @@ import { duetSince } from './duet.mjs';
 import { emit } from './events.mjs';
 import { extrasOf, extrasOn, readyExtras, skillsNamed } from './extras.mjs';
 import { readyOrWhy } from './limits.mjs';
+import { seated } from './most.mjs';
 import { groupDone } from './notices.mjs';
 import { choice, nextOf, noModel } from './models.mjs';
 import { addUsage, titleFrom } from './store.mjs';
@@ -30,6 +31,7 @@ export const DEFAULT_SEATS = [
 // room id → AbortController, with the AIs whose plan ran out (out), whether anyone wrote something (wrote), and whether you asked for the final answer (finish)
 const live = new Map();
 const trouble = new Map(); // room id → what the group couldn't open last time
+const halted = new Set(); // groups that were stopped, until they go on
 q("UPDATE rooms SET status = 'idle', stage = NULL WHERE status = 'running'").run();
 q("UPDATE room_messages SET status = 'stopped', activity = NULL WHERE status = 'writing'").run();
 
@@ -70,18 +72,27 @@ function cleanSeats(seats) {
   return out;
 }
 
+/**
+ * What a group is made of, checked and ready to be kept for later. pick 'most' stands for one AI that's chosen at the start: the one with the most left.
+ * Without places it works where its project is.
+ */
+export function checkSetup({ pick, seats, lead, projectId, places, contextChats, mode }) {
+  const clean = pick === 'most' ? null : cleanSeats(seats), project = projectRow(projectId), where = places === undefined ? placesOf(project) : cleanPlaces(places);
+  return { ...(clean ? { seats: clean, lead: leadOf(clean, lead), mode: mode === 'compare' && clean.length > 1 ? mode : null } : { pick }), projectId: project?.id || null, places: where, contextChats: (Array.isArray(contextChats) ? contextChats : []).slice(0, 5) };
+}
+/** The title is what you ask, not the passage you quote above it. */
+export const titleOf = (text) => titleFrom(text.replace(/^(?:>.*\n+)+(?=[^>\s])/, '').replace(/^\/[\w:.-]+\s+(?=\S)/, ''));
+
 /** one: a chat with a single AI. The next group starts with everyone from the last group all the same. */
-export function createRoom({ seats, lead, projectId, places, contextChats, text, one, mode }) {
-  const clean = cleanSeats(seats), project = projectRow(projectId), where = places === undefined ? placesOf(project) : cleanPlaces(places);
+export function createRoom({ text, title, one, ...given }) {
+  const { seats: clean, lead: last, mode, projectId, places: where, contextChats } = checkSetup(seated(given));
   if (!String(text || '').trim()) throw new Error('Describe the work first.');
   const id = randomUUID();
   const now = Date.now();
-  const last = leadOf(clean, lead);
-  // The title is what you ask, not the passage you quote above it.
   q('INSERT INTO rooms (id, title, project_id, places, seats, rounds, lead, context_chats, status, created_at, updated_at) VALUES (?, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?)')
-    .run(id, titleFrom(text.replace(/^(?:>.*\n+)+(?=[^>\s])/, '').replace(/^\/[\w:.-]+\s+(?=\S)/, '')), project?.id || projectOf(where), JSON.stringify(where), JSON.stringify(clean), last, JSON.stringify((contextChats || []).slice(0, 5)), 'idle', now, now);
-  if (mode === 'compare' && clean.length > 1) q("UPDATE rooms SET mode = 'compare' WHERE id = ?").run(id);
-  if (!one) kvSet('last-seats', { seats: clean, lead: last });
+    .run(id, String(title || '').trim().slice(0, 120) || titleOf(text), projectId || projectOf(where), JSON.stringify(where), JSON.stringify(clean), last, JSON.stringify(contextChats), 'idle', now, now);
+  if (mode === 'compare') q("UPDATE rooms SET mode = 'compare' WHERE id = ?").run(id);
+  if (!one && given.pick !== 'most') kvSet('last-seats', { seats: clean, lead: last });
   emit('rooms');
   say(id, text);
   return id;
@@ -162,10 +173,12 @@ export function finish(id) {
 function start(id, plan, work, { out = {}, self = false } = {}) {
   const ctl = Object.assign(new AbortController(), { plan, out: { ...out }, wrote: false, self, finish: !!plan.finish, failed: {} });
   live.set(id, ctl);
+  halted.delete(id);
   q("UPDATE rooms SET status = 'running' WHERE id = ?").run(id);
   emit('room', { id });
   return work(ctl).catch((e) => { if (!ctl.signal.aborted) console.error('Group chat:', e); }).finally(() => {
     live.delete(id);
+    if (ctl.signal.aborted) halted.add(id);
     q("UPDATE rooms SET status = 'idle', stage = NULL WHERE id = ?").run(id);
     // What you wrote while the last answer was being written hasn't been read by anyone yet.
     const room = getRoom(id), unread = !ctl.signal.aborted && room?.messages.at(-1)?.author === 'you' && room.messages.at(-1);
@@ -180,11 +193,12 @@ const lastId = (id) => q('SELECT COALESCE(MAX(id), 0) n FROM room_messages WHERE
 const cutOff = (m) => m.status === 'stopped' || (m.status === 'failed' && !!m.detail?.limit);
 
 /** Goes on where a turn stopped at a limit: what's missing first, then the rest of the discussion, then the final answer. */
-whenDue('room', (item, { self }) => {
+whenDue('room', goFrom);
+function goFrom(item, { self }) {
   const { id, data: plan } = item, room = getRoom(id);
   if (!room || live.has(id)) return null;
   const missing = room.messages.filter((m) => m.id > plan.from && cutOff(m) && !item.out[m.author]);
-  const before = missing.find((m) => m.stage === 'final')?.detail?.before;
+  const before = missing.find((m) => m.stage === 'final' || room.seats.length === 1)?.detail?.before;
   for (const m of missing) q('DELETE FROM room_messages WHERE id = ?').run(m.id);
   const here = missing.filter((m) => room.seats.some((s) => s.provider === m.author));
   const finished = room.messages.some((m) => m.id > plan.from && m.stage === 'final' && m.status === 'done');
@@ -195,7 +209,37 @@ whenDue('room', (item, { self }) => {
     // The others are done, so a late first thought is a reply to them.
     await Promise.all(here.map((m) => turn(id, m.author, m.stage === 'opening' ? 'discussion' : m.stage || 'reply', ctl, m.detail?.before)));
   }, { out: item.out, self });
-});
+}
+/** The work goes on from your last message, without a new one in your name. For work the app was closed in the middle of. */
+export function resume(id) {
+  const room = getRoom(id), from = room?.messages.findLast((m) => m.author === 'you')?.id;
+  if (!from || live.has(id)) return false;
+  cancel('room', id);
+  if (room.mode !== 'compare') { goFrom({ id, data: { type: 'discuss', from, first: room.messages[0].id === from }, out: {} }, { self: false }); return true; }
+  const answers = room.messages.filter((m) => m.id > from), missing = room.seats.filter((s) => !answers.some((m) => m.author === s.provider && m.status === 'done'));
+  for (const m of answers) if (m.status !== 'done') q('DELETE FROM room_messages WHERE id = ?').run(m.id);
+  start(id, { type: 'compare', from }, async (ctl) => { await open(id, ctl); stage(id, 'Answering side by side'); await Promise.all(missing.map((s) => turn(id, s.provider, 'compare', ctl))); });
+  return true;
+}
+/** Another AI takes over from the only one in this group, whose plan is used up. */
+export function handOn(id, provider) {
+  const room = getRoom(id);
+  if (room?.seats.length !== 1 || live.has(id)) return false;
+  q('UPDATE rooms SET seats = ?, lead = ? WHERE id = ?').run(JSON.stringify([withModel({ ...room.seats[0], provider, model: '', level: '' })]), provider, id);
+  return resume(id);
+}
+/** How the work on your last message stands, for what starts by itself: { state: 'running' | 'limit' | 'done' | 'failed' | 'stopped', error, answer, at }. null: the group is gone. */
+export function outcome(id) {
+  const room = getRoom(id);
+  if (!room) return null;
+  if (room.status === 'running') return { state: 'running' };
+  if (room.again) return { state: 'limit' };
+  const from = room.messages.findLast((m) => m.author === 'you')?.id || 0, said = room.messages.filter((m) => m.id > from), good = said.filter((m) => m.status === 'done' && m.text && ['final', 'reply', 'compare'].includes(m.stage));
+  const answer = good.length > 1 ? good.map((m) => `## ${MEMBERS[m.author].name}\n\n${m.text}`).join('\n\n') : good[0]?.text, at = said.at(-1)?.finishedAt || room.updatedAt;
+  if (good.some((m) => m.stage === 'final')) return { state: 'done', answer: good.findLast((m) => m.stage === 'final').text, at };
+  if (halted.has(id) || said.some((m) => m.status === 'stopped')) return { state: 'stopped', at };
+  return good.length ? { state: 'done', answer, at } : { state: 'failed', error: said.findLast((m) => m.error)?.error || 'It ended without an answer.', at };
+}
 const list = (ids) => ids.map((p) => MEMBERS[p].name).join(' and ');
 function stage(id, name) { q('UPDATE rooms SET stage = ? WHERE id = ?').run(name, id); emit('room', { id }); }
 
@@ -250,7 +294,7 @@ async function discuss(id, { first, from }, ctl, before = null) {
   if (getRoom(id).seats.length === 1) {
     stage(id, 'Answering you');
     ctl.alone = true;
-    await turn(id, getRoom(id).seats[0].provider, 'reply', ctl);
+    await turn(id, getRoom(id).seats[0].provider, 'reply', ctl, before);
     return;
   }
   // First thoughts are written at the same time, so nobody is steered by whoever spoke first.

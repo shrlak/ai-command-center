@@ -17,6 +17,7 @@ import { chatsByPlace, chatsOf, removed } from './found.mjs';
 import { limitNow, limitsFor, mayRun } from './limit-store.mjs';
 import * as limits from './limits.mjs';
 import { extras } from './extras.mjs';
+import { setWatch, startFolders } from './folder-tasks.mjs';
 import { lookAgain, startLive, syncState } from './live.mjs';
 import * as mail from './mailbox.mjs';
 import { setUpSite, site, startSite, turnOffSite, wakeSite } from './site.mjs';
@@ -24,8 +25,10 @@ import { busyUntil, lastShown, startNotices } from './notices.mjs';
 import * as places from './places.mjs';
 import { tidyCopies } from './access.mjs';
 import * as projects from './projects.mjs';
+import * as queue from './queue.mjs';
 import { startRepos } from './repos.mjs';
 import * as rooms from './rooms.mjs';
+import * as saved from './saved.mjs';
 import { allowFolder, wantCloud } from './sources/claude-cloud.mjs';
 import { oldLinks } from './sources/claude-code.mjs';
 import { oldRepos } from './sources/codex.mjs';
@@ -88,6 +91,10 @@ function applySettings(b) {
     patch.ui = Object.fromEntries(['appearance', 'widget', 'widgetTitles', 'widgetMac', 'quick'].filter((k) => b.ui[k] !== undefined).map((k) => [k, k === 'appearance' || k === 'quick' ? b.ui[k] : !!b.ui[k]]));
   }
   if (b.may !== undefined) { need(Object.hasOwn(MAY, b.may), 'Pick what the AIs may do.'); patch.may = b.may; }
+  if (b.keep !== undefined) {
+    need(b.keep && typeof b.keep === 'object', 'Pick how much to keep for yourself.'); patch.keep = {};
+    for (const id of Object.keys(PROVIDERS)) if (b.keep[id] !== undefined) { need(Number.isInteger(b.keep[id]) && b.keep[id] >= 0 && b.keep[id] <= 90, 'You can keep between 0 and 90 percent for yourself.'); patch.keep[id] = b.keep[id]; }
+  }
   if (b.extras !== undefined) patch.extras = !!b.extras;
   if (b.autoContinue !== undefined) patch.autoContinue = !!b.autoContinue;
   if (b.notify) {
@@ -120,7 +127,7 @@ export function live() {
     const short = view(l.find((w) => /hour|minute|daily/i.test(w.label))) || null, long = view(l.find((w) => /week|month/i.test(w.label))) || null;
     return [id, { name: PROVIDERS[id].name, short, long, now: limitNow(short, long) }];
   }));
-  return { sessions: [...groups, ...chats.chats.map((c) => ({ kind: 'chat', id: c.id, source: c.source, title: c.title, detail: folderName(c.cwd) || c.project || c.repo?.split('/').pop() || '', doing: go.doing(c.id), providers: [c.source.startsWith('duet-') ? 'duet' : c.provider], tasks: c.tasks }))], working: groups.length + chats.counts.working, waiting: chats.counts.unread, limits: limitsNow, system: systemNow(), update: appUpdate.announced(), ui: publicSettings().ui };
+  return { sessions: [...groups, ...chats.chats.map((c) => ({ kind: 'chat', id: c.id, source: c.source, title: c.title, detail: folderName(c.cwd) || c.project || c.repo?.split('/').pop() || '', doing: go.doing(c.id), providers: [c.source.startsWith('duet-') ? 'duet' : c.provider], tasks: c.tasks }))], working: groups.length + chats.counts.working, waiting: chats.counts.unread, limits: limitsNow, system: systemNow(), update: appUpdate.announced(), ui: publicSettings().ui, awake: queue.busy() };
 }
 
 /** Connecting Duet, step by step. How it goes shows in the state. */
@@ -170,6 +177,25 @@ const routes = {
   'POST /api/schedule/pause': ({ body }) => { schedule.pauseTask(body.id, body.on === true); return {}; },
   'POST /api/schedule/run': ({ body }) => ({ id: schedule.runTask(body.id) }),
   'POST /api/schedule/delete': ({ body }) => { schedule.removeTask(body.id); return {}; },
+  'GET /api/queue': () => queue.queueNow(),
+  'POST /api/queue': ({ body }) => ({ id: queue.add({ ...body, saved: null, chain: null }) }),
+  'POST /api/queue/plan': ({ body }) => { queue.setPlan(body); return {}; },
+  'POST /api/queue/now': () => { queue.startNow(); return {}; },
+  'POST /api/queue/move': ({ body }) => { queue.move(body.id, body.to); return {}; },
+  'POST /api/queue/edit': ({ body }) => { queue.edit(body); return {}; },
+  'POST /api/queue/remove': ({ body }) => queue.remove(body.id),
+  'POST /api/queue/restore': ({ body }) => ({ id: queue.restore(body.item) }),
+  'POST /api/queue/retry': ({ body }) => { queue.retry(body.id); return {}; },
+  'POST /api/queue/stop': ({ body }) => { queue.stop(body.id); return {}; },
+  'POST /api/queue/clear': () => queue.clear(),
+  'GET /api/saved': () => saved.listSaved(),
+  'POST /api/saved': ({ body }) => ({ id: saved.save(body) }),
+  'POST /api/saved/from': ({ body }) => ({ id: saved.saveFrom(body.room) }),
+  'POST /api/saved/run': async ({ body }) => ({ id: await saved.run(body) }),
+  'POST /api/saved/queue': ({ body }) => ({ id: saved.enqueue(body) }),
+  'POST /api/saved/delete': ({ body }) => saved.remove(body.id),
+  'POST /api/saved/restore': ({ body }) => ({ id: saved.restore(body.row, setWatch) }),
+  'POST /api/saved/watch': ({ body }) => { setWatch(body); return {}; },
   'GET /api/today': () => today(),
   'POST /api/room/stop': ({ body }) => { rooms.stop(body.id); return {}; },
   'POST /api/room/finish': ({ body }) => { rooms.finish(body.id); return {}; },
@@ -270,11 +296,11 @@ const busy = () => go.working() || rooms.listRooms().some((r) => r.status === 'r
 export const restartToUpdate = (on) => appUpdate.restart(busy, on).catch((e) => console.error(e));
 /** Nobody is asked first, so an import isn't cut off either. And what goes on by itself once a limit has reset comes first: after an
  *  update macOS may ask for folder access again, and with nobody there to answer, that would hold it up. */
-export const updateWhileAway = (who) => appUpdate.whileAway(who, () => busy() || importing() || again.waiting().some(mayRun)).catch((e) => console.error(e));
+export const updateWhileAway = (who) => appUpdate.whileAway(who, () => busy() || importing() || again.waiting().some(mayRun) || queue.busy()).catch((e) => console.error(e));
 export const { pendingInstall } = appUpdate;
 
 export function startBackground() {
-  limits.mendStatusLine(); startLive(); startRepos(oldRepos, oldLinks).catch((e) => console.error(e)); again.startAgain(); mail.startMailbox(); startSite(); startDuet(); startNotices(); schedule.startSchedule(); startToolUpdates(toolChanged); appUpdate.startAppUpdates();
+  limits.mendStatusLine(); startLive(); startRepos(oldRepos, oldLinks).catch((e) => console.error(e)); again.startAgain(); mail.startMailbox(); startSite(); startDuet(); startNotices(); schedule.startSchedule(); queue.startQueue(); saved.startSaved(); startFolders(); startToolUpdates(toolChanged); appUpdate.startAppUpdates();
   setTimeout(() => tidyCopies().catch((e) => console.error(e)), 10 * 60_000).unref();
   // Leaving properly also stops the tools that are still working.
   for (const s of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.on(s, () => process.exit(0));

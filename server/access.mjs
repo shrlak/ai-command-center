@@ -54,6 +54,8 @@ async function git(cwd, args, env, timeout = 60_000, signal) {
   if (r.code !== 0) throw new Error(/not found|does not (exist|appear)|could not read (username|from remote)/i.test(r.stderr) ? 'GitHub doesn’t have it, or your sign-in can’t open it.' : /could not resolve|unable to access|timed out/i.test(r.stderr) ? 'GitHub can’t be reached right now.' : (r.stderr.trim().split('\n').at(-1) || 'Git couldn’t get it.').replace(/^(fatal|error): /i, '').slice(0, 200));
   return r.stdout.trim();
 }
+/** Where the work in a place happens, so two that would get in each other's way can be told. */
+export const spotOf = (p) => (p.kind === 'folder' ? p.path : p.kind === 'repo' ? folderOf(p.name) || copyOf(p.name) : keyOf(p));
 const fresh = new Map(), FRESH = 5 * 60_000; // what was brought up to date when
 /** The folder you already have it in, or else a copy of the app's own. */
 export const folderOf = (name) => q('SELECT path FROM projects WHERE lower(repo) = ? AND path IS NOT NULL AND hidden IS NULL ORDER BY id').all(name.toLowerCase()).map((r) => r.path).find(isDir) || null;
@@ -166,7 +168,9 @@ export function describe({ ready, problems }, here = true) {
 }
 /** Copies of repositories, and of what's at Cloudflare, that no group uses any more. A copy with anything in it that GitHub doesn't have stays. */
 export async function tidyCopies() {
-  const used = new Set(q('SELECT places FROM rooms WHERE places IS NOT NULL').all().flatMap((r) => { try { return JSON.parse(r.places).map((p) => (p.kind === 'repo' ? copyOf(p.name) : p.kind === 'cloudflare' ? pictureOf(p) : null)); } catch { return []; } }));
+  // Work that starts later needs its copies, too.
+  const later = ['queue', 'saved', 'schedule'].flatMap((t) => q(`SELECT setup FROM ${t}`).all()).map((r) => { try { const s = JSON.parse(r.setup); return { places: JSON.stringify(s.places || placesOf(s.projectId && q('SELECT * FROM projects WHERE id = ?').get(s.projectId))) }; } catch { return { places: '[]' }; } });
+  const used = new Set([...q('SELECT places FROM rooms WHERE places IS NOT NULL').all(), ...later].flatMap((r) => { try { return JSON.parse(r.places).map((p) => (p.kind === 'repo' ? copyOf(p.name) : p.kind === 'cloudflare' ? pictureOf(p) : null)); } catch { return []; } }));
   const dirs = (d) => { try { return fs.readdirSync(d, { withFileTypes: true }).filter((e) => e.isDirectory()).map((e) => path.join(d, e.name)); } catch { return []; } };
   for (const dir of dirs(SEEN).flatMap(dirs)) if (!used.has(dir)) fs.rmSync(dir, { recursive: true, force: true });
   for (const dir of dirs(COPIES).flatMap(dirs)) {

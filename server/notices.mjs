@@ -1,7 +1,7 @@
 // Tells you on the Mac what you would otherwise only see by looking: an AI has answered or asks something, a group is done, a limit runs low or is
 // back, a build failed on GitHub. The Mac app shows it (System.swift). In your quiet hours, and while you’re busy, nothing comes, and afterwards one summary.
 import { MEMBERS, PROVIDERS, settings } from './config.mjs';
-import { kvGet, kvSet } from './db.mjs';
+import { kvGet, kvSet, q } from './db.mjs';
 import { emit, listen } from './events.mjs';
 import { limitsFor } from './limit-store.mjs';
 import { github, githubNow, repos } from './places.mjs';
@@ -29,7 +29,7 @@ export const busyUntil = (at) => { busy = at || 0; };
 const hushed = (now = new Date()) => +now < busy || quietNow(settings().notify.quiet, now);
 /** What came while it was quiet: how many of each kind. Kept, so a restart loses nothing. */
 const HELD = 'notices:held';
-const WORDS = { replies: ['new reply', 'new replies'], questions: ['question for you', 'questions for you'], groups: ['group is done', 'groups are done'], limits: ['change to a limit', 'changes to your limits'], github: ['failed build', 'failed builds'], tasks: ['scheduled task', 'scheduled tasks'] };
+const WORDS = { replies: ['new reply', 'new replies'], questions: ['question for you', 'questions for you'], groups: ['group is done', 'groups are done'], limits: ['change to a limit', 'changes to your limits'], github: ['failed build', 'failed builds'], tasks: ['scheduled task', 'scheduled tasks'], queue: ['finished queue', 'finished queues'] };
 function afterQuiet() {
   const held = kvGet(HELD);
   if (!held || hushed()) return;
@@ -79,6 +79,7 @@ function lookAtAsk({ id, turn }) {
 export function groupDone(room, stopped) {
   const last = room?.messages.findLast((m) => m.author !== 'you' && m.text);
   if (!last || stopped || Date.now() - last.finishedAt > 10 * MIN) return;
+  if (q("SELECT 1 FROM queue WHERE room = ? AND state IN ('running', 'limit')").get(room.id)) return; // the queue tells you once, at its end
   notify('replies', { id: `group:${room.id}`, ...said(room.title, room.mode === 'compare' ? 'All answers are there' : last.kind === 'final' ? 'Your group has its answer' : `${MEMBERS[last.author].name} answered${room.seats.length > 1 ? ' in your group' : ''}`, last.text), to: `#/groups/${room.id}` }, 'groups');
 }
 
