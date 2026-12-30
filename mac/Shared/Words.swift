@@ -3,6 +3,8 @@ import Foundation
 
 enum Words {
     nonisolated static let names = ["claude": "Claude", "chatgpt": "ChatGPT", "gemini": "Gemini", "grok": "Grok", "duet": "Duet", "you": "You"]
+    /// The AIs with a plan of their own, always in this order.
+    nonisolated static let order = ["claude", "chatgpt", "gemini", "grok"]
     static func name(_ ai: String) -> String { names[ai] ?? ai }
     nonisolated static let sources = ["claude-code": "Claude Code", "claude-cloud": "Claude Code in the cloud", "cowork": "Claude Cowork", "codex": "Codex", "antigravity": "Antigravity", "grok": "Grok Build", "chatgpt-export": "ChatGPT", "claude-export": "Claude", "gemini-export": "Gemini", "grok-export": "Grok", "claude-live": "Claude", "chatgpt-live": "ChatGPT", "gemini-live": "Gemini", "grok-live": "Grok", "duet-live": "Claude Duet", "app": "AI Command Center"]
     static let sites = ["claude": "https://claude.ai", "chatgpt": "https://chatgpt.com", "gemini": "https://gemini.google.com", "grok": "https://grok.com"]
@@ -65,7 +67,7 @@ enum Words {
     /// The plan with the most left, if it's worth changing over to. Of its two limits the lower one counts.
     static func roomiest(_ limits: JSON, not: String? = nil) -> (ai: String, left: Int)? {
         var best: (ai: String, left: Int)?
-        for ai in Store.order where ai != not {
+        for ai in order where ai != not {
             let l = limits[ai]; guard l.now.has else { continue }
             let left = [l.short, l.long].filter { $0.has }.map { $0.left.int }.min() ?? 0
             if left >= 30, left > best?.left ?? 0 { best = (ai, left) }

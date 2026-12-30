@@ -1,4 +1,4 @@
-// Renders the app icon and writes every size macOS wants. No dependencies: node tools/icons.mjs
+// Renders the app icon and writes every size macOS wants, and the one for the iPhone. No dependencies: node tools/icons.mjs
 // The icon is lit like a small object: a slab of black glass, three glowing tubes (one per AI) and a message bubble of milky glass.
 import fs from 'node:fs';
 import path from 'node:path';
@@ -79,7 +79,8 @@ function arc(x, y, a, R, half) {
 }
 const body = field(polygon(BODY).map(([x, y]) => [x, y]));
 
-function icon(size, { R = 286, tube = 25, half = 47, scale = 0.62, soft = 1 }) {
+/** square: for the iPhone, which cuts the corners itself. Then the slab fills the whole picture. */
+function icon(size, { R = 286, tube = 25, half = 47, scale = 0.62, soft = 1 }, square = false) {
   const shape = field(polygon(BUBBLE, scale)), puff = inflate(shape.inside), H = (half * PI) / 180;
   const ss = size >= 512 ? 2 : size >= 128 ? 4 : 8, px = Buffer.alloc(size * size * 4);
   const ground = (x, y) => {
@@ -92,7 +93,7 @@ function icon(size, { R = 286, tube = 25, half = 47, scale = 0.62, soft = 1 }) {
   for (let j = 0; j < size; j++) for (let i = 0; i < size; i++) {
     let r = 0, g = 0, b = 0, al = 0;
     for (let sy = 0; sy < ss; sy++) for (let sx = 0; sx < ss; sx++) {
-      const x = ((i + (sx + 0.5) / ss) / size) * 1024, y = ((j + (sy + 0.5) / ss) / size) * 1024, db = read(body.dist, x, y);
+      const at = (k) => (square ? 100 + (k / size) * 824 : (k / size) * 1024), x = at(i + (sx + 0.5) / ss), y = at(j + (sy + 0.5) / ss), db = square ? -1000 : read(body.dist, x, y);
       if (db > 0) { // the shadow the icon casts on whatever is behind it
         const s = 0.32 * exp(-max(0, read(body.dist, x, y - 12)) / 13) * step(60, 0, db); al += s; continue;
       }
@@ -128,16 +129,18 @@ function icon(size, { R = 286, tube = 25, half = 47, scale = 0.62, soft = 1 }) {
     const film = (v) => { v = a ? v / n / a : 0; return v < 0.75 ? v : 0.75 + 0.25 * (1 - exp(-(v - 0.75) / 0.25)); };
     px[o] = 255 * srgb(film(r)); px[o + 1] = 255 * srgb(film(g)); px[o + 2] = 255 * srgb(film(b)); px[o + 3] = 255 * min(1, a);
   }
-  return png(size, size, px);
+  return png(size, size, px, !square);
 }
 const table = Array.from({ length: 256 }, (_, n) => { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1; return c >>> 0; });
 const crc = (b) => { let c = 0xffffffff; for (const x of b) c = table[(c ^ x) & 255] ^ (c >>> 8); return (c ^ 0xffffffff) >>> 0; };
-function png(w, h, px) {
+function png(w, h, px, clear = true) {
+  const deep = clear ? 4 : 3; // bytes for each point: without the last one nothing can be see-through
+  if (!clear) px = Buffer.from(Array.from({ length: w * h * 3 }, (_, i) => px[floor(i / 3) * 4 + (i % 3)]));
   const part = (type, data) => { const len = Buffer.alloc(4), sum = Buffer.alloc(4), body = Buffer.concat([Buffer.from(type), data]); len.writeUInt32BE(data.length); sum.writeUInt32BE(crc(body)); return Buffer.concat([len, body, sum]); };
-  const head = Buffer.alloc(13); head.writeUInt32BE(w, 0); head.writeUInt32BE(h, 4); head[8] = 8; head[9] = 6;
+  const head = Buffer.alloc(13); head.writeUInt32BE(w, 0); head.writeUInt32BE(h, 4); head[8] = 8; head[9] = clear ? 6 : 2;
   // Every row is stored as the difference to the one above, which packs smooth shading well.
-  const raw = Buffer.alloc((w * 4 + 1) * h);
-  for (let y = 0; y < h; y++) { const o = y * (w * 4 + 1); raw[o] = y ? 2 : 0; for (let x = 0; x < w * 4; x++) raw[o + 1 + x] = (px[y * w * 4 + x] - (y ? px[(y - 1) * w * 4 + x] : 0)) & 255; }
+  const raw = Buffer.alloc((w * deep + 1) * h);
+  for (let y = 0; y < h; y++) { const o = y * (w * deep + 1); raw[o] = y ? 2 : 0; for (let x = 0; x < w * deep; x++) raw[o + 1 + x] = (px[y * w * deep + x] - (y ? px[(y - 1) * w * deep + x] : 0)) & 255; }
   return Buffer.concat([Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]), part('IHDR', head), part('sRGB', Buffer.from([0])), part('IDAT', zlib.deflateSync(raw, { level: 9 })), part('IEND', Buffer.alloc(0))]);
 }
 
@@ -150,3 +153,4 @@ const parts = [['icp4', 16], ['icp5', 32], ['ic11', 32], ['ic12', 64], ['ic07', 
 const head = Buffer.alloc(8); head.write('icns', 0, 'ascii'); head.writeUInt32BE(8 + parts.reduce((s, p) => s + p.length, 0), 4);
 fs.mkdirSync(OUT, { recursive: true });
 fs.writeFileSync(path.join(OUT, 'icon.icns'), Buffer.concat([head, ...parts]));
+if (!process.env.ICON_OUT) fs.writeFileSync(path.join(OUT, '..', 'Phone', 'Assets.xcassets', 'AppIcon.appiconset', 'icon.png'), icon(1024, looks(1024), true));

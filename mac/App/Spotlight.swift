@@ -9,7 +9,7 @@ import UniformTypeIdentifiers
     static let shared = Spotlight()
     private(set) var on = UserDefaults.standard.object(forKey: "spotlight") as? Bool ?? true
     @ObservationIgnored private var work: Task<Void, Never>?
-    @ObservationIgnored private let shelf = Shelf()
+    @ObservationIgnored private let shelf = Findable()
     @ObservationIgnored private let asks = Asks()
     /// The sample chats and hidden tests stay out of your search.
     private static let allowed = !Engine.demo && Snapshot.folder == nil && CSSearchableIndex.isIndexingAvailable()
@@ -58,7 +58,7 @@ private final class Asks: NSObject, CSSearchableIndexDelegate {
 }
 
 /// Does the work in the background and remembers what Spotlight has: for each chat when it last changed, in a small file. So only what's new is handed over.
-private actor Shelf {
+private actor Findable {
     /// text: what was said last. A group's list doesn't have all of it, so for a group it's read when it's needed.
     nonisolated private struct Thing { let id: String, title: String, about: String, words: [String], made: Date?, at: Date?, stamp: String; var text = "" }
     private static let batch = 200
@@ -68,7 +68,7 @@ private actor Shelf {
     /// whole: looks at every chat. Otherwise the newest ones are enough, unless there's one more or less than there should be.
     func refresh(_ base: String, whole: Bool) async {
         if known == nil {
-            known = Shelf.read()
+            known = Findable.read()
             if known == nil { guard (try? await CSSearchableIndex.default().deleteAllSearchableItems()) != nil else { return }; known = [:]; save() }
         }
         if let c = await chats(base, whole) {
@@ -76,7 +76,7 @@ private actor Shelf {
             await put(c.list.filter { known?[$0.id] != $0.stamp })
         }
         if let r = await ask("\(base)/api/rooms")?.list {
-            let all = r.map(Shelf.group)
+            let all = r.map(Findable.group)
             await drop("groups/", but: Set(all.map(\.id)))
             var new: [Thing] = []
             for var g in all where known?[g.id] != g.stamp {
@@ -86,10 +86,10 @@ private actor Shelf {
             await put(new)
         }
     }
-    func forget() { known = nil; try? FileManager.default.removeItem(at: Shelf.file) }
+    func forget() { known = nil; try? FileManager.default.removeItem(at: Findable.file) }
     /// The file goes last. If Spotlight didn't listen, it's tried again at the next start.
     func clear() async {
-        guard FileManager.default.fileExists(atPath: Shelf.file.path) else { return }
+        guard FileManager.default.fileExists(atPath: Findable.file.path) else { return }
         if (try? await CSSearchableIndex.default().deleteAllSearchableItems()) != nil { forget() }
     }
 
@@ -102,19 +102,19 @@ private actor Shelf {
     }
     /// all: the list is complete, so what isn't in it is gone.
     private func chats(_ base: String, _ whole: Bool) async -> (list: [Thing], all: Bool)? {
-        if !whole, let d = await ask("\(base)/api/chats?limit=\(Shelf.batch)") {
-            let list = d.chats.list.map(Shelf.chat), there = d.counts.all.int, had = known?.keys.filter { $0.hasPrefix("chats/") }.count ?? 0
+        if !whole, let d = await ask("\(base)/api/chats?limit=\(Findable.batch)") {
+            let list = d.chats.list.map(Findable.chat), there = d.counts.all.int, had = known?.keys.filter { $0.hasPrefix("chats/") }.count ?? 0
             if list.count >= there { return (list, true) }
             // The newest stand first. If one of them hasn't changed and the number is right, nothing below them has changed either.
             if had + list.filter({ known?[$0.id] == nil }).count == there, list.contains(where: { known?[$0.id] == $0.stamp }) { return (list, false) }
         }
         guard let d = await ask("\(base)/api/chats?limit=20000") else { return nil }
-        let list = d.chats.list.map(Shelf.chat); return (list, list.count >= d.counts.all.int)
+        let list = d.chats.list.map(Findable.chat); return (list, list.count >= d.counts.all.int)
     }
     private func said(_ base: String, _ spot: String) async -> String {
         let id = String(spot.dropFirst("groups/".count)).addingPercentEncoding(withAllowedCharacters: .alphanumerics.union(.init(charactersIn: "-._~"))) ?? ""
         guard let m = await ask("\(base)/api/room?id=\(id)")?.messages.list.last(where: { $0.text.has }) else { return "" }
-        return Shelf.plain((Words.names[m.author.str] ?? m.author.str) + ": " + m.text.str)
+        return Findable.plain((Words.names[m.author.str] ?? m.author.str) + ": " + m.text.str)
     }
 
     nonisolated private static func chat(_ c: JSON) -> Thing {
@@ -139,9 +139,9 @@ private actor Shelf {
     private func put(_ things: [Thing]) async {
         var rest = things[...]
         while !rest.isEmpty, !Task.isCancelled {
-            let now = rest.prefix(Shelf.batch); rest = rest.dropFirst(Shelf.batch)
+            let now = rest.prefix(Findable.batch); rest = rest.dropFirst(Findable.batch)
             // What didn't arrive isn't written down, so it comes along the next time.
-            guard (try? await CSSearchableIndex.default().indexSearchableItems(now.map(Shelf.item))) != nil else { return }
+            guard (try? await CSSearchableIndex.default().indexSearchableItems(now.map(Findable.item))) != nil else { return }
             for t in now { known?[t.id] = t.stamp }
             save()
             try? await Task.sleep(for: .milliseconds(100))
@@ -169,6 +169,6 @@ private actor Shelf {
     nonisolated private static func read() -> [String: String]? { (try? Data(contentsOf: file)).flatMap { try? JSONDecoder().decode([String: String].self, from: $0) } }
     private func save() {
         guard let known, let d = try? JSONEncoder().encode(known) else { return }
-        try? FileManager.default.createDirectory(at: Shelf.file.deletingLastPathComponent(), withIntermediateDirectories: true); try? d.write(to: Shelf.file, options: .atomic)
+        try? FileManager.default.createDirectory(at: Findable.file.deletingLastPathComponent(), withIntermediateDirectories: true); try? d.write(to: Findable.file, options: .atomic)
     }
 }

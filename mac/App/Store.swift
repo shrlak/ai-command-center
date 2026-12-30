@@ -31,7 +31,7 @@ struct Picture: Identifiable { let id: String }
 
 @Observable final class Store {
     static let shared = Store()
-    static let order = ["claude", "chatgpt", "gemini", "grok"]
+    static let order = Words.order
 
     /// The window for jumping anywhere is open.
     var jumping = false
