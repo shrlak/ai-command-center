@@ -189,7 +189,7 @@ jobs:
     needs: test
     if: inputs.rounds > 0 && inputs.from == ''
     runs-on: macos-26 # with macOS 27 the simulator takes all the memory these computers have
-    timeout-minutes: 25
+    timeout-minutes: 40
     permissions:
       contents: read
     steps:
@@ -205,7 +205,7 @@ jobs:
       - run: ONLY=boot node --no-warnings mac/check/phone.mjs
         timeout-minutes: 9
       - run: NO_BUILD=1 OUT="$PWD/phone" node --no-warnings mac/check/phone.mjs
-        timeout-minutes: 10
+        timeout-minutes: 15
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:

@@ -93,7 +93,8 @@ final class Wire {
     private var hosts: [String]
     /// Where the app on the Mac listens. It takes another place if something else has taken this one.
     private(set) var port: Int
-    private let token: String?, session: URLSession
+    private let token: String?, seal: String
+    private var session: URLSession
     /// The address that works right now.
     private(set) var host: String?
     private var looking: Task<Way, Error>?
@@ -101,15 +102,25 @@ final class Wire {
     private nonisolated enum Knock: Sendable { case here(Way), other(String), nobody }
 
     init(hosts: [String], port: Int, seal: String, token: String?) {
-        self.hosts = hosts; self.port = port; self.token = token
+        self.hosts = hosts; self.port = port; self.token = token; self.seal = seal
+        session = Wire.line(seal)
+    }
+    private static func line(_ seal: String) -> URLSession {
         let how = URLSessionConfiguration.ephemeral
         how.urlCache = nil; how.httpShouldSetCookies = false; how.timeoutIntervalForRequest = 20
-        session = URLSession(configuration: how, delegate: Gate(seal), delegateQueue: nil)
+        return URLSession(configuration: how, delegate: Gate(seal), delegateQueue: nil)
     }
+    /// What's under way on it may end. Not at once, because the app would quit if something still wanted to start on it a moment later.
+    private static func retire(_ old: URLSession) { Task { try? await Task.sleep(for: .seconds(60)); old.finishTasksAndInvalidate() } }
     convenience init(_ mac: Mac) { self.init(hosts: mac.ways, port: mac.port, seal: mac.seal, token: mac.token) }
     private var closed = false
-    /// Stops everything that's under way. The session isn't declared invalid, because the app would quit if anything still used it a moment later.
-    func close() { closed = true; session.getAllTasks { all in for t in all { t.cancel() } } }
+    /// Stops everything that's under way.
+    func close() {
+        guard !closed else { return }
+        closed = true; looking?.cancel()
+        session.getAllTasks { all in for t in all { t.cancel() } }
+        Wire.retire(session)
+    }
     func use(_ hosts: [String]) { self.hosts = hosts }
     /// The network has changed, so the way that worked may be gone.
     func lost() { host = nil }
@@ -119,11 +130,15 @@ final class Wire {
         if closed { throw Trouble.away }
         if let host { return host }
         if let looking { return try await looking.value.host }
-        let all = hosts, port = port, session = session
-        let search = Task { try await Wire.race(all, port, session) }
+        // Always on new connections: iOS would go on waiting for one that got stuck, and the Mac would seem to be gone although it's back.
+        let all = hosts, port = port, fresh = Wire.line(seal)
+        let search = Task { try await Wire.race(all, port, fresh) }
         looking = search
         defer { looking = nil }
-        let found = try await search.value
+        let found: Way
+        do { found = try await search.value } catch { Wire.retire(fresh); throw closed ? Trouble.away : error }
+        if closed { Wire.retire(fresh); throw Trouble.away }
+        Wire.retire(session); session = fresh
         host = found.host; self.port = found.port
         hosts = [found.host] + hosts.filter { $0 != found.host }
         return found.host
@@ -147,7 +162,7 @@ final class Wire {
                     look.timeoutInterval = 7
                     // Any answer will do. Only your Mac has the key to give one.
                     do { _ = try await session.data(for: look); return .here(way) } catch let e as URLError {
-                        // An old connection that died while the app was asleep. A new one may work.
+                        // It broke off right away. The next one may work.
                         if e.code == .networkConnectionLost, (try? await session.data(for: look)) != nil { return .here(way) }
                         let silent: [URLError.Code] = [.timedOut, .cannotFindHost, .dnsLookupFailed, .notConnectedToInternet]
                         return silent.contains(e.code) ? .nobody : .other(way.host)
@@ -242,6 +257,7 @@ final class Wire {
     /// The first time iOS asks whether the app may use your network, and nothing works until you've answered. So it keeps trying for a while.
     static func pair(_ link: PairLink, as name: String) async throws -> Mac {
         let wire = Wire(hosts: link.hosts, port: link.port, seal: link.seal, token: nil)
+        defer { wire.close() }
         return try await withTaskCancellationHandler { try await add(wire, link, name) } onCancel: { Task { @MainActor in wire.close() } }
     }
     private static func add(_ wire: Wire, _ link: PairLink, _ name: String) async throws -> Mac {

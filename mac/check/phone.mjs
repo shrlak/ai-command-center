@@ -15,7 +15,7 @@ for (const p of pages) if (!ALL.includes(p)) throw new Error(`There’s no page 
 // A new simulator needs minutes for its first start. Everything else is quick, or it hangs.
 const sim = (...args) => execFileSync('xcrun', ['simctl', ...args], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], maxBuffer: 1 << 26, killSignal: 'SIGKILL', timeout: args[0] === 'bootstatus' ? 480e3 : args[0] === 'install' ? 240e3 : 90e3 });
 const start = Date.now(), say = (s) => console.log(`${String(Math.round((Date.now() - start) / 1000)).padStart(4)} s  ${s}`);
-async function until(f, what, ms = 40e3) { const end = Date.now() + ms; for (;;) { const r = await f(); if (r) return r; if (Date.now() > end) throw new Error(`Waited for ${what}.`); await wait(300); } }
+async function until(f, what, ms = 60e3) { const end = Date.now() + ms; for (;;) { const r = await f(); if (r) return r; if (Date.now() > end) throw new Error(`Waited for ${what}.`); await wait(300); } }
 
 // ---- The simulator ----
 /** The one you named, one that's running, or the newest. */
@@ -109,11 +109,12 @@ try {
       open(link); // The same code with the right key still works, so it hasn't been used up.
       await until(here, 'the phone to be added with the right key');
     });
-    await check('the line breaks and comes back', async () => {
+    // More than once, and for a short and a long while: an attempt that gets stuck must not hold up the next ones.
+    for (const [n, ms] of [9000, 1500, 20e3].entries()) await check(`the line breaks and comes back, ${n + 1}`, async () => {
       await api('phone', { on: false });
-      await wait(9000); shot('away');
+      await wait(ms); if (!n) shot('away');
       await api('phone', { on: true });
-      await until(here, 'the phone to come back by itself', 40e3);
+      await until(here, 'the phone to come back by itself');
     });
     await check('removed on the Mac', async () => {
       await forget();
