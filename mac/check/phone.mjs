@@ -12,7 +12,9 @@ const APP = path.join(BUILD, 'Build/Products/Debug-iphonesimulator/AI Command Ce
 const OUT = process.env.OUT || mkdtempSync(path.join(tmpdir(), 'acc-phone-')); mkdirSync(OUT, { recursive: true });
 const ALL = ['now', 'chats', 'chat', 'groups', 'group', 'new', 'mac'], asked = process.argv.slice(2), pages = asked.length ? asked : ALL;
 for (const p of pages) if (!ALL.includes(p)) throw new Error(`There’s no page “${p}”. There are ${ALL.join(', ')}.`);
-const sim = (...args) => execFileSync('xcrun', ['simctl', ...args], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], maxBuffer: 1 << 26 });
+// A new simulator needs minutes for its first start. Everything else is quick, or it hangs.
+const sim = (...args) => execFileSync('xcrun', ['simctl', ...args], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], maxBuffer: 1 << 26, timeout: args[0] === 'bootstatus' ? 600e3 : args[0] === 'install' ? 240e3 : 90e3 });
+const start = Date.now(), say = (s) => console.log(`${String(Math.round((Date.now() - start) / 1000)).padStart(4)} s  ${s}`);
 async function until(f, what, ms = 40e3) { const end = Date.now() + ms; for (;;) { const r = await f(); if (r) return r; if (Date.now() > end) throw new Error(`Waited for ${what}.`); await wait(300); } }
 
 // ---- The simulator ----
@@ -27,7 +29,7 @@ const phone = device(), own = phone.state !== 'Booted'; // One that was running 
 console.log(`${phone.name}, iOS ${phone.os}. Pictures: ${OUT}`);
 
 if (!process.env.NO_BUILD) {
-  console.log('Building');
+  say('Building');
   try { execFileSync('xcodebuild', ['-project', path.join(ROOT, 'mac/AI Command Center.xcodeproj'), '-scheme', 'AI Command Center for iPhone', '-configuration', 'Debug', '-sdk', 'iphonesimulator', '-destination', `id=${phone.udid}`, '-derivedDataPath', BUILD, 'CODE_SIGNING_ALLOWED=NO', 'build'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], maxBuffer: 1 << 28 }); }
   catch (e) { const log = `${e.stdout ?? ''}${e.stderr ?? ''}`, bad = [...new Set(log.split('\n').filter((l) => /error:/.test(l)))]; console.error(bad.length ? bad.join('\n') : log.slice(-4000)); process.exit(1); }
 }
@@ -43,7 +45,7 @@ try {
     return d;
   };
   const here = async () => (await api('phone')).phones.find((p) => p.here);
-  const check = async (what, f) => { try { await f(); console.log(`ok   ${what}`); } catch (e) { failed++; console.log(`BAD  ${what}\n     ${e.message}`); } };
+  const check = async (what, f) => { try { await f(); say(`ok   ${what}`); } catch (e) { failed++; say(`BAD  ${what}\n     ${e.message.slice(0, 1500)}`); } };
   const shot = (name) => sim('io', phone.udid, 'screenshot', path.join(OUT, `${name}.png`));
   const open = (link, page) => sim('launch', '--terminate-running-process', phone.udid, ID, '--demo', link, ...(page ? ['--page', page] : []));
   const close = () => { try { sim('terminate', phone.udid, ID); } catch { /* It wasn't running. */ } };
@@ -54,8 +56,10 @@ try {
   if (door.error || !door.on) throw new Error(`The door doesn’t open: ${door.error}`);
   await until(async () => (await api('live')).sessions.length && (await api('rooms')).length, 'the sample chats');
 
+  say('Starting the simulator');
   if (own) sim('boot', phone.udid);
   sim('bootstatus', phone.udid, '-b');
+  say('Installing the app');
   sim('install', phone.udid, APP);
   sim('status_bar', phone.udid, 'override', '--time', '9:41', '--batteryState', 'charged', '--batteryLevel', '100', '--cellularBars', '4', '--wifiBars', '3');
 
