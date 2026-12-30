@@ -162,7 +162,8 @@ private struct Code: View {
     @State private var copied = false
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            HStack { Text(lang).font(.system(size: 11, weight: .medium)).quiet(); Spacer(minLength: 20)
+            HStack(spacing: 14) { Text(lang).font(.system(size: 11, weight: .medium)).quiet(); Spacer(minLength: 20)
+                Button { Save.text(Lines.name(lang, text), text.hasSuffix("\n") ? text : text + "\n") } label: { Label("Save", systemImage: "square.and.arrow.down").font(.system(size: 11, weight: .medium)) }.buttonStyle(.plain).foregroundStyle(Look.ink2).help("Save as “\(Lines.name(lang, text))”").accessibilityLabel("Save code as a file")
                 Button { Store.shared.copy(text); copied = true; Task { try? await Task.sleep(for: .seconds(1.6)); copied = false } } label: { Label(copied ? "Copied" : "Copy", systemImage: copied ? "checkmark" : "doc.on.doc").font(.system(size: 11, weight: .medium)) }.buttonStyle(.plain).foregroundStyle(Look.ink2).accessibilityLabel("Copy code") }
                 .padding(.horizontal, 12).padding(.top, 8)
             ScrollView(.horizontal, showsIndicators: false) { Text(text).font(.system(size: size * 0.9, design: .monospaced)).lineSpacing(2).fixedSize().padding(.horizontal, 12).padding(.vertical, 9) }
@@ -171,11 +172,19 @@ private struct Code: View {
 }
 private struct Table: View {
     let head: [String], rows: [[String]], sides: [Int], size: CGFloat
+    @State private var over = false
     var body: some View {
-        ScrollView(.horizontal, showsIndicators: false) { Grid(alignment: .topLeading, horizontalSpacing: 0, verticalSpacing: 0) {
-            row(head).fontWeight(.semibold)
-            ForEach(Array(rows.enumerated()), id: \.offset) { _, r in Divider(); row(r) }
-        }.padding(.vertical, 2).padding(.horizontal, 4).overlay { RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(Look.line, lineWidth: 0.75) } }
+        VStack(alignment: .leading, spacing: 5) {
+            ScrollView(.horizontal, showsIndicators: false) { Grid(alignment: .topLeading, horizontalSpacing: 0, verticalSpacing: 0) {
+                row(head).fontWeight(.semibold)
+                ForEach(Array(rows.enumerated()), id: \.offset) { _, r in Divider(); row(r) }
+            }.padding(.vertical, 2).padding(.horizontal, 4).overlay { RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(Look.line, lineWidth: 0.75) } }
+            // Its place is always kept, so nothing moves when the pointer comes.
+            HStack(spacing: 14) {
+                Button { Save.copy(head, rows) } label: { Label("Copy table", systemImage: "doc.on.doc") }.help("Copies it for Numbers, Excel or a document")
+                Button { Save.csv(head, rows) } label: { Label("Save as CSV", systemImage: "square.and.arrow.down") }.help("Saves it as a file that Numbers and Excel open")
+            }.font(.system(size: 11, weight: .medium)).buttonStyle(.plain).foregroundStyle(Look.ink2).padding(.leading, 6).opacity(over ? 1 : 0.55)
+        }.contentShape(Rectangle()).onHover { h in withAnimation(.easeOut(duration: 0.15)) { over = h } }
     }
     private func row(_ r: [String]) -> some View { GridRow { ForEach(Array(r.enumerated()), id: \.offset) { i, c in Inline.make(c, size - 1).font(.system(size: size - 1)).fixedSize(horizontal: c.count < 46, vertical: true).frame(maxWidth: 340, alignment: .leading).padding(.horizontal, 10).padding(.vertical, 7).gridColumnAlignment(sides[i] == 2 ? .trailing : sides[i] == 1 ? .center : .leading) } } }
 }

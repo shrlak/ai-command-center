@@ -53,7 +53,8 @@ struct GroupsPage: View {
     @Environment(Store.self) private var store
     @State private var rooms = Feed("rooms", "room", "room-message")
     @State private var planned = Feed("schedule")
-    var body: some View { Sides(.groups) { s in list(s) }.task { await rooms.follow("rooms") }.task { await planned.follow("schedule") } }
+    @State private var wanted: Wanted?
+    var body: some View { Sides(.groups) { s in list(s) }.task { await rooms.follow("rooms") }.task { await planned.follow("schedule") }.sheet(item: $wanted) { WantedSheet(w: $0) } }
 
     private func list(_ s: SidesState) -> some View {
         VStack(spacing: 0) {
@@ -72,7 +73,7 @@ struct GroupsPage: View {
     @ViewBuilder private func rows(_ s: SidesState) -> some View {
         if let d = rooms.data {
             if d.list.isEmpty { Text("Your group chats show up here.").quiet().padding(12) }
-            ForEach(d.list) { r in let to = Route.group(r["id"].str); GroupRow(r: r, chosen: s.isCurrent(to), beside: s.isBeside(to)) { s.open(to) }.modifier(Dragged(on: s.wide, hash: to.hash, title: r.title.str)) }.animation(.spring(duration: 0.45), value: d.list.map(\.id))
+            ForEach(d.list) { r in let to = Route.group(r["id"].str); GroupRow(r: r, chosen: s.isCurrent(to), beside: s.isBeside(to)) { s.open(to) }.modifier(Dragged(on: s.wide, hash: to.hash, title: r.title.str, chat: r, room: true) { wanted = Wanted(page: $0, chat: r, room: true) }) }.animation(.spring(duration: 0.45), value: d.list.map(\.id))
         } else if let e = rooms.error { Failed(error: e, retry: rooms.load).padding(.horizontal, 12) } else { Waiting(rows: 4).padding(12) }
     }
 }
@@ -83,7 +84,7 @@ private struct GroupRow: View {
         Button(action: open) {
             HStack(spacing: 11) {
                 GroupAvatar(ais: ais, size: 44)
-                VStack(alignment: .leading, spacing: 2) { HStack(alignment: .firstTextBaseline, spacing: 8) { Text(r.title.str).fontWeight(.semibold).lineLimit(1).foregroundStyle(chosen ? .white : Look.ink); Spacer(minLength: 0); Clock(at: r.updatedAt.date, color: chosen ? .white : Look.ink3) }; text(ais) }
+                VStack(alignment: .leading, spacing: 2) { HStack(alignment: .firstTextBaseline, spacing: 8) { Text(r.title.str).fontWeight(.semibold).lineLimit(1).foregroundStyle(chosen ? .white : Look.ink); LabelDots(ids: r.labels.list); Spacer(minLength: 0); Bell(at: r.remind, on: chosen); Clock(at: r.updatedAt.date, color: chosen ? .white : Look.ink3) }; text(ais) }
             }.padding(.horizontal, 12).padding(.vertical, 8).frame(maxWidth: .infinity, alignment: .leading)
         }
         .buttonStyle(Sided(current: chosen, beside: beside))
@@ -205,6 +206,7 @@ struct GroupView: View {
         .sheet(isPresented: Binding { info && !wide && feed.room != nil } set: { if !$0, !wide { info = false } }) { if let room = feed.room { details(room, sheet: true).frame(width: 400, height: 600) } }
         .sheet(isPresented: $applying) { if let room = feed.room { RoomApply(room: room, free: store.settings.may.str == "all") } }
         .sheet(isPresented: $choosing) { PlacesSheet(places: feed.room?.places.list ?? []) { p in try await API.call("room/update", ["id": id, "places": p.map(\.any)]) } }
+        .environment(\.spot, Spot(id: id, room: true, title: feed.room?.title.str ?? "", repo: feed.room.flatMap(Rooms.repo), side: side))
         .task { await feed.follow() }.task(id: skills) { await extras.follow(skills ? "extras" : nil) }
     }
     @ViewBuilder private var content: some View {
@@ -224,11 +226,12 @@ struct GroupView: View {
         let names = Rooms.names(room)
         let text: String = running ? room.stage.string ?? "Starting" : room.again.has ? Pause.line(room.again) : compare ? "Side by side: \(names)" : names
         return ThreadHead(back: back, backName: "All groups") {
-            Button(action: toggle) { HeadName(title: room.title.str, text: text) { GroupAvatar(ais: Rooms.ais(room), size: 40) }.contentShape(Rectangle()) }.buttonStyle(.plain).accessibilityHint("Group details")
+            Button(action: toggle) { HStack(spacing: 10) { HeadName(title: room.title.str, text: text) { GroupAvatar(ais: Rooms.ais(room), size: 40) }; LabelDots(ids: room.labels.list, size: 11); Bell(at: room.remind) }.contentShape(Rectangle()) }.buttonStyle(.plain).accessibilityHint("Group details")
         } tools: {
             SumUp(room: room)
             if !side.two { SideButton(side: side) }
             Button(action: toggle) { Image(systemName: "info.circle") }.buttonStyle(Round(on: info)).help("Group details").accessibilityLabel("Group details").accessibilityValue(info ? "Open" : "Closed")
+            More(chat: room.put(["messages": .null]), room: true, last: room.messages.list.last { $0.author.str != "you" && $0.status.str == "done" && $0.text.has }?.text.str, side: side)
             if side.two { SideButton(side: side) }
         }
     }
@@ -279,13 +282,13 @@ private struct RoomSpeech: View {
     private var wide: Bool { let t = b.m.text.str, signs: [String] = ["|--", "| --", "|:-", "| :-", "$$", "\\["]; return b.m.kind.str == "final" || signs.contains { (s: String) -> Bool in t.contains(s) } }
     var body: some View {
         let ai = b.m.author.str
-        if ai == "you" { Speech(you: true, first: b.first) { Yours(text: b.m.text.str, tail: b.last) } }
+        if ai == "you" { Speech(you: true, first: b.first) { Handled(text: b.m.text.str, message: b.m) { Yours(text: b.m.text.str, tail: b.last) } } }
         else {
             let said = typing || b.m.text.has, after = RoomAfter(m: b.m, facts: facts, taps: b.taps, keep: keep, onApply: onApply)
             VStack(alignment: .leading, spacing: 0) {
                 Speech(ai: ai, first: b.first, face: b.last, wide: wide) {
                     if b.first { (Text(Words.name(ai)).fontWeight(.semibold) + Text(role.isEmpty ? "" : " " + role).foregroundStyle(Look.ink2)).font(.system(size: 12.5)).padding(.leading, 14) }
-                    if said { bubble(ai) } else { after }
+                    if said { Handled(text: b.m.text.str, ai: ai, message: b.m, shift: b.taps.isEmpty ? 0 : 22) { bubble(ai) }; Opinions(list: b.m.opinions.list, open: { Store.shared.go($0) }) } else { after }
                 }
                 if said { after.frame(maxWidth: wide ? .infinity : 560, alignment: .leading).padding(.leading, 38) }
             }
@@ -424,7 +427,7 @@ private struct RoomFoot: View {
 
 // ---- What a group is made of ----
 /// Picks one of the members. More than four names don't fit side by side.
-private struct OneOf: View {
+struct OneOf: View {
     let label: String, ais: [String], value: String; var faces = false, fill = false; let pick: (String) -> Void
     var body: some View {
         if ais.count > 4 { Pop(label, value, ais.map { (id: $0, name: Words.name($0)) }, pick: pick) }

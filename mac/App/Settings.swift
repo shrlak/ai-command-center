@@ -3,11 +3,11 @@ import AppKit
 import SwiftUI
 
 private enum SettingsTab: String, CaseIterable, Identifiable {
-    case general, widget, notifications, ais, skills, sync, github, cloudflare, updates
+    case general, widget, notifications, ais, skills, snippets, sync, github, cloudflare, updates
     var id: String { rawValue }
     var name: String { switch self { case .ais: "AIs"; case .github: "GitHub"; default: rawValue.capitalized } }
-    var title: String { self == .skills ? "Skills and connectors" : name }
-    var symbol: String { switch self { case .general: "slider.horizontal.3"; case .widget: "macwindow"; case .notifications: "bell"; case .skills: "sparkles"; case .sync: "arrow.triangle.2.circlepath"; default: "arrow.down.circle" } }
+    var title: String { self == .skills ? "Skills and connectors" : self == .snippets ? "Snippets and labels" : name }
+    var symbol: String { switch self { case .general: "slider.horizontal.3"; case .widget: "macwindow"; case .notifications: "bell"; case .skills: "sparkles"; case .snippets: "text.quote"; case .sync: "arrow.triangle.2.circlepath"; default: "arrow.down.circle" } }
 }
 
 struct SettingsPage: View {
@@ -29,6 +29,7 @@ struct SettingsPage: View {
         case .notifications: NotifyPane()
         case .ais: AIsPane()
         case .skills: ExtrasPane()
+        case .snippets: VStack(alignment: .leading, spacing: 24) { SnippetList(); LabelList() }
         case .sync: SyncPane()
         case .github: GithubPane()
         case .cloudflare: CloudflarePane()
@@ -39,7 +40,7 @@ struct SettingsPage: View {
     // ---- The bar ----
     private var bar: some View {
         Group {
-            if room > 740 { tabs } else { ScrollViewReader { r in ScrollView(.horizontal) { tabs.padding(.horizontal, 12) }.scrollIndicators(.hidden).onChange(of: pane, initial: true) { r.scrollTo(pane.id, anchor: .center) } } }
+            if room > 820 { tabs } else { ScrollViewReader { r in ScrollView(.horizontal) { tabs.padding(.horizontal, 12) }.scrollIndicators(.hidden).onChange(of: pane, initial: true) { r.scrollTo(pane.id, anchor: .center) } } }
         }.frame(maxWidth: .infinity).padding(.top, 4).padding(.bottom, 8)
     }
     private var tabs: some View {
@@ -89,6 +90,7 @@ private struct GeneralPane: View {
                 Setting("Appearance") { Segments("Appearance", look ?? appearance, [Choice("auto", "Auto"), Choice("light", "Light"), Choice("dark", "Dark")]) { show($0) } }
                 Setting("Open at login", "Starts with your Mac, so the widget is always there") { Switch("Open at login", login) { System.shared.openAtLogin = $0; login = System.shared.openAtLogin } }
                 QuickKeys()
+                TidyUp()
                 Setting("Find chats with Spotlight", "⌘Space also finds your chats and groups, by title, project and last message") { Switch("Find chats with Spotlight", Spotlight.shared.on) { Spotlight.shared.turn($0) } }
             }
             Inset("Your data", foot: "Chats, settings and tokens stay in that folder. What you write goes to the AIs in that chat or group, through their own apps, signed in as you.") { Setting("Stored on this computer only", s.dataDir.str).textSelection(.enabled) }
@@ -97,6 +99,21 @@ private struct GeneralPane: View {
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in login = System.shared.openAtLogin }
     }
     private func show(_ v: String) { look = v; Task { let ok = await store.attempt { try await API.call("settings", ["ui": ["appearance": v]]) }; if !ok { look = nil } } }
+}
+/// Chats that have been quiet for long go to Done by themselves, if you want that.
+private struct TidyUp: View {
+    @Environment(Store.self) private var store
+    @State private var feed = Feed("settings", "tidy")
+    private static let days: [(id: String, name: String)] = [(id: "0", name: "Off"), (id: "14", name: "After 2 weeks"), (id: "30", name: "After 30 days"), (id: "90", name: "After 90 days")]
+    var body: some View {
+        let now = store.settings.tidy.int, last = feed.data?.last ?? .null, n = last["count"].int
+        Setting("Tidy up quiet chats", now == 0 ? "Moves chats where nothing happens any more to Done. Pinned, labeled, starred and unread ones stay" : last.has && n > 0 ? "\(Words.plural(n, "chat")) moved to Done \(last.at.date.map { Words.ago($0) } ?? "")" : "Pinned, labeled, starred and unread chats stay where they are") {
+            HStack(spacing: 10) {
+                if last.has, n > 0 { Button("Undo") { store.call("tidy/undo", ["at": last.at.any]) }.buttonStyle(.wordy) }
+                Pop("Tidy up quiet chats", "\(now)", TidyUp.days) { store.set(["tidy": Int($0) ?? 0]) }
+            }
+        }.task { await feed.follow("tidy") }
+    }
 }
 /// Asking from any app. macOS or another app may already use the keys, and then this says so.
 private struct QuickKeys: View {

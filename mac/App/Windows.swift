@@ -6,7 +6,7 @@ extension Notification.Name { static let apart = Notification.Name("apart") }
 extension Route {
     /// "chats/…" or "groups/…" for one chat or one group, nil for every other page.
     var spot: String? {
-        guard section == .chats || section == .groups, let id, !id.isEmpty, id != "new", id != "scheduled" else { return nil }
+        guard section == .chats || section == .groups, let id, !id.isEmpty, !Route.pages.contains(id) else { return nil }
         return "\(section.rawValue)/\(id)"
     }
     init?(spot: String) {
@@ -169,6 +169,7 @@ private struct ApartView: View {
         ZStack { talk(r).id(r.spot) }
             .frame(maxWidth: .infinity, maxHeight: .infinity).background { Look.pane.ignoresSafeArea() }
             .overlay(alignment: .bottom) { if here { Toasts() } }
+            .overlay(alignment: .top) { if here { AloudBar().padding(.top, 72) } }
             .sheet(item: Binding<Picture?> { here ? store.picture : nil } set: { store.picture = $0 }) { p in PictureView(path: p.id) }
             // Links to other pages lead to the main window.
             .onChange(of: store.route) { if Windows.shared.front === a { Main.shared?.open(nil) } }

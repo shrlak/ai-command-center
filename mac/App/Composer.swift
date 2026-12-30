@@ -57,13 +57,22 @@ struct Composer<Tools: View>: View {
     @State private var focus = 0
     @State private var loaded: String?
     @State private var taken: String?
+    /// A snippet with blanks was put in, and Tab goes through them.
+    @State private var filling = false
     private struct At { let sign: Character, word: String, range: NSRange; var pick = 0 }
-    private struct Match: Identifiable { let name: String, about: String, ais: [String]; var id: String { name } }
+    /// words: the text of a snippet. It takes the place of its name.
+    private struct Match: Identifiable { let name: String, about: String, ais: [String]; var words: String?, key: JSON = .null; var id: String { (words == nil ? "" : "snippet ") + name } }
     @State private var box = Box()
 
     private var matches: [Match] {
         guard let at else { return [] }
-        return at.sign == "/" ? Skills.find(skills, at.word).map { Match(name: $0.name, about: $0.about, ais: $0.ais) } : ais.filter { Words.name($0).lowercased().hasPrefix(at.word.lowercased()) }.map { Match(name: Words.name($0), about: "answers alone", ais: [$0]) }
+        return at.sign == "/" ? snippets(at.word) + Skills.find(skills, at.word).map { Match(name: $0.name, about: $0.about, ais: $0.ais) } : ais.filter { Words.name($0).lowercased().hasPrefix(at.word.lowercased()) }.map { Match(name: Words.name($0), about: "answers alone", ais: [$0]) }
+    }
+    /// Your own words come before the skills.
+    private func snippets(_ word: String) -> [Match] {
+        let all = Shelf.shared.snippets.data?.list ?? []; guard !all.isEmpty else { return [] }
+        let about = Dictionary(all.map { ($0.name.str, $0) }, uniquingKeysWith: { a, _ in a })
+        return Skills.find(all.map { Skill(name: $0.name.str, about: String($0.text.str.prefix(200)).split(whereSeparator: \.isWhitespace).joined(separator: " "), ais: []) }, word).map { s in Match(name: s.name, about: s.about, ais: [], words: about[s.name]?.text.str, key: about[s.name]?["id"] ?? .null) }
     }
     var body: some View {
         let empty = text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && (tray?.files.isEmpty ?? true), drop = files && area?.over == true
@@ -85,6 +94,7 @@ struct Composer<Tools: View>: View {
         .modifier(InArea(draft: files ? draft : nil))
         .onAppear { load(); if autofocus { focus += 1 } }.onChange(of: draft) { load() }
         .onReceive(NotificationCenter.default.publisher(for: .attach)) { n in if files, n.object as? String == draft, let u = n.userInfo?["files"] as? [URL] { tray?.add(u); focus += 1 } }
+        .onReceive(NotificationCenter.default.publisher(for: .write)) { n in if n.object as? String == draft { focus += 1 } }
         .onReceive(NotificationCenter.default.publisher(for: .drafted)) { n in
             guard n.object as? String == draft, n.userInfo?["by"] as? ObjectIdentifier != ObjectIdentifier(box), !busy else { return }
             let t = Drafts.shared.text(draft); if t != text { taken = t; text = t }
@@ -95,19 +105,25 @@ struct Composer<Tools: View>: View {
 
     private var menu: some View {
         ScrollViewReader { s in ScrollView { VStack(spacing: 0) { ForEach(Array(matches.enumerated()), id: \.element.id) { i, m in
-            Button { take(m) } label: { HStack(spacing: 10) { HStack(spacing: -7) { ForEach(m.ais, id: \.self) { Avatar(ai: $0, size: 24) } }; VStack(alignment: .leading, spacing: 1) { Text(m.name).fontWeight(.semibold); if !m.about.isEmpty { Text(m.about).font(.system(size: 12)).quiet().lineLimit(1) } }; Spacer(minLength: 0) }.padding(.horizontal, 12).padding(.vertical, 7) }
+            Button { take(m) } label: { HStack(spacing: 10) { if m.words != nil { Image(systemName: "text.quote").font(.system(size: 13, weight: .medium)).foregroundStyle(Look.ink2).frame(width: 24, height: 24) } else { HStack(spacing: -7) { ForEach(m.ais, id: \.self) { Avatar(ai: $0, size: 24) } } }; VStack(alignment: .leading, spacing: 1) { Text(m.name).fontWeight(.semibold); if !m.about.isEmpty { Text(m.about).font(.system(size: 12)).quiet().lineLimit(1) } }; Spacer(minLength: 0) }.padding(.horizontal, 12).padding(.vertical, 7) }
                 .buttonStyle(RowStyle(chosen: i == at?.pick, radius: 12)).id(i)
         } }.padding(6) }.onChange(of: at?.pick) { _, n in s.scrollTo(n) } }
-            .frame(height: min(300, CGFloat(matches.count) * 46 + 12)).background { RoundedRectangle(cornerRadius: 18, style: .continuous).fill(Look.face1).shadow(color: .black.opacity(0.2), radius: 18, y: 8) }.accessibilityLabel(at?.sign == "/" ? "Use a skill" : "Ask only one AI")
+            .frame(height: min(300, CGFloat(matches.count) * 46 + 12)).background { RoundedRectangle(cornerRadius: 18, style: .continuous).fill(Look.face1).shadow(color: .black.opacity(0.2), radius: 18, y: 8) }.accessibilityLabel(at?.sign == "/" ? "Use a snippet or a skill" : "Ask only one AI")
     }
     /// After every letter: is there a word after “@” or “/” right before the cursor?
     private func typed(_ caret: Int) {
         error = nil
         let before = (text as NSString).substring(to: min(caret, (text as NSString).length))
-        guard let m = before.firstMatch(of: /(?:^|\s)([@\/])([\w:.\-]*)$/), m.1 == "/" ? !skills.isEmpty : ais.count > 1 else { at = nil; return }
+        guard let m = before.firstMatch(of: /(?:^|\s)([@\/])([\w:.\-]*)$/), m.1 == "/" ? !skills.isEmpty || !(Shelf.shared.snippets.data?.list ?? []).isEmpty : ais.count > 1 else { at = nil; return }
         let n = (String(m.2) as NSString).length; at = At(sign: Character(String(m.1)), word: String(m.2), range: NSRange(location: caret - n - 1, length: n + 1))
     }
-    private func take(_ m: Match) { guard let a = at else { return }; box.replace(a.range, with: "\(a.sign)\(m.name) "); at = nil; focus += 1 }
+    private func take(_ m: Match) {
+        guard let a = at else { return }; at = nil
+        guard let words = m.words else { box.replace(a.range, with: "\(a.sign)\(m.name) "); focus += 1; return }
+        // The first blank is marked right away, so you just write.
+        box.replace(a.range, with: words); at = nil; focus += 1; Store.shared.call("snippets/used", ["id": m.key.any])
+        if let r = Blanks.next(words, after: 0) { box.mark(NSRange(location: a.range.location + r.location, length: r.length)); filling = true }
+    }
     private func key(_ k: TypeBox.Key) -> Bool {
         if !matches.isEmpty, var a = at {
             switch k {
@@ -117,6 +133,8 @@ struct Composer<Tools: View>: View {
             }
         }
         if k == .send { Task { await send() }; return true }
+        // Tab goes to the next blank of a snippet.
+        if k == .tab, filling, let v = box.view, let r = Blanks.next(v.string, after: NSMaxRange(v.selectedRange())), r != v.selectedRange() { box.mark(r); return true }
         return false
     }
     private func send() async {
@@ -129,7 +147,7 @@ struct Composer<Tools: View>: View {
         if tray.busy { error = "The files are still being added. Send again in a moment."; return }
         if tray.files.contains(where: { $0.error != nil }) { error = "Remove the file that couldn’t be added first."; return }
         if tray.files.count > 20 { error = "A message takes up to 20 files. Remove some first."; return }
-        let with = tray.take(); busy = true; text = ""; box.empty(); at = nil
+        let with = tray.take(); busy = true; text = ""; box.empty(); at = nil; filling = false
         do { try await onSend(t, with.compactMap(\.path)) }
         catch {
             tray.back(with)
@@ -154,6 +172,7 @@ struct SendStyle: ButtonStyle {
 
 /// Lets the menu put a word where the cursor is.
 final class Box { weak var view: NSTextView?; func replace(_ r: NSRange, with s: String) { guard let v = view, NSMaxRange(r) <= (v.string as NSString).length else { return }; v.insertText(s, replacementRange: r) }
+    func mark(_ r: NSRange) { guard let v = view, NSMaxRange(r) <= (v.string as NSString).length else { return }; v.setSelectedRange(r); v.scrollRangeToVisible(r) }
     /// At once, so the next key you press already starts a new message.
     func empty() { view?.string = ""; view?.undoManager?.removeAllActions(); view?.needsDisplay = true }
 }

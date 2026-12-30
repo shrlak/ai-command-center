@@ -20,6 +20,8 @@ struct Route: Equatable {
         self.init(s, parts.count > 1 ? parts[1] : nil, Dictionary((c.queryItems ?? []).map { ($0.name, $0.value ?? "") }, uniquingKeysWith: { $1 }))
     }
     var hash: String { "#/\(section.rawValue)" + (id.map { "/" + ($0.addingPercentEncoding(withAllowedCharacters: .alphanumerics.union(.init(charactersIn: "-._~"))) ?? $0) } ?? "") }
+    /// These stand where the id of a chat or a group does, but are pages of their own.
+    static let pages: Set<String> = ["new", "queue", "scheduled", "saved", "starred", "cards"]
     static func chat(_ id: String) -> Route { Route(.chats, id) }
     static func group(_ id: String) -> Route { Route(.groups, id) }
 }
@@ -31,6 +33,8 @@ struct Picture: Identifiable { let id: String }
     static let shared = Store()
     static let order = ["claude", "chatgpt", "gemini", "grok"]
 
+    /// The window for jumping anywhere is open.
+    var jumping = false
     var route = Route() {
         didSet {
             guard route != oldValue else { return }
@@ -95,7 +99,7 @@ struct Picture: Identifiable { let id: String }
     func set(_ patch: [String: Any]) { call("settings", patch) }
 
     func begin() {
-        Bus.shared.connect()
+        Bus.shared.connect(); Shelf.shared.begin()
         Task { await state.follow("state") }; Task { await live.follow("live") }; Task { await updates.follow("updates") }
         Task { await machine() }
         _ = Bus.shared.listen { [self] e in

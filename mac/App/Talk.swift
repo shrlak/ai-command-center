@@ -30,7 +30,7 @@ struct Speech<Content: View>: View {
             if you { Spacer(minLength: 60) } else { ZStack { if let ai, face { Avatar(ai: ai, size: 30).transition(.scale(scale: 0.4).combined(with: .opacity)) } }.frame(width: 30, height: 30).accessibilityHidden(true) }
             VStack(alignment: you ? .trailing : .leading, spacing: 4) { content }.frame(maxWidth: wide ? .infinity : you ? 520 : 560, alignment: you ? .trailing : .leading)
                 .accessibilityElement(children: .contain).accessibilityLabel(you ? "You" : ai.map(Words.name) ?? "")
-            if !you, !wide { Spacer(minLength: 40) }
+            if !you { Spacer(minLength: wide ? 34 : 40) }
         }.padding(.top, first ? 14 : 2).frame(maxWidth: .infinity, alignment: you ? .trailing : .leading)
     }
 }
@@ -131,7 +131,6 @@ struct Keep<More: View>: View {
     @State private var issue = false
     /// The first heading of the answer says best what it's about.
     static func title(of text: String, _ other: String) -> String { let h = text.firstMatch(of: /(?m)^#{1,3}\s+(.+)$/).map { String($0.1) }; return String((h ?? (other.isEmpty ? "Answer" : other)).replacing(/[*_`#]/, with: "").trimmingCharacters(in: .whitespaces).prefix(100)) }
-    static func fileName(_ title: String) -> String { let t = String(title.replacing(/[\/\\:*?"<>|]+/, with: " ").replacing(/\s+/, with: " ").trimmingCharacters(in: .whitespaces).prefix(80)); return (t.isEmpty ? "Answer" : t) + ".md" }
     var body: some View {
         let name = Keep.title(of: text, title)
         Wrap(gap: small ? 0 : 8) {
@@ -143,13 +142,10 @@ struct Keep<More: View>: View {
     }
     private struct Look2: ViewModifier { let small: Bool; func body(content: Content) -> some View { if small { content.buttonStyle(Round(size: 28)) } else { content.buttonStyle(.pill) } } }
     private func button(_ label: String, _ icon: String, _ run: @escaping () -> Void) -> some View { Button(action: run) { if small { Image(systemName: icon) } else { Label(label, systemImage: icon).labelStyle(Tight()) } }.modifier(Look2(small: small)).help(label).accessibilityLabel(label) }
-    private func save(_ name: String) {
-        let p = NSSavePanel(); p.nameFieldStringValue = Keep.fileName(name); p.allowedContentTypes = [.init(filenameExtension: "md") ?? .plainText, .plainText]; p.isExtensionHidden = false
-        p.begin { r in guard r == .OK, let u = p.url else { return }; do { try text.write(to: u, atomically: true, encoding: .utf8); Store.shared.toast("Saved as “\(u.lastPathComponent)”.") } catch { Store.shared.toast(error.localizedDescription) } }
-    }
+    private func save(_ name: String) { Save.text(Save.name(name, "md"), text) }
 }
 extension Keep where More == EmptyView { init(text: String, title: String, repo: String? = nil, small: Bool = false) { self.init(text: text, title: title, repo: repo, small: small) { EmptyView() } } }
-private struct NewIssue: View {
+struct NewIssue: View {
     @State var title: String
     @State var text: String
     let repo: String?
@@ -275,7 +271,8 @@ struct HeadName<Face: View>: View {
 /// A message you send from here shows at once, and arrives a second time through the tool's own session file.
 /// This decides which of a turn's texts are in the chat already, so nothing appears twice or gets lost. The engine's turns.js has the same rules.
 enum Turns {
-    struct Item: Identifiable, Equatable { let id: String; var role = "", text = "", ts: Date?, seq: Int?, turn = JSON.null, sent = false, begun = false; fileprivate var at = 0.0 }
+    /// row: the message as the engine sent it, with its star and what others think of it.
+    struct Item: Identifiable, Equatable { let id: String; var role = "", text = "", ts: Date?, seq: Int?, turn = JSON.null, row = JSON.null, sent = false, begun = false; fileprivate var at = 0.0 }
     private static func bare(_ s: String) -> String { s.filter { !$0.isWhitespace } }
     struct Placed { let you: JSON?, replies: [JSON], echo: [JSON], left: [String], at: Double }
     static func place(_ turn: JSON, _ messages: [JSON]) -> Placed {
@@ -304,7 +301,7 @@ enum Turns {
             for (i, text) in p.left.enumerated() { out.append(Item(id: "t\(id)-\(p.replies.count + i)", role: "assistant", text: text, at: end)) }
             if t.state.str != "done" { out.append(Item(id: "n\(id)", turn: t, sent: p.you != nil, begun: !p.replies.isEmpty, at: end)) }
         }
-        let chat = messages.filter { !hidden.contains($0.seq.int) }.map { m in Item(id: keys[m.seq.int] ?? "m\(m.seq.int)", role: m.role.str, text: m.text.str, ts: m.ts.date, seq: m.seq.int, at: m.seq.double ?? 0) }
+        let chat = messages.filter { !hidden.contains($0.seq.int) }.map { m in Item(id: keys[m.seq.int] ?? "m\(m.seq.int)", role: m.role.str, text: m.text.str, ts: m.ts.date, seq: m.seq.int, row: m, at: m.seq.double ?? 0) }
         // Equals keep their order, so a turn's own texts follow the message they belong to.
         return (chat + out).enumerated().sorted { $0.element.at == $1.element.at ? $0.offset < $1.offset : $0.element.at < $1.element.at }.map(\.element)
     }

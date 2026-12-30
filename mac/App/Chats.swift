@@ -35,6 +35,8 @@ struct ChatsPage: View {
     @State private var show = Chosen.show
     @State private var kind = Chosen.kind
     @State private var ai = ""
+    @State private var label = ""
+    @State private var wanted: Wanted?
     @State private var search = ""
     @State private var find = ""
     @State private var limit = ChatsPage.first
@@ -45,10 +47,10 @@ struct ChatsPage: View {
     @State private var last: Answer?
 
     private var by: String { ["time", "ai"].contains(chosenBy) ? chosenBy : "repo" }
-    private var filtered: Bool { !show.isEmpty || !ai.isEmpty || !kind.isEmpty || !find.isEmpty }
+    private var filtered: Bool { !show.isEmpty || !ai.isEmpty || !kind.isEmpty || !label.isEmpty || !find.isEmpty }
     private var ask: Ask {
         func given(_ s: String) -> String? { s.isEmpty ? nil : s }
-        var q: [String: String?] = ["by": by == "repo" ? "repo" : nil, "status": given(show), "provider": given(ai), "kind": given(kind), "search": given(find)]
+        var q: [String: String?] = ["by": by == "repo" ? "repo" : nil, "status": given(show), "provider": given(ai), "kind": given(kind), "label": given(label), "search": given(find)]
         let filter = API.path("chats", q)
         q["limit"] = String(limit)
         if by == "repo", !opened.isEmpty { q["open"] = opened.sorted { $0.key < $1.key }.map { "\($0.key)\t\($0.value)" }.joined(separator: "\n") }
@@ -68,7 +70,8 @@ struct ChatsPage: View {
             // “Your turn” on Home and the capsule lead here with a choice. It counts once, and then the choice is yours again.
             .onChange(of: store.route.query["show"], initial: true) { if store.route.section == .chats, let q = store.route.query["show"] { show = q; store.route.query["show"] = nil } }
             .onChange(of: store.route.query["kind"], initial: true) { if store.route.section == .chats, let k = store.route.query["kind"] { kind = k; store.route.query["kind"] = nil } }
-            .onReceive(NotificationCenter.default.publisher(for: .find)) { _ in focus += 1 }
+            .onChange(of: store.route.query["label"], initial: true) { if store.route.section == .chats, let l = store.route.query["label"] { label = l; store.route.query["label"] = nil } }
+            .onReceive(NotificationCenter.default.publisher(for: .find)) { _ in focus += 1 }.sheet(item: $wanted) { WantedSheet(w: $0) }
     }
     private func take() {
         guard let d = feed.data else { return }
@@ -104,7 +107,7 @@ struct ChatsPage: View {
                 SearchField(placeholder: "Search every message", text: $search, focus: focus).padding(.leading, 12).padding(.trailing, 8).padding(.bottom, 10)
                 ScrollView {
                     VStack(alignment: .leading, spacing: 0) {
-                        VStack(alignment: .leading, spacing: 10) { states; who }.padding(.leading, 12).padding(.trailing, 8).padding(.bottom, 10).id("top")
+                        VStack(alignment: .leading, spacing: 10) { states; who; shelf }.padding(.leading, 12).padding(.trailing, 8).padding(.bottom, 10).id("top")
                         content(s, scroll)
                     }.padding(.bottom, 20)
                 }.scrollContentBackground(.hidden)
@@ -137,6 +140,17 @@ struct ChatsPage: View {
                     .foregroundStyle(on ? Look.blueText : Look.ink).frame(maxWidth: .infinity).padding(.top, 7).padding(.bottom, 6).background(on ? Look.blue.opacity(0.15) : Color.clear, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
             }.buttonStyle(RowStyle(radius: 14)).accessibilityLabel(Words.name(a)).accessibilityAddTraits(on ? .isSelected : [])
         } }.accessibilityElement(children: .contain).accessibilityLabel("Only one AI")
+    }
+    /// What you've kept and your labels. Nothing stands here until there's something.
+    @ViewBuilder private var shelf: some View {
+        let n = Shelf.shared.stars, due = Shelf.shared.due, decks = Shelf.shared.decks, page = store.route.section == .chats ? store.route.id : nil
+        if n > 0 || decks > 0 || !Shelf.shared.all.isEmpty {
+            Wrap(gap: 6) {
+                if n > 0 { Chip(name: "Starred", icon: "star.fill", tint: Color(0xf0a30a), on: page == "starred") { store.go(.chats, page == "starred" ? nil : "starred") } }
+                if decks > 0 { Chip(name: due > 0 ? "\(due) to learn" : "Flashcards", icon: "rectangle.on.rectangle.angled", tint: Look.ink2, on: page == "cards") { store.go(.chats, page == "cards" ? nil : "cards") } }
+                ForEach(Shelf.shared.all) { l in let id = "\(l["id"].any)"; Chip(name: l.name.str, tint: Tint.of(l.color.str), on: label == id) { label = label == id ? "" : id } }
+            }
+        }
     }
     @ViewBuilder private func content(_ s: SidesState, _ scroll: ScrollViewProxy) -> some View {
         if let e = feed.error { Failed(error: e, retry: feed.load).padding(.horizontal, 18) }
@@ -184,7 +198,7 @@ struct ChatsPage: View {
         switch e {
         case .app(let name): Text(name).font(.system(size: 12.5, weight: .semibold)).quiet().padding(.horizontal, 12).padding(.top, 14).padding(.bottom, 6).accessibilityAddTraits(.isHeader)
         case .place(let g, let count): PlaceName(g: g, count: count)
-        case .chat(let c, let next): ChatRow(c: c, s: s).onAppear { if let next { more(next) } }
+        case .chat(let c, let next): ChatRow(c: c, s: s) { wanted = Wanted(page: $0, chat: c) }.onAppear { if let next { more(next) } }
         case .more(let next, let have, let total): wide("Show more (\(have) of \(total))") { more(next, asked: true) }.onAppear { more(next) }
         case .all(let g, let open, let count):
             let title: String = open ? "Show fewer" : "Show all \(count)"
@@ -204,6 +218,7 @@ struct ChatsPage: View {
     // ---- Nothing there ----
     private var why: String {
         if !find.isEmpty { return "No chat contains “\(find)”." }
+        if !label.isEmpty, show.isEmpty, ai.isEmpty, kind.isEmpty { return "No chat has this label yet. Right-click one to give it the label." }
         switch show {
         case "waiting": return "No chat is waiting for you."
         case "working": return "Nothing is running right now."
@@ -215,7 +230,7 @@ struct ChatsPage: View {
         VStack(alignment: .leading, spacing: 8) {
             Text(why).quiet().fixedSize(horizontal: false, vertical: true)
             if ai == "duet" || kind == "regular", show.isEmpty, find.isEmpty { Button(ai == "duet" ? "Set it up" : "Bring them in") { store.go(.settings, "sync", ai.isEmpty ? [:] : ["ai": ai]) }.buttonStyle(.wordy) }
-            Button("Show all chats") { search = ""; find = ""; ai = ""; kind = ""; show = "" }.buttonStyle(.wordy)
+            Button("Show all chats") { search = ""; find = ""; ai = ""; kind = ""; label = ""; show = "" }.buttonStyle(.wordy)
         }.padding(.horizontal, 18).padding(.vertical, 8)
     }
     private var unconnected: some View {
@@ -279,7 +294,7 @@ private enum Short {
     }
 }
 private struct ChatRow: View {
-    let c: JSON, s: SidesState
+    let c: JSON, s: SidesState; let want: (More.Page) -> Void
     private var text: String {
         if c.status.str == "working" { return c.tasks.has ? "\(c.tasks.done.int) of \(c.tasks.total.int) steps done" : "Working" }
         if c.again.has { return Pause.line(c.again) }
@@ -288,7 +303,7 @@ private struct ChatRow: View {
     var body: some View {
         let face = Words.face(c), home = Words.home(c), working = c.status.str == "working", done = c.status.str == "done", text = self.text, route = Route.chat(c["id"].str)
         let draft: String? = s.isCurrent(route) || s.isBeside(route) ? nil : Drafts.shared.line("chat-\(c["id"].str)")
-        Row(s: s, route: route, title: c.title.str, who: Words.sources[c.source.str] ?? Words.name(c.provider.str), rest: home.isEmpty ? "" : ", \(home)", said: (draft.map { "Draft: \($0). " } ?? "") + (done ? "Done. \(text)" : text), at: c.updatedAt.date, new: c.unread.isTrue, linked: c.linked.isTrue, glow: Look.ai(face)) { Avatar(ai: face, size: 38) } below: { on in
+        Row(s: s, route: route, title: c.title.str, who: Words.sources[c.source.str] ?? Words.name(c.provider.str), rest: home.isEmpty ? "" : ", \(home)", said: (draft.map { "Draft: \($0). " } ?? "") + (done ? "Done. \(text)" : text), at: c.updatedAt.date, new: c.unread.isTrue, linked: c.linked.isTrue, glow: Look.ai(face), chat: c, want: want) { Avatar(ai: face, size: 38) } below: { on in
             // Every row is two lines high, so the list doesn't jump while you scroll through thousands of them.
             if let draft, !working { DraftLine(text: draft).lineLimit(2, reservesSpace: true) }
             else if working { HStack(alignment: .top, spacing: 6) { Dots(ai: on ? "mac" : face).padding(.top, 2); Text(text) }.lineLimit(2, reservesSpace: true) }
@@ -299,20 +314,20 @@ private struct ChatRow: View {
 /// A face, a title with a time at its end, where it's from, and what was said last. It opens on the side you're in, and you can drag it onto one.
 private struct Row<Face: View, Below: View>: View {
     let s: SidesState, route: Route, title: String, who: String, rest: String, said: String
-    var at: Date?, note = "", new = false, linked = false, glow = Color.clear
+    var at: Date?, note = "", new = false, linked = false, glow = Color.clear, chat = JSON.null, want: (More.Page) -> Void = { _ in }
     @ViewBuilder let face: Face
     @ViewBuilder let below: (Bool) -> Below
     var body: some View {
         let on = s.isCurrent(route), beside = s.isBeside(route)
         Button { s.open(route) } label: { inside(on) }.buttonStyle(Sided(current: on, beside: beside))
-            .accessibilityLabel(spoken(beside)).accessibilityAddTraits(on ? .isSelected : []).modifier(Dragged(on: s.wide, hash: route.hash, title: title)).lit(at, on ? Color.clear : glow)
+            .accessibilityLabel(spoken(beside)).accessibilityAddTraits(on ? .isSelected : []).modifier(Dragged(on: s.wide, hash: route.hash, title: title, chat: chat, want: want)).lit(at, on ? Color.clear : glow)
     }
     private func inside(_ on: Bool) -> some View {
         let ink: Color = on ? .white : Look.ink, soft: Color = on ? .white : Look.ink2
         return HStack(spacing: 11) {
             face
             VStack(alignment: .leading, spacing: 1) {
-                HStack(alignment: .firstTextBaseline, spacing: 8) { Text(title).fontWeight(.semibold).lineLimit(1).foregroundStyle(ink); if linked { Image(systemName: "arrow.left.arrow.right").font(.system(size: 9.5, weight: .bold)).help("Connected both ways. What you write here goes into the real chat at chatgpt.com.") }; Spacer(minLength: 0); end.font(.system(size: 12)).monospacedDigit().lineLimit(1).fixedSize() }
+                HStack(alignment: .firstTextBaseline, spacing: 8) { Text(title).fontWeight(.semibold).lineLimit(1).foregroundStyle(ink); LabelDots(ids: chat.labels.list); if linked { Image(systemName: "arrow.left.arrow.right").font(.system(size: 9.5, weight: .bold)).help("Connected both ways. What you write here goes into the real chat at chatgpt.com.") }; Spacer(minLength: 0); Bell(at: chat.remind, on: on); end.font(.system(size: 12)).monospacedDigit().lineLimit(1).fixedSize() }
                 (Text(who).fontWeight(.medium).foregroundStyle(ink) + Text(rest)).font(.system(size: 11.5)).lineLimit(1)
                 below(on).font(.system(size: 12.5)).multilineTextAlignment(.leading)
             }.foregroundStyle(soft).frame(maxWidth: .infinity, alignment: .leading)
@@ -321,14 +336,14 @@ private struct Row<Face: View, Below: View>: View {
     }
     @ViewBuilder private var end: some View { if let at { TimelineView(.everyMinute) { _ in Text(Words.ago(at)) } } else if !note.isEmpty { Text(note) } }
     private func spoken(_ beside: Bool) -> String {
-        let parts: [String] = [title, at == nil ? note : Words.ago(at), who + rest, beside ? "Open on the other side" : "", new ? "New" : "", linked ? "Connected both ways" : "", said]
+        let parts: [String] = [title, at == nil ? note : Words.ago(at), who + rest, beside ? "Open on the other side" : "", new ? "New" : "", linked ? "Connected both ways" : "", LabelDots.names(chat.labels.list), chat.remind.at.date.map { "Reminder \(Words.atTime($0))" } ?? "", said]
         return parts.filter { !$0.isEmpty }.joined(separator: ", ")
     }
 }
 /// A row can be dragged onto a side, and a right click opens it in a window of its own.
 struct Dragged: ViewModifier {
-    let on: Bool, hash: String, title: String
-    func body(content: Content) -> some View { row(content).contextMenu { OpenApart(hash: hash) } }
+    let on: Bool, hash: String, title: String; var chat = JSON.null, room = false, want: (More.Page) -> Void = { _ in }
+    func body(content: Content) -> some View { row(content).contextMenu { if chat.has { RowItems(c: chat, room: room, show: want) }; OpenApart(hash: hash) } }
     @ViewBuilder private func row(_ content: Content) -> some View {
         if on { content.draggable(hash) { Text(title).fontWeight(.medium).lineLimit(1).foregroundStyle(Look.ink).padding(.horizontal, 14).padding(.vertical, 8).background(Look.face1, in: Capsule()) } } else { content }
     }

@@ -114,6 +114,7 @@ struct ChatView: View {
         .task(id: id) { await talk.follow(id) }.onChange(of: talk.feed.data, initial: true) { talk.take() }
         .task(id: knows) { await extras.follow(knows ? "extras" : nil) }.onChange(of: extras.data, initial: true) { skills = Skills.of(extras.data, [ai]) }
         .task(id: id) { await changed.follow(Changes.path(id, count: true)) }
+        .environment(\.spot, Spot(id: id, title: c.title.str, repo: c.repo.string, side: side))
         .sheet(isPresented: $linking) { Listen(id: id, ear: talk.d?.ear ?? .null) }
         .sheet(isPresented: $handing) { HandOver(chat: c) { to in side.open(.chat(to)) } }
     }
@@ -149,7 +150,7 @@ struct ChatView: View {
         ThreadHead(back: back, backName: "All chats") {
             if c.has {
                 let about: [String] = [Words.sources[c.source.str] ?? name, Words.home(c), c.branch.str, c.source.str == "chatgpt-export" ? Pick.readable(c.model.string) : ""].filter { !$0.isEmpty }
-                HeadName(title: c.title.str, text: about.joined(separator: ", ")) { if width > 400 { Avatar(ai: face, size: 38) } }
+                HStack(spacing: 10) { HeadName(title: c.title.str, text: about.joined(separator: ", ")) { if width > 400 { Avatar(ai: face, size: 38) } }; LabelDots(ids: c.labels.list, size: 11); Bell(at: c.remind) }
             } else { Color.clear.frame(height: 1) }
         } tools: {
             if c.has {
@@ -161,6 +162,7 @@ struct ChatView: View {
                 Button { store.call("chat/mark", ["id": id, "pinned": !pinned]) } label: { Image(systemName: pinned ? "pin.fill" : "pin") }.buttonStyle(Round(on: pinned)).help(pinned ? "Unpin chat" : "Pin chat").accessibilityLabel(pinned ? "Unpin chat" : "Pin chat").accessibilityAddTraits(pinned ? .isSelected : [])
                 if width > 620 { Button { mark(!done) } label: { Label(done ? "Not done" : "Mark as done", systemImage: "checkmark").labelStyle(Tight()) }.buttonStyle(.pill).fixedSize().padding(.leading, 4) }
                 else { Button { mark(!done) } label: { Image(systemName: "checkmark") }.buttonStyle(Round(on: done)).help(done ? "Not done" : "Mark as done").accessibilityLabel(done ? "Not done" : "Mark as done") }
+                More(chat: c, last: talk.messages.last { $0.role.str == "assistant" }?.text.string, side: side)
             }
             if side.two { SideButton(side: side) }
         }
@@ -239,8 +241,8 @@ struct ChatView: View {
         let t = r.item.turn
         if t.isNull {
             if let time = r.time { Stamp(text: Words.stamp(time)) }
-            if r.item.role == "user" { Speech(you: true, first: r.first) { Yours(text: r.item.text, tail: r.last) }.transition(.said(true)) }
-            else { Speech(ai: r.by, first: r.first, face: r.last, wide: ChatView.wide(r.item.text)) { Bubble(tail: r.last) { Markdown(text: r.item.text) } }.transition(.said(false)) }
+            if r.item.role == "user" { Speech(you: true, first: r.first) { Handled(text: r.item.text, message: r.item.row) { Yours(text: r.item.text, tail: r.last) } }.transition(.said(true)) }
+            else { Speech(ai: r.by, first: r.first, face: r.last, wide: ChatView.wide(r.item.text)) { Handled(text: r.item.text, ai: r.by, message: r.item.row) { Bubble(tail: r.last) { Markdown(text: r.item.text) } }; Opinions(list: r.item.row.opinions.list, open: side.open) }.transition(.said(false)) }
             if let read = r.read { Receipt(read: read) }
             if r.joins { joint(d) }
             if !r.steps.isEmpty { Did(steps: r.steps) }

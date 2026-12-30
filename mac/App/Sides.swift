@@ -32,7 +32,7 @@ import UniformTypeIdentifiers
     fileprivate var active: Half { right == nil ? .left : two ? on : .right }
 
     fileprivate static func spot(_ r: Route) -> String? {
-        guard r.section == .chats || r.section == .groups, let id = r.id, !id.isEmpty, id != "new", id != "scheduled" else { return nil }
+        guard r.section == .chats || r.section == .groups, let id = r.id, !id.isEmpty, !Route.pages.contains(id) else { return nil }
         return "\(r.section.rawValue)/\(id)"
     }
     fileprivate static func route(_ spot: String) -> Route? {
@@ -152,6 +152,8 @@ private struct Stage: View {
     /// What's there while no chat is open.
     private var start: Shown {
         let r = s.route
+        if s.section == .chats, r.id == "starred" { return Shown(id: "starred", half: .left, view: AnyView(StarsPage())) }
+        if s.section == .chats, r.id == "cards" { return Shown(id: "cards", half: .left, view: AnyView(CardsPage())) }
         guard s.section == .groups else { return Shown(id: "start", half: .left, view: AnyView(Empty(icon: Section.chats.symbol, title: "Pick a chat", text: "Every chat with every AI, in one list. A blue dot marks what you haven’t read yet."))) }
         if r.id == "scheduled" { return Shown(id: "scheduled", half: .left, view: AnyView(ScheduledPage())) }
         if r.id == "new" {

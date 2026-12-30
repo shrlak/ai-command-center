@@ -15,6 +15,9 @@ import WebKit
     @ObservationIgnored private var ready = false
     @ObservationIgnored private var busy = false
 
+    /// Some are still to be drawn.
+    var waiting: Bool { busy || !line.isEmpty }
+
     func shape(_ tex: String, _ block: Bool) -> Shape? {
         let k = (block ? "b" : "i") + tex
         if let s = shapes[k] { return s }
