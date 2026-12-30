@@ -1,0 +1,109 @@
+// Runs the iPhone app in a simulator against the engine with sample data: it adds itself with a code like a real phone, opens every page, and a picture of each is taken.
+// node mac/check/phone.mjs [page …]   Needs Xcode with an iOS simulator. DEVICE="iPhone SE" picks another one, NO_BUILD=1 takes the app that's there, OUT=folder says where the pictures go.
+import { execFileSync, spawn } from 'node:child_process';
+import { mkdirSync, mkdtempSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import readline from 'node:readline';
+
+const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+const ROOT = path.join(import.meta.dirname, '..', '..'), BUILD = path.join(ROOT, 'mac/build/phone'), ID = 'local.ai-command-center.phone';
+const APP = path.join(BUILD, 'Build/Products/Debug-iphonesimulator/AI Command Center.app');
+const OUT = process.env.OUT || mkdtempSync(path.join(tmpdir(), 'acc-phone-')); mkdirSync(OUT, { recursive: true });
+const ALL = ['now', 'chats', 'chat', 'groups', 'group', 'new', 'mac'], asked = process.argv.slice(2), pages = asked.length ? asked : ALL;
+for (const p of pages) if (!ALL.includes(p)) throw new Error(`There’s no page “${p}”. There are ${ALL.join(', ')}.`);
+const sim = (...args) => execFileSync('xcrun', ['simctl', ...args], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], maxBuffer: 1 << 26 });
+async function until(f, what, ms = 40e3) { const end = Date.now() + ms; for (;;) { const r = await f(); if (r) return r; if (Date.now() > end) throw new Error(`Waited for ${what}.`); await wait(300); } }
+
+// ---- The simulator ----
+/** The one you named, one that's running, or the newest. */
+function device() {
+  const all = Object.entries(JSON.parse(sim('list', 'devices', 'available', '--json')).devices).filter(([os]) => /iOS-(1[89]|[2-9]\d)/.test(os)).flatMap(([os, list]) => list.map((d) => ({ ...d, os: Number(/iOS-(\d+)/.exec(os)[1]) }))).filter((d) => /^iPhone/.test(d.name));
+  const want = process.env.DEVICE, fits = want ? all.filter((d) => d.name.startsWith(want)) : all;
+  if (!fits.length) throw new Error(want ? `There’s no simulator “${want}” with iOS 18 or newer.` : 'There’s no iPhone simulator with iOS 18 or newer. Add one in Xcode, Settings, Components.');
+  return fits.find((d) => d.state === 'Booted') ?? fits.sort((a, b) => b.os - a.os)[0];
+}
+const phone = device(), own = phone.state !== 'Booted'; // One that was running already stays on.
+console.log(`${phone.name}, iOS ${phone.os}. Pictures: ${OUT}`);
+
+if (!process.env.NO_BUILD) {
+  console.log('Building');
+  try { execFileSync('xcodebuild', ['-project', path.join(ROOT, 'mac/AI Command Center.xcodeproj'), '-scheme', 'AI Command Center for iPhone', '-configuration', 'Debug', '-sdk', 'iphonesimulator', '-destination', `id=${phone.udid}`, '-derivedDataPath', BUILD, 'CODE_SIGNING_ALLOWED=NO', 'build'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], maxBuffer: 1 << 28 }); }
+  catch (e) { const log = `${e.stdout ?? ''}${e.stderr ?? ''}`, bad = [...new Set(log.split('\n').filter((l) => /error:/.test(l)))]; console.error(bad.length ? bad.join('\n') : log.slice(-4000)); process.exit(1); }
+}
+
+// ---- The Mac's side ----
+const engine = spawn(process.execPath, [path.join(ROOT, 'bin/engine.mjs')], { env: { ...process.env, ACC_DEMO_APP: '1', ACC_PHONE_HOST: '127.0.0.1' }, stdio: ['pipe', 'pipe', 'inherit'] });
+let failed = 0;
+try {
+  const port = await new Promise((yes, no) => { engine.on('exit', () => no(new Error('The engine quit.'))); readline.createInterface({ input: engine.stdout }).on('line', (l) => { try { const d = JSON.parse(l); if (d.port) yes(d.port); } catch { /* something else it said */ } }); });
+  const api = async (p, body) => {
+    const r = await fetch(`http://127.0.0.1:${port}/api/${p}`, { method: body ? 'POST' : 'GET', headers: { 'content-type': 'application/json', 'x-command-center': '1' }, body: body && JSON.stringify(body) }), d = await r.json();
+    if (!r.ok) throw new Error(`${p}: ${d.error}`);
+    return d;
+  };
+  const here = async () => (await api('phone')).phones.find((p) => p.here);
+  const check = async (what, f) => { try { await f(); console.log(`ok   ${what}`); } catch (e) { failed++; console.log(`BAD  ${what}\n     ${e.message}`); } };
+  const shot = (name) => sim('io', phone.udid, 'screenshot', path.join(OUT, `${name}.png`));
+  const open = (link, page) => sim('launch', '--terminate-running-process', phone.udid, ID, '--demo', link, ...(page ? ['--page', page] : []));
+  const close = () => { try { sim('terminate', phone.udid, ID); } catch { /* It wasn't running. */ } };
+  const forget = async () => { for (const p of (await api('phone')).phones) await api('phone/remove', { id: p.id }); };
+  const code = async () => (await api('phone/pair', {})).pairing.link;
+
+  const door = await api('phone', { on: true });
+  if (door.error || !door.on) throw new Error(`The door doesn’t open: ${door.error}`);
+  await until(async () => (await api('live')).sessions.length && (await api('rooms')).length, 'the sample chats');
+
+  if (own) sim('boot', phone.udid);
+  sim('bootstatus', phone.udid, '-b');
+  sim('install', phone.udid, APP);
+  sim('status_bar', phone.udid, 'override', '--time', '9:41', '--batteryState', 'charged', '--batteryLevel', '100', '--cellularBars', '4', '--wifiBars', '3');
+
+  for (const look of ['light', 'dark']) {
+    sim('ui', phone.udid, 'appearance', look);
+    for (const page of pages) await check(`${page}, ${look}`, async () => {
+      open(await code(), page);
+      const p = await until(here, 'the phone to be added and to listen');
+      if (!p.name) throw new Error('The phone has no name.');
+      await wait(3000); // until the page is there and has stopped moving
+      shot(`${page}-${look}`);
+      if (!(await here())) throw new Error('It was connected, but it isn’t any more.');
+      close();
+      await until(async () => !(await here()), 'the phone to be gone');
+      await forget();
+    });
+    close(); await forget();
+  }
+  sim('ui', phone.udid, 'appearance', 'light');
+
+  if (!asked.length) {
+    await check('the first page', async () => { sim('launch', '--terminate-running-process', phone.udid, ID); await wait(3000); shot('welcome-light'); });
+    // Somebody else at the same address, with another key: the phone must not tell them the code.
+    await check('another key gets nothing', async () => {
+      const link = await code(), f = /([?&]f=)(.)/.exec(link);
+      open(link.replace(f[0], f[1] + (f[2] === 'A' ? 'B' : 'A')));
+      await wait(10e3);
+      if ((await api('phone')).phones.length) throw new Error('The phone added itself although the key is wrong.');
+      shot('wrong-key');
+      open(link); // The same code with the right key still works, so it hasn't been used up.
+      await until(here, 'the phone to be added with the right key');
+    });
+    await check('the line breaks and comes back', async () => {
+      await api('phone', { on: false });
+      await wait(9000); shot('away');
+      await api('phone', { on: true });
+      await until(here, 'the phone to come back by itself', 40e3);
+    });
+    await check('removed on the Mac', async () => {
+      await forget();
+      await wait(4000); shot('removed');
+      if ((await api('phone')).phones.length) throw new Error('It’s still there.');
+    });
+  }
+  close();
+} catch (e) { failed++; console.error(e.message); } finally {
+  engine.stdin.end();
+  if (own) try { sim('shutdown', phone.udid); } catch { /* It wasn't started yet. */ }
+}
+console.log(failed ? `${failed} didn’t work.` : `Everything works. Look at the pictures in ${OUT}.`);
+process.exit(failed ? 1 : 0);
