@@ -23,6 +23,7 @@ The app shows the part for its next version under "What's new". Every version ne
 - Snippets: type / and a name for words you use often
 - Keep a share of each plan for yourself. Tasks that start by themselves leave it alone
 - Quiet chats can go to Done by themselves. That's off until you turn it on in Settings, General
+- Formulas: bars, hats and dots stand where they belong
 
 ## 3.0.1
 
