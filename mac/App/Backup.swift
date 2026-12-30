@@ -58,7 +58,7 @@ private struct RestoreView: View {
     var body: some View {
         let words = RestoreView.said(d.counts)
         Paper(title: "Bring back this backup?") {
-            Text("Saved \(d.date.date.map { Words.stamp($0) } ?? "earlier"). \(words.isEmpty ? "There’s nothing in it." : "It has \(words).")").fixedSize(horizontal: false, vertical: true)
+            Text("Saved \(d["date"].date.map { Words.stamp($0) } ?? "earlier"). \(words.isEmpty ? "There’s nothing in it." : "It has \(words).")").fixedSize(horizontal: false, vertical: true)
             Text("What’s here stays as it is. Only what’s missing comes in.").quiet().fixedSize(horizontal: false, vertical: true)
             if let error { ErrorText(error) }
         } foot: { Buttons(action: busy ? "Bringing it back" : "Bring it back", busy: busy || words.isEmpty) { await go() } }
