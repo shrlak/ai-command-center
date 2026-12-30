@@ -3,7 +3,7 @@ import Foundation
 
 nonisolated enum Tex {
     /// In a line or on its own: $…$, $$…$$, \(…\) and \[…\]. Not what only looks like it, such as "$5 and $6".
-    static let inline = /\$\$((?:(?!\n\s*\n)[\s\S])+?)\$\$|\\\[((?:(?!\n\s*\n)[\s\S])+?)\\\]|\\\(((?:(?!\n\s*\n)[\s\S])+?)\\\)|\$(?![\s$])((?:\\[^\n`]|[^\\$\n`])*?[^\s\\$`])\$(?![\w$])|\$([^$\n`]*\\[A-Za-z]{2,}[^$\n`]*)\$/
+    static let inline = /\$\$((?:(?!\n\s*\n)[\s\S]){1,1500}?)\$\$|\\\[((?:(?!\n\s*\n)[\s\S]){1,1500}?)\\\]|\\\(((?:(?!\n\s*\n)[\s\S]){1,1500}?)\\\)|\$(?![\s$])((?:\\[^\n`]|[^\\$\n`])*?[^\s\\$`])\$(?![\w$])|\$([^$\n`]*\\[A-Za-z]{2,}[^$\n`]*)\$/
     /// One that goes on past the end, where a long text was cut.
     static let open = /(?:\$\$|\\\[|\\\()((?:(?!\n\s*\n)[\s\S])+)$/
     static func body(_ m: Regex<(Substring, Substring?, Substring?, Substring?, Substring?, Substring?)>.Match) -> String { String(m.1 ?? m.2 ?? m.3 ?? m.4 ?? m.5 ?? "") }
@@ -63,7 +63,11 @@ nonisolated enum Tex {
     /// A text with its formulas written out. What's in code stays as it is.
     static func out(_ s: String, _ ready: (String) -> String = { $0 }) -> String {
         guard s.contains("$") || s.contains("\\(") || s.contains("\\[") else { return s }
-        func part(_ p: Substring) -> String { String(p).replacing(inline) { ready(written(body($0))) } }
+        // One that opens and never closes would be looked for to the very end, each time again.
+        func part(_ p: Substring) -> String {
+            guard p.contains("\\)") || p.contains("\\]") || p.count(where: { $0 == "$" }) > 1 else { return String(p) }
+            return String(p).replacing(inline) { ready(written(body($0))) }
+        }
         var r = "", from = s.startIndex
         for m in s.matches(of: /```[\s\S]*?(?:```|$)|~~~[\s\S]*?(?:~~~|$)|(?:`+)[^`\n]+`+/) { r += part(s[from..<m.range.lowerBound]) + s[m.range]; from = m.range.upperBound }
         return r + part(s[from...])
