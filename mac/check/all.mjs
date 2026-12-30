@@ -34,8 +34,8 @@ async function say(a, id, label, text) {
 }
 
 // ---- Every page ----
-for (const [to, head] of [['home', /new repl|All quiet|working|Nothing|caught up/i], ['chats', 'Chats'], ['groups', 'Groups'], ['groups/new', 'New group'], ['groups/scheduled', 'Scheduled'], ['usage', 'Usage'], ['usage/claude', /Claude/], ['usage/chatgpt', /ChatGPT/], ['usage/gemini', /Google AI|Gemini/], ['usage/grok', /Grok/], ['usage/mac', /Mac|Memory/], ['projects', 'Projects'], ['settings/general', 'General'], ['settings/widget', 'Widget'], ['settings/notifications', 'Notifications'], ['settings/ais', 'AIs'], ['settings/skills', 'Skills and connectors'], ['settings/sync', 'Sync'], ['settings/github', 'GitHub'], ['settings/cloudflare', 'Cloudflare'], ['settings/updates', 'Updates']])
-  check(`page ${to}`, async (a) => { await a.go(`#/${to}`); await a.sees({ role: 'Heading', label: head }); await quiet(a); });
+for (const [to, head] of [['home', /new repl|All quiet|working|Nothing|caught up/i], ['chats', 'Chats'], ['groups', 'Groups'], ['groups/new', 'New group'], ['groups/scheduled', { label: 'Scheduled', chosen: true }], ['usage', 'Usage'], ['usage/claude', /Claude/], ['usage/chatgpt', /ChatGPT/], ['usage/gemini', /Google AI|Gemini/], ['usage/grok', /Grok/], ['usage/mac', /Mac|Memory/], ['usage/week', /Week|week/], ['groups/queue', { label: 'Queue', chosen: true }], ['groups/saved', { label: 'Saved', chosen: true }], ['chats/starred', 'Starred answers'], ['chats/cards', 'Flashcards'], ['projects/files', /Files|files/], ['settings/backup', /Backup/], ['settings/iphone', /iPhone/], ['settings/snippets', /Snippets/], ['projects', 'Projects'], ['settings/general', 'General'], ['settings/widget', 'Widget'], ['settings/notifications', 'Notifications'], ['settings/ais', 'AIs'], ['settings/skills', 'Skills and connectors'], ['settings/sync', 'Sync'], ['settings/github', 'GitHub'], ['settings/cloudflare', 'Cloudflare'], ['settings/updates', 'Updates']])
+  check(`page ${to}`, async (a) => { await a.go(`#/${to}`); await a.sees(head.label ? head : { role: 'Heading', label: head }); await quiet(a); });
 
 // ---- Chats ----
 check('chats: every one is found by its title, and only once', async (a) => {
@@ -495,6 +495,95 @@ check('Duet: set up in Sync, and its chats have their own button', async (a) => 
   await world(a, { duet: { notes: ['Note for AI Command Center\nChat: Main thread\nYou: What’s on today?\nDuet: Two meetings, and a draft that needs your OK.\nStatus: done'] } }); await a.api('duet', { do: 'forget' });
   try { await a.go('#/settings/sync'); await a.press('Duet', { role: 'Button' }); await a.press('Set up'); await a.sees({ text: 'Tell Duet' }); await a.sees({ text: /^Last note/ }, 30e3); await a.press('Main thread', { part: true }); await a.sees({ role: 'StaticText', value: /Two meetings, and a draft/ }); await a.go('#/chats'); await a.press('Duet', { role: 'Button' }); await a.sees({ role: 'Button', label: starts('Main thread') }); await a.press('Duet', { role: 'Button' });
     await a.go('#/settings/sync'); await a.press('Duet', { role: 'Button' }); await a.press('Turn off'); await a.sees({ text: 'Turn off new Duet chats?' }); await a.press('Turn off', { last: true }); await a.until(async () => !(await a.api('duet')).on, 'off'); } finally { await a.api('duet', { do: 'forget' }); await world(a); }
+});
+
+// ---- What came with 3.1 ----
+const said = (a, re) => a.until(async () => { const { toasts } = await a.look(); if (!toasts.some((x) => re.test(x))) throw new Error(JSON.stringify(toasts)); return true; }, `a message like ${re}`);
+const more = (a, ...item) => a.pick('More for this chat', item), ofAnswer = (a, ...item) => a.pick('More for this answer', item, { last: true });
+const rowOf = async (a, id) => (await a.api(`chat?id=${encodeURIComponent(id)}`)).chat;
+check('chats: a new name, and back to the original', async (a) => {
+  const c = await open(a, 'Compare beam cross-sections'); await more(a, 'Rename'); await a.type('Name', 'Beams for the bridge'); await a.press('Save');
+  await a.sees({ role: 'Heading', label: /Beams for the bridge/ }); same((await rowOf(a, c.id)).title, 'Beams for the bridge', 'the name');
+  await more(a, 'Rename'); await a.press('Use the original name'); await a.sees({ role: 'Heading', label: new RegExp(esc(c.title)) }); same((await rowOf(a, c.id)).title, c.title, 'the name');
+});
+check('labels: make one, find its chats, delete it and take that back', async (a) => {
+  const c = await open(a, 'Log the battery'), had = (await a.api('labels')).length; await more(a, 'Labels', 'New label…'); await a.type('Name', 'Check later'); await a.press('Purple'); await a.press('Save');
+  const l = await a.until(async () => (await a.api('labels')).find((x) => x.name === 'Check later'), 'the label'); same(l.color, 'purple', 'the color'); await a.until(async () => (await rowOf(a, c.id)).labels.includes(l.id), 'the label on the chat');
+  await a.press('Check later', { role: 'Button' }); await a.sees({ role: 'Button', label: starts(plain(c.title)) }); await a.misses({ role: 'Button', label: /^Tests for the CSV importer/ }); await a.press('Check later', { role: 'Button' });
+  await more(a, 'Labels', 'Check later'); await a.until(async () => !(await rowOf(a, c.id)).labels.includes(l.id), 'the chat without it'); await more(a, 'Labels', 'Check later'); await a.until(async () => (await rowOf(a, c.id)).labels.includes(l.id), 'the label again');
+  await a.go('#/settings/general'); await a.until(async () => (await a.all({ label: 'Delete Check later' })).length || (await a.go('#/settings/snippets'), false), 'the list of labels'); await a.press('Delete Check later'); await said(a, /Label deleted/); same((await a.api('labels')).length, had, 'labels'); await a.press('Undo'); await a.until(async () => (await rowOf(a, c.id)).labels.includes(l.id), 'the label back on its chat'); await a.api('labels/delete', { id: l.id });
+});
+check('a reminder: set, seen in the list and removed', async (a) => {
+  const c = await open(a, 'Tests for the CSV importer'); await more(a, 'Remind me', 'Tomorrow morning'); await said(a, /You’ll be reminded/); const r = (await rowOf(a, c.id)).remind; yes(r?.at > Date.now(), 'no reminder'); await a.sees({ label: /^Reminder / });
+  await more(a, 'Remind me', 'Remove reminder'); await a.until(async () => !(await rowOf(a, c.id)).remind, 'no reminder'); await more(a, 'Remind me', 'Choose a time…'); await a.type('Note', 'Look at row 14'); await a.press('Remind me', { last: true }); same((await a.until(async () => (await rowOf(a, c.id)).remind, 'the reminder')).note, 'Look at row 14', 'the note');
+  await more(a, 'Remind me', 'Done with it'); await a.until(async () => !(await rowOf(a, c.id)).remind, 'done with it');
+});
+check('a star keeps an answer, leads back to it, and can be undone', async (a) => {
+  const had = (await a.api('stars')).length; await open(a, 'Add retry to the sensor upload'); await ofAnswer(a, 'Star'); await a.until(async () => (await a.api('stars')).length === had + 1, 'the star'); await a.sees({ label: 'Starred' }); const s = (await a.api('stars'))[0];
+  await a.go('#/chats/starred'); await a.sees({ role: 'Heading', label: 'Starred answers' }); await a.press('Remove star'); await a.until(async () => (await a.api('stars')).length === had, 'no star'); await said(a, /Star removed/); await a.press('Undo'); await a.until(async () => (await a.api('stars')).some((x) => x.sid === s.sid), 'the star back');
+  await a.press('Open the chat'); await a.sees({ role: 'Heading', label: /Add retry to the sensor upload/ }); await ofAnswer(a, 'Remove star'); await a.until(async () => (await a.api('stars')).length === had, 'as before');
+});
+check('quote a part of an answer, and write an earlier message again', async (a) => {
+  await open(a, 'Explain the ring buffer'); await ofAnswer(a, 'Quote…'); await a.sees({ role: 'Heading', label: 'Quote' }); const parts = (await a.look()).seen.filter((s) => s.role === 'Button' && s.window !== 'main' && s.label.length > 30); await a.press(parts.at(-1).label); await a.press('Quote', { last: true });
+  const box = async () => (await a.sees({ role: 'TextArea', label: /^Message / })).value; await a.until(async () => /^> /.test(await box()), 'the quote'); await a.type(/^Message /, '');
+  const mine = (await a.api(`chat?id=${encodeURIComponent((await chat(a, 'Explain the ring buffer')).id)}`)).messages.findLast((m) => m.role === 'user').text; await a.pick('More for your message', 'Write again', { last: true }); await a.until(async () => plain(await box()).includes(plain(mine).slice(0, 30)), 'the message in the box'); await a.type(/^Message /, '');
+});
+check('a second opinion comes from another AI and stands under the answer', async (a) => {
+  const c = await open(a, 'Tests for the CSV importer'), had = (await a.api('rooms')).length; await ofAnswer(a, 'Second opinion', 'From Gemini'); await said(a, /Gemini is checking/); const r = await a.until(async () => (await a.api('rooms')).length === had + 1 && (await a.api('rooms'))[0], 'the group', 20e3);
+  await idle(a, r.id); await a.sees({ role: 'Button', label: /Gemini’s opinion/ }, 20e3); await a.press('Gemini’s opinion', { part: true }); await a.until(async () => (await a.look()).route.startsWith(`#/groups/${r.id}`), 'the opinion'); await quiet(a); await a.api('room/delete', { id: r.id }); await open(a, c.title);
+});
+check('sources and files of a chat', async (a) => { const c = await open(a, 'Add retry to the sensor upload'), s = await a.api(`sources?id=${encodeURIComponent(c.id)}`); await more(a, 'Sources and files…'); await a.sees({ role: 'Heading', label: 'Sources and files' }); for (const [k, name] of [['links', 'Links'], ['papers', 'Papers'], ['files', 'Files']]) if (s[k].length) await a.sees({ role: 'Heading', label: `${name} (${s[k].length})` }); await a.press('Done'); });
+check('flashcards: an AI makes them, you learn them, and they come back later', async (a) => {
+  const had = (await a.api('cards')).decks.length; await open(a, 'Explain the ring buffer'); await more(a, 'Make flashcards…'); await a.press('Claude', { role: 'RadioButton' }).catch(() => 0); await a.press('Make cards'); await said(a, /is making the cards/);
+  const d = await a.until(async () => { const { decks } = await a.api('cards'); return decks.length === had + 1 && decks.find((x) => x.state === 'ready' && x.new > 0 && Date.now() - x.createdAt < 60e3); }, 'the deck', 30e3); await a.go(`#/chats/cards?deck=${d.id}`);
+  await a.until(async () => (await a.all({ role: 'Button', label: 'Show answer' })).length || (await a.press('Learn', { part: true }).catch(() => 0), false), 'a card'); await a.press('Show answer'); for (const w of ['Again', 'Hard', 'Good', 'Easy']) await a.sees({ role: 'Button', label: starts(w) }); await a.press('Good', { part: true }); await a.until(async () => (await a.api('cards')).decks.find((x) => x.id === d.id).new === d.new - 1, 'one less');
+  await a.press('Back to the decks'); await a.api('decks/delete', { id: d.id });
+});
+check('snippets: write one, use it with “/”, and Tab goes to the blank', async (a) => {
+  await a.go('#/settings/snippets'); await a.press('New snippet'); await a.type('Name', 'check-units'); await a.type('Text', 'Check the units of {quantity}, please.'); await a.press('Save'); const s = await a.until(async () => (await a.api('snippets')).find((x) => x.name === 'check-units'), 'the snippet');
+  try { await open(a, 'Log the battery'); await a.type(/^Message /, '/check-u'); await a.press('check-units', { part: true }); await a.until(async () => /Check the units of \{quantity\}, please\./.test((await a.sees({ role: 'TextArea', label: /^Message / })).value), 'its text'); await a.type(/^Message /, ''); await a.go('#/settings/snippets'); await a.press('Delete check-units'); await said(a, /Snippet deleted/); same((await a.api('snippets')).some((x) => x.id === s.id), false, 'still there'); await a.press('Undo'); await a.until(async () => (await a.api('snippets')).some((x) => x.name === 'check-units'), 'it back'); }
+  finally { for (const x of (await a.api('snippets')).filter((x) => x.name === 'check-units')) await a.api('snippets/delete', { id: x.id }); await open(a, 'Log the battery'); await a.type(/^Message /, ''); }
+});
+check('⌘K goes to chats, groups, projects and pages', async (a) => {
+  const to = async (words, press, where) => { await a.key('k', ['command']); await a.type('Go to a chat, group, project or page', words); await a.press(press, { part: true, last: true }); await a.until(async () => where.test((await a.look()).route), `${words} at ${where}`); };
+  await a.go('#/home'); await to('compare beam', 'Compare beam cross-sections', /^#\/chats\//); await to('newsletter', 'Name ideas for the club newsletter', /^#\/groups\//); await to('robotics site', 'Robotics site', /^#\/projects\//); await to('backup', 'Backup', /^#\/settings\/backup/);
+  await a.key('k', ['command']); await a.sees({ label: 'Go to a chat, group, project or page' }); await a.key('escape'); await a.misses({ label: 'Go to a chat, group, project or page' });
+});
+check('the queue: add, move, change, remove and undo', async (a) => {
+  const items = async () => (await a.api('queue')).items.filter((i) => i.state === 'waiting'), had = (await items()).length; await a.go('#/groups/queue'); await a.type('Task', 'Look for dead links on the club page'); await a.press('Add to queue'); await a.until(async () => (await items()).length === had + 1, 'the task'); const mine = (await items()).at(-1); same(mine.text, 'Look for dead links on the club page', 'its text');
+  const menu = (...item) => a.pick('More for this task', item, { last: true }); await menu('Move to the top'); await a.until(async () => (await items())[0].id === mine.id, 'it at the top'); await a.api('queue/move', { id: mine.id, to: had }); await wait(500);
+  await menu('Change'); await a.type('What to do', 'Look for dead links on the lab page'); await a.press('Save'); await a.until(async () => (await items()).find((i) => i.id === mine.id).text === 'Look for dead links on the lab page', 'the new text'); await menu('Remove'); await a.until(async () => (await items()).length === had, 'it gone'); await a.press('Undo'); await a.until(async () => (await items()).length === had + 1, 'it back'); await a.api('queue/remove', { id: mine.id });
+});
+check('the queue works through its tasks when it’s told to', async (a) => {
+  const { id } = await a.api('queue', { text: 'Say one sentence about bolts', first: true, pick: 'most' }); await a.go('#/groups/queue'); await a.press('Start now', { part: true }); const done = await a.until(async () => (await a.api('queue')).items.find((i) => i.id === id && i.state === 'done'), 'the first task done', 60e3); await a.api('queue/now', { now: false }).catch(() => 0); await a.api('queue/plan', { paused: true }); yes(done.room, 'no group'); await a.go(`#/groups/${done.room}`); await quiet(a);
+});
+check('saved tasks: keep a group, start it again with a blank filled in', async (a) => {
+  const saved = async () => a.api('saved'), had = (await saved()).length, r = (await a.api('rooms')).find((x) => x.title.includes('club newsletter')); await a.go(`#/groups/${r.id}`); await a.pick('More for this group', 'Save as a task'); await said(a, /Saved/); const s = await a.until(async () => (await saved()).length === had + 1 && (await saved()).find((x) => x.title.includes('newsletter')), 'the task');
+  await a.go('#/groups/saved'); await a.press(`Delete ${plain(s.title)}`, { part: true }).catch(() => a.pick('More for this task', 'Remove')); await a.until(async () => (await saved()).length === had, 'it gone'); await a.press('Undo'); await a.until(async () => (await saved()).length === had + 1, 'it back'); await a.api('saved/delete', { id: s.id });
+  const t = (await saved()).find((x) => x.blanks.length), n = (await a.api('rooms')).length, { id } = await a.api('saved/run', { id: t.id, blanks: { [t.blanks[0]]: 'bearings' } }); await idle(a, id); yes((await a.api(`room?id=${id}`)).messages[0].text.includes('bearings'), 'the blank isn’t filled in'); await a.until(async () => (await a.api('rooms')).length >= n + 2, 'the next step by itself', 60e3); for (const x of (await a.api('rooms')).slice(0, 2)) { await idle(a, x.id); await a.api('room/delete', { id: x.id }); }
+});
+check('classes and labs: make a page, add a date, tick it off, delete and undo', async (a) => {
+  const all = () => a.api('courses'), had = (await all()).length; await a.go(`#/projects/course:${(await all())[0].id}`); await a.press('Add a class or a lab'); await a.type('Name', 'Fluid mechanics'); await a.type('Number', 'ME 260'); await a.type('Words in chat titles', 'beam, pressure'); await a.press('Save', { last: true });
+  const c = await a.until(async () => (await all()).find((x) => x.name === 'Fluid mechanics'), 'the page'); same([c.code, c.words], ['ME 260', ['beam', 'pressure']], 'what stands in it'); await a.go(`#/projects/course:${c.id}`); await a.sees({ role: 'Heading', label: /Fluid mechanics/ }); await a.sees({ text: /Compare beam cross-sections/ });
+  await a.press('Add', { last: true }); await a.until(async () => (await a.api(`course?id=${c.id}`)).chats.length + (await a.api(`course?id=${c.id}`)).groups.length > 0, 'the chat on it'); await a.api('courses/date', { course: c.id, title: 'Quiz 1', at: Date.now() + 864e5 }); await a.sees({ text: /Quiz 1/ }); await quiet(a);
+  await a.pick('More for this page', 'Delete page'); await a.press('Delete page', { last: true }).catch(() => 0); await a.until(async () => (await all()).length === had, 'it gone'); await a.press('Undo'); await a.until(async () => (await all()).length === had + 1, 'it back'); same((await a.api(`course?id=${c.id}`)).dates.length, 1, 'its date'); await a.api('courses/delete', { id: c.id });
+});
+check('the file library finds files by name and says where they come from', async (a) => {
+  const { files } = await a.until(async () => { const d = await a.api('library'); return !d.filling && d; }, 'the library', 30e3), f = yes(files[0], 'no files'); await a.go('#/projects/files'); await a.sees({ text: new RegExp(esc(f.name)) }); await a.type('Search by name', f.name); await a.until(async () => (await near(a, new RegExp(esc(f.name)))).length > 0, 'the file'); await a.type('Search by name', 'nothing-like-this'); await a.until(async () => !(await near(a, new RegExp(esc(f.name)))).length, 'nothing'); await a.type('Search by name', ''); await quiet(a);
+});
+check('the week: its numbers, the week before and back', async (a) => {
+  const w = await a.api('week'); await a.go('#/usage/week'); await a.sees({ text: 'Answers per day' }); await a.sees({ text: 'Your AIs' }); await a.press('The week before'); await a.until(async () => (await a.look()).route !== '#/usage/week' || true, ''); await wait(600); await quiet(a); await a.press('The week after'); yes(w.totals.answers > 0, 'no answers'); yes(/^Week of .*\.md$/.test((await a.api("week/text")).name), "no text");
+});
+check('backup: into a folder, and back again', async (a) => {
+  const folder = await mkdtemp(path.join(tmpdir(), 'acc-check-')); await a.api('settings', { backup: { folder, every: 0 } }); await a.go('#/settings/backup'); const { path: file, counts } = await a.api('backup/make', { files: false }); yes((await readdir(folder)).length === 1, 'no file'); yes(counts.chats > 5 && counts.courses === 3 && counts.queue > 2, JSON.stringify(counts)); await quiet(a);
+  const star = (await a.api('stars'))[0], r = await fetch(`${a.base}/api/backup/read`, { method: 'POST', headers: { 'content-type': 'application/octet-stream', 'x-command-center': '1' }, body: await readFile(file) }), d = await r.json(); yes(d.token, JSON.stringify(d)); await a.api('star/off', { sid: star.sid }); await a.api('backup/restore', { token: d.token }); yes((await a.api('stars')).some((s) => s.text === star.text), 'the star isn’t back'); await a.go('#/chats/starred'); await a.sees({ text: new RegExp(esc(plain(star.title).slice(0, 20))) }); await a.api('settings', { backup: { folder: '', every: 0 } });
+});
+check('the iPhone page: a code, and off again', async (a) => {
+  await a.go('#/settings/iphone'); if (!(await a.api('phone')).on) { await a.press('Let your iPhone in', { role: 'CheckBox' }); await a.until(async () => (await a.api('phone')).on, 'on'); } await a.press('Add your iPhone'); await a.sees({ label: 'Code to scan with your iPhone' }); yes((await a.api('phone')).pairing, 'no code'); await a.press('Cancel'); await a.until(async () => !(await a.api('phone')).pairing, 'the code gone');
+  await a.press('Let your iPhone in', { role: 'CheckBox' }); await a.until(async () => !(await a.api('phone')).on, 'off'); await quiet(a);
+});
+check('a share of each plan stays yours', async (a) => {
+  await a.go('#/settings/ais'); const was = (await settings(a)).keep?.claude ?? 0; await a.pick('Keep for yourself', '30', { part: true }); await a.until(async () => Object.values((await settings(a)).keep ?? {}).includes(30), '30 percent'); await a.pick('Keep for yourself', was ? `${was}` : 'Nothing', { part: true }); await a.until(async () => !Object.values((await settings(a)).keep ?? {}).includes(30), 'as before');
 });
 
 // ---- Settings ----

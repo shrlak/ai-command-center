@@ -2,6 +2,28 @@
 
 The app shows the part for its next version under "What's new". Every version needs one.
 
+## 3.1.0
+
+- **The queue:** line up tasks, and the AIs work through them at night. In the morning you see what's done
+- **Saved tasks:** start the same work again with one click, with blanks to fill in, a next step that follows by itself, or whenever a new file lands in a folder
+- **Classes and labs:** a page for each, with its chats, files, deadlines and notes
+- **Files:** everything the AIs made or changed, and what you added, with search
+- **Your week:** what you worked on, with which AI, and how full the limits got
+- **Backup:** everything in one file, by itself if you like, and back again on any Mac
+- **On your iPhone:** your chats and groups live, with a small app you put on it with Xcode. The page of this app on GitHub has the steps
+- ⌘K goes to any chat, group, project or page
+- Rename chats, give them labels with colors, and be reminded of one at a time you choose
+- Star answers and keep them with a note
+- Quote a part of an answer, or put an earlier message back into the box and change it
+- Ask another AI for a second opinion on an answer
+- Have an answer read aloud or translated, right on your Mac
+- Save a chat or an answer as a PDF or a text file, a table for your spreadsheet, and code as a file
+- All links, papers and files of a chat in one list, and papers as BibTeX
+- Flashcards from a chat or an answer. What you don't know comes back sooner, and they go to Anki, too
+- Snippets: type / and a name for words you use often
+- Keep a share of each plan for yourself. Tasks that start by themselves leave it alone
+- Quiet chats can go to Done by themselves. That's off until you turn it on in Settings, General
+
 ## 3.0.1
 
 - For everyone: anyone can download the app now, and it finds its updates without a GitHub account

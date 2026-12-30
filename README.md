@@ -19,10 +19,10 @@ At first the AIs only change files in the folder of the chat they work in. **Set
 
 ### With Terminal instead
 
-Download `ai-command-center-3.0.1.zip` from the [newest release](https://github.com/shrlak/ai-command-center/releases/latest), double-click it in Downloads to unpack it, then run this:
+Download `ai-command-center-3.1.0.zip` from the [newest release](https://github.com/shrlak/ai-command-center/releases/latest), double-click it in Downloads to unpack it, then run this:
 
 ```bash
-bash ~/Downloads/ai-command-center-3.0.1/install.sh
+bash ~/Downloads/ai-command-center-3.1.0/install.sh
 ```
 
 If macOS asks whether Terminal may open your Downloads folder, choose Allow. The script checks the app, puts it in Applications and opens it. It downloads nothing.
@@ -196,6 +196,35 @@ Long chats and groups have a button that sums them up in a few points. Apple's o
 
 **⌘+** and **⌘−** make the words in chats and groups bigger or smaller, and ⌥⌘0 brings back the usual size.
 
+### Finding things again
+
+- **⌘K** goes to any chat, group, project, class, saved task or page. Type a few letters and press Return.
+- **Labels** with a name and a color, **a new name**, and **a reminder** are in the menu at the top of a chat and in the right-click menu of the list. The buttons above the list show only the chats with one label. A chat with a reminder comes back to **Your turn** at that time, and you get a notification.
+- **Star** an answer to keep it. **Starred answers** above the chat list shows all of them, with room for a note. Each is a copy, so it stays even if the chat goes away.
+- **Settings → General → Tidy up** marks quiet chats as done after two weeks, a month or three months. It's off at first, and you can take it back.
+
+### More from an answer
+
+Move the pointer over an answer and press the three dots:
+
+- **Quote** puts a part of it into your next message. With words selected, it takes those.
+- **Second opinion** lets another AI check the answer. What it says stands in a group of its own, with a link under the answer.
+- **Read aloud** and **Translate** use what's built into your Mac.
+- **Save** makes a PDF or a text file. For a whole chat, the same is in the menu at the top.
+- Tables have a button that copies them for a spreadsheet or saves them as CSV, and code can be saved as a file.
+
+The menu at your own message can put it back into the box, to change it and send it again.
+
+**Sources and files**, in the menu at the top of a chat, lists every link, paper and file that comes up in it. Papers with a DOI can be saved as BibTeX. For that the app asks doi.org for their details, and nothing else of your chat goes there.
+
+### Flashcards
+
+**Make flashcards** has an AI write cards from a chat or one answer. It uses your plan, like any other question. You can change the cards, then learn them: what you know comes back later each time, what you don't comes back soon. **Save for Anki** makes a text file that Anki can import.
+
+### Snippets
+
+Keep words you use often in **Settings → Snippets**, or from the menu at one of your messages. Type `/` and the name in any message box. Words in curly brackets, like `{topic}`, are blanks, and Tab goes to the next one.
+
 ### Handing a chat to another AI
 
 The arrow at the top of a chat gives it to another AI, or to a group. The other one reads the whole chat and goes on in a new one, in the same folder. The first chat stays as it is. The AI with the most left on its plan is suggested, and if a plan runs out, the button is right there.
@@ -213,7 +242,7 @@ Chats in Claude's cloud keep their model, because Claude Code can't change it fr
 
 ### What the AIs may do
 
-The app starts with everything allowed. **Settings → AIs** changes that for all chats, and the menu below the message box for one chat.
+At first they only edit files in the chat's folder. **Settings → AIs** changes that for all chats, and the menu below the message box for one chat.
 
 | Choice | What it means |
 |---|---|
@@ -235,6 +264,18 @@ Under an answer, **Save as file** and **Create issue** keep it, as a Markdown fi
 ### Scheduled tasks
 
 **Start → Later** in a new group, or with a single AI, starts the work at a time you choose: once, every day, or on certain days. The clock at the top of **Groups** lists them. Your Mac has to be on with the app open. If it's asleep at that time, the work starts when it wakes up, up to three hours later. After that it's marked as missed and you decide.
+
+### The queue
+
+Line up tasks in **Groups → Queue**, and the AIs work through them one after another in the hours you choose, for example from 11 pm to 7 am. Each task goes to the AI with the most left, or to the ones you pick. If a plan runs out, the queue goes on with the next AI that has something left, or waits for the reset. In the morning a notification says what's done. Your Mac has to be on with the app open. Plugged in, the app keeps it awake for the queue.
+
+### Saved tasks
+
+Keep a task with everything that belongs to it, and start it again with one click. **Save as a task** is in the menu of every group. Blanks like `{topic}` are filled in at the start, and another saved task can follow by itself and gets the answer of the first. A saved task can also look after a folder: whenever a new file lands there, it starts with that file.
+
+### Keeping a share for yourself
+
+**Settings → AIs → Keep for yourself** leaves a part of every limit alone, for example 30%. The queue, scheduled tasks and folder tasks then stop there, and what you write yourself always goes through.
 
 ### What they can open
 
@@ -277,6 +318,31 @@ The widget shows the session in progress, what is left of each plan, and how ful
 
 Click it to see the details. Drag the strip anywhere: it settles at the edge when you let go near one, and each display remembers its place. **Settings → Widget** turns the strip off, hides chat titles, or hides memory and network.
 
+## Classes and labs
+
+The plus next to **Classes and labs** in **Projects** makes a page for a class or a lab. It collects its chats, groups, files, deadlines and notes. Pick a project or a folder, or name a few words from chat titles, and the app suggests what belongs there. Deadlines can come from your calendar.
+
+## Files
+
+**Projects → Files** lists what the AIs made, what they changed and what you added, with search and filters by AI, kind and class. A click shows a file in Finder. The app only remembers where the files are and doesn't copy them.
+
+## Your week
+
+**Usage → Your week** shows what you worked on: answers and tokens per project and per AI, and how full the limits got. Every earlier week is there too, and each can be saved as a text file or a PDF. **Settings → Notifications** sends it once a week if you like.
+
+## On your iPhone
+
+A small app for your iPhone shows the same chats and groups, live. You can read, answer, allow what an AI asks for, start something new, and see what's left on your plans. It talks to your Mac directly, encrypted, and only iPhones you add get in. The App Store needs a paid membership with Apple, so for now you put it on your iPhone yourself:
+
+1. Install [Xcode](https://apps.apple.com/app/xcode/id497799835), open it, and sign in with your Apple Account under **Xcode → Settings → Accounts**. That's free.
+2. [Download the code](https://github.com/shrlak/ai-command-center/archive/refs/heads/main.zip), open `mac/AI Command Center.xcodeproj`, and pick **AI Command Center for iPhone** at the top. Under **Signing & Capabilities**, choose your own name as the team. If Xcode says the identifier is taken, add a few letters to it.
+3. Connect your iPhone with a cable, choose it at the top next to the name, and press **Run**. The iPhone asks you to turn on **Developer Mode** in **Settings → Privacy & Security**, and to trust yourself as the developer in **Settings → General → VPN & Device Management**.
+4. On your Mac, turn on **Settings → iPhone → Let your iPhone in**, press **Add your iPhone**, and scan the code with the app.
+
+With a free Apple Account the app runs for seven days. Then connect the cable and press **Run** again. Your chats are all still there.
+
+At home, both have to be on the same Wi-Fi. Away from home it works with [Tailscale](https://tailscale.com), a free app, on both. Your Mac has to be awake.
+
 ## Quick question
 
 **⌥⇧Space** opens a small field over any app. Ask one AI or the whole group, or let **Automatic** pick the AI with the most left on its plan. Read the answer there, and press **Open chat** for more. Esc or a click elsewhere puts it away. **Settings → General** changes the keys or turns them off.
@@ -303,7 +369,9 @@ Both are optional and need a token. Reading is enough for everything but creatin
 
 The app has no account, no ads and no tracking, and its maker sees nothing of what you do in it. **Help → Report a Problem** opens a page on GitHub with the versions of the app and of macOS and nothing else.
 
-Everything is in `~/.ai-command-center` on your Mac: a database, and a settings file only your user can read. The app's server accepts connections from this Mac only. Your messages to a chat or a group go to Anthropic, OpenAI, Google and xAI through their own tools. Each company only gets the chats and groups its AI takes part in. If they use a connector, that service gets what they look up or send there. Notes from website chats pass through the mailbox on your Cloudflare account, or for ChatGPT through the private Site on your ChatGPT account. Both delete a note once your Mac has it. Files you add to a message are copied to the `attachments` folder in there, and the AI you ask reads them from it.
+Everything is in `~/.ai-command-center` on your Mac: a database, and a settings file only your user can read. The app's server accepts connections from this Mac only. If you let your iPhone in, a second one takes encrypted connections from the iPhones you added, and from nobody else. Your messages to a chat or a group go to Anthropic, OpenAI, Google and xAI through their own tools. Each company only gets the chats and groups its AI takes part in. If they use a connector, that service gets what they look up or send there. Notes from website chats pass through the mailbox on your Cloudflare account, or for ChatGPT through the private Site on your ChatGPT account. Both delete a note once your Mac has it. Files you add to a message are copied to the `attachments` folder in there, and the AI you ask reads them from it.
+
+**Settings → Backup** puts all of it into one file: chats, groups, labels, tasks, cards and settings, but no passwords or tokens. It can do that every day or every week, into a folder you choose, and keeps the newest five. The same page brings a backup back, also on a new Mac.
 
 To uninstall, delete the app and that folder. If you set up website chats, first press **Turn off** in **Settings → Sync**, remove the connector from each AI, and delete the mailbox at Cloudflare. For ChatGPT, delete the Site and its plugin. The links are in the same place.
 
