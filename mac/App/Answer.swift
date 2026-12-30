@@ -141,8 +141,8 @@ struct Opinions: View {
     let list: [JSON], open: (Route) -> Void
     var body: some View {
         if !list.isEmpty { Wrap(gap: 6) { ForEach(list, id: \.room.str) { o in
-            let busy = o.state.str == "running" || o.state.str == "working"
-            Button { open(.group(o.room.str)) } label: { HStack(spacing: 6) { Avatar(ai: o.provider.str, size: 18).accessibilityHidden(true); Text(busy ? "\(Words.name(o.provider.str)) is checking this" : "\(Words.name(o.provider.str))’s opinion"); Image(systemName: "chevron.right").font(.system(size: 8, weight: .bold)) }.font(.system(size: 12, weight: .medium)).padding(.leading, 5).padding(.trailing, 10).frame(height: 26).background(Look.fill, in: Capsule()) }.buttonStyle(.plain)
+            let who = Words.name(o.provider.str), says = ["working": "\(who) is checking this", "waiting": "\(who) checks this once its limit has reset", "failed": "\(who) couldn’t check this"][o.state.str] ?? "\(who)’s opinion"
+            Button { open(.group(o.room.str)) } label: { HStack(spacing: 6) { Avatar(ai: o.provider.str, size: 18).accessibilityHidden(true); Text(says); Image(systemName: "chevron.right").font(.system(size: 8, weight: .bold)) }.font(.system(size: 12, weight: .medium)).padding(.leading, 5).padding(.trailing, 10).frame(height: 26).background(Look.fill, in: Capsule()) }.buttonStyle(.plain)
         } }.padding(.top, 2) }
     }
 }
