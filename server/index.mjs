@@ -5,7 +5,9 @@ import { randomUUID } from 'node:crypto';
 import * as again from './again.mjs';
 import * as attach from './attach.mjs';
 import * as appUpdate from './app-update.mjs';
+import * as cards from './cards.mjs';
 import { changes } from './changes.mjs';
+import { bibFor, sourcesOf } from './cites.mjs';
 import { inUse, providerBin } from './cli.mjs';
 import { DATA_DIR, IMPORT_DIR, MAY, MEMBERS, PROVIDERS, publicSettings, saveSettings, settings } from './config.mjs';
 import { cancelDuet, connectDuet, duetChats, duetSync, forgetDuet, quietDuet, renewDuet, startDuet, thisIsDuet } from './duet.mjs';
@@ -17,13 +19,16 @@ import { chatsByPlace, chatsOf, removed } from './found.mjs';
 import { limitNow, limitsFor, mayRun } from './limit-store.mjs';
 import * as limits from './limits.mjs';
 import { extras } from './extras.mjs';
+import { jump } from './jump.mjs';
 import { lookAgain, startLive, syncState } from './live.mjs';
 import * as mail from './mailbox.mjs';
+import * as marks from './marks.mjs';
 import { setUpSite, site, startSite, turnOffSite, wakeSite } from './site.mjs';
 import { busyUntil, lastShown, startNotices } from './notices.mjs';
 import * as places from './places.mjs';
 import { tidyCopies } from './access.mjs';
 import * as projects from './projects.mjs';
+import * as reminders from './reminders.mjs';
 import { startRepos } from './repos.mjs';
 import * as rooms from './rooms.mjs';
 import { allowFolder, wantCloud } from './sources/claude-cloud.mjs';
@@ -32,8 +37,12 @@ import { oldRepos } from './sources/codex.mjs';
 import { downloads, lookingState, setLooking } from './sources/downloads.mjs';
 import { have, importFile, importHistory, importing, openLinks, remember, result } from './sources/imports.mjs';
 import * as schedule from './schedule.mjs';
+import { opinionsOn, second } from './second.mjs';
+import * as snippets from './snippets.mjs';
 import { CLOUD, folderName, getChat, listChats, markChat, readChat } from './store.mjs';
 import { systemHistory, systemName, systemNow } from './system.mjs';
+import { asText, find as messageOf, listStars, must, withMarks } from './things.mjs';
+import { TIMES, startTidy, tidyState, undoTidy } from './tidy.mjs';
 import { today } from './today.mjs';
 import { startToolUpdates, tools, updateTool, updateTools } from './updates.mjs';
 
@@ -90,6 +99,7 @@ function applySettings(b) {
   if (b.may !== undefined) { need(Object.hasOwn(MAY, b.may), 'Pick what the AIs may do.'); patch.may = b.may; }
   if (b.extras !== undefined) patch.extras = !!b.extras;
   if (b.autoContinue !== undefined) patch.autoContinue = !!b.autoContinue;
+  if (b.tidy !== undefined) { need(TIMES.includes(b.tidy), 'Pick one of the times.'); patch.tidy = b.tidy; }
   if (b.notify) {
     patch.notify = Object.fromEntries(['on', 'replies', 'questions', 'limits', 'github', 'tasks', 'text'].filter((k) => b.notify[k] !== undefined).map((k) => [k, !!b.notify[k]]));
     const time = (t) => typeof t === 'string' && /^([01]\d|2[0-3]):[0-5]\d$/.test(t);
@@ -108,6 +118,7 @@ function applySettings(b) {
   if ('githubToken' in patch || 'cloudflareToken' in patch) { places.forget(); projects.forget(); }
   emit('settings');
   if ('autoContinue' in patch) again.showAll();
+  if ('tidy' in patch) emit('tidy');
 }
 
 /** Everything the always-visible widget shows, in one small answer. */
@@ -138,13 +149,13 @@ const routes = {
   'POST /api/cloud/fetch': ({ body }) => { wantCloud(String(body.id), { again: true }); emit('chats'); return {}; },
   'POST /api/downloads': async ({ body }) => { try { await setLooking(!!body.on); } catch (e) { throw new Bad(e.message); } lookAgain('downloads'); return lookingState(); },
   'GET /api/chats': ({ query: s }) => {
-    const which = { provider: s.provider, kind: s.kind, status: s.status, search: s.search?.trim(), ready: !!s.ready, limit: Math.min(20_000, +s.limit || 60) };
+    const which = { provider: s.provider, kind: s.kind, status: s.status, search: s.search?.trim(), label: s.label, ready: !!s.ready, limit: Math.min(20_000, +s.limit || 60) };
     // One section for each project. open: the sections that show more than their newest chats, one on each line, and after a tab how many.
     const r = s.by === 'repo' ? chatsByPlace({ ...which, open: new Map((s.open || '').split('\n').map((l) => l.split('\t')).map(([key, n]) => [key, Math.min(20_000, +n || 200)]).slice(s.open === undefined ? 1 : 0)) }) : listChats({ ...which, ...(s.project && (chatsOf(s.project) || { places: [] })), offset: +s.offset || 0 });
     for (const c of r.chats || r.groups.flatMap((g) => g.chats)) { c.again = again.waitingFor('chat', c.id); if (listens(c.id)) c.linked = true; }
     return r;
   },
-  'GET /api/chat': ({ query }) => ({ ...need(getChat(query.id, { before: query.before ? +query.before : undefined }), 'This chat no longer exists.'), ...(!query.before && go.continued(query.id)) }),
+  'GET /api/chat': ({ query }) => { const d = need(getChat(query.id, { before: query.before ? +query.before : undefined }), 'This chat no longer exists.'); return { ...d, messages: withMarks(d.chat.id, d.messages, opinionsOn(d.chat.id)), ...(!query.before && go.continued(query.id)) }; },
   'GET /api/changes': async ({ query }) => need(await changes(query.id, { count: !!query.count }), 'This chat no longer exists.'),
   'POST /api/chat/say': ({ body }) => go.say(body.id, withFiles(body.text, body.files), { may: body.may, fresh: body.fresh === true }),
   'POST /api/chat/hand': ({ body }) => go.handOver(String(body.id), body.to, body.text),
@@ -156,9 +167,50 @@ const routes = {
   'POST /api/chat/drop': ({ body }) => { go.drop(body.id, body.turn); return {}; },
   'POST /api/chat/answer': ({ body }) => { go.answer(body.id, body.ask, body.yes === true); return {}; },
   'POST /api/chat/read': ({ body }) => { if (readChat(String(body.id), body.on === true)) emit('chats'); return {}; },
-  'POST /api/chat/mark': ({ body }) => { markChat(body.id, body); if (body.done === true) again.cancel('chat', body.id); emit('chats'); return {}; },
-  'GET /api/rooms': () => rooms.listRooms(),
-  'GET /api/room': ({ query }) => room(query.id),
+  'POST /api/chat/mark': ({ body }) => { need(body.name == null || typeof body.name === 'string', 'Write the name as text.'); markChat(body.id, body); if (body.done === true) { again.cancel('chat', body.id); reminders.settle(body.id); } emit('chats'); return {}; },
+  // What you do with single chats, groups and answers. A group goes by “room:<its id>”. Whatever is deleted comes back to the app whole, so it can be undone.
+  'GET /api/labels': () => marks.listLabels(),
+  'POST /api/labels': ({ body }) => marks.saveLabel(body),
+  'POST /api/labels/delete': ({ body }) => marks.deleteLabel(body.id),
+  'POST /api/labels/restore': ({ body }) => { marks.restoreLabel(body); return {}; },
+  'POST /api/labels/set': ({ body }) => { marks.setLabels(body.id, body.labels); return {}; },
+  'GET /api/reminders': () => reminders.listReminders(),
+  'POST /api/remind': ({ body }) => reminders.remind(body.id, body.at, body.note),
+  'POST /api/remind/done': ({ body }) => reminders.doneWith(body.rid),
+  'POST /api/remind/delete': ({ body }) => reminders.deleteReminder(body.rid),
+  'POST /api/remind/restore': ({ body }) => { reminders.restoreReminder(body.row || body); return {}; },
+  'GET /api/stars': ({ query }) => listStars(query),
+  'POST /api/star': ({ body }) => { const t = must(body.id); return marks.addStar(t, messageOf(t, body.message), body.note); },
+  'POST /api/star/off': ({ body }) => marks.removeStar(body.sid),
+  'POST /api/star/restore': ({ body }) => { marks.restoreStar(body.row || body); return {}; },
+  'POST /api/star/note': ({ body }) => { marks.noteStar(body.sid, body.note); return {}; },
+  'GET /api/snippets': () => snippets.listSnippets(),
+  'POST /api/snippets': ({ body }) => snippets.saveSnippet(body),
+  'POST /api/snippets/used': ({ body }) => { snippets.usedSnippet(body.id); return {}; },
+  'POST /api/snippets/delete': ({ body }) => snippets.deleteSnippet(body.id),
+  'POST /api/snippets/restore': ({ body }) => { snippets.restoreSnippet(body.row || body); return {}; },
+  'POST /api/second': ({ body }) => second(body.id, body.message, body.provider),
+  'GET /api/sources': ({ query }) => sourcesOf(query.id),
+  'POST /api/sources/bib': ({ body }) => bibFor(body.dois),
+  'GET /api/chat/text': ({ query }) => asText(query.id),
+  'GET /api/room/text': ({ query }) => { need(rooms.getRoom(String(query.id).replace(/^room:/, '')), 'This group chat no longer exists.'); return asText(query.id); },
+  'GET /api/tidy': ({ query }) => tidyState(query.days === undefined ? undefined : +query.days),
+  'POST /api/tidy/undo': ({ body }) => undoTidy(body.at),
+  'GET /api/jump': ({ query }) => jump(query.q),
+  'GET /api/cards': () => cards.listDecks(),
+  'GET /api/cards/deck': ({ query }) => cards.getDeck(query.id),
+  'GET /api/cards/export': ({ query }) => cards.exportDeck(query.deck),
+  'POST /api/cards/make': ({ body }) => cards.makeCards(body),
+  'POST /api/cards/retry': ({ body }) => cards.retryDeck(body.id, body.provider),
+  'POST /api/cards/rate': ({ body }) => cards.rateCard(body.id, body.how),
+  'POST /api/cards/edit': ({ body }) => cards.editCard(body),
+  'POST /api/cards/delete': ({ body }) => cards.deleteCard(body.id),
+  'POST /api/cards/restore': ({ body }) => { cards.restoreCard(body.row || body); return {}; },
+  'POST /api/decks/rename': ({ body }) => { cards.renameDeck(body.id, body.title); return {}; },
+  'POST /api/decks/delete': ({ body }) => cards.deleteDeck(body.id),
+  'POST /api/decks/restore': ({ body }) => { cards.restoreDeck(body); return {}; },
+  'GET /api/rooms': ({ query }) => rooms.listRooms().filter((r) => !query.label || r.labels.includes(query.label)),
+  'GET /api/room': ({ query }) => { const r = room(query.id); return { ...r, messages: withMarks(`room:${r.id}`, r.messages, opinionsOn(`room:${r.id}`)) }; },
   'POST /api/rooms': ({ body }) => ({ id: rooms.createRoom({ ...body, text: withFiles(body.text, body.files) }) }),
   'POST /api/room/say': ({ body }) => { rooms.say(body.id, withFiles(body.text, body.files)); return {}; },
   'POST /api/room/keep': ({ body }) => ({ id: rooms.keepOne(String(body.id), provider(body.provider)) }),
@@ -274,7 +326,7 @@ export const updateWhileAway = (who) => appUpdate.whileAway(who, () => busy() ||
 export const { pendingInstall } = appUpdate;
 
 export function startBackground() {
-  limits.mendStatusLine(); startLive(); startRepos(oldRepos, oldLinks).catch((e) => console.error(e)); again.startAgain(); mail.startMailbox(); startSite(); startDuet(); startNotices(); schedule.startSchedule(); startToolUpdates(toolChanged); appUpdate.startAppUpdates();
+  limits.mendStatusLine(); startLive(); startRepos(oldRepos, oldLinks).catch((e) => console.error(e)); again.startAgain(); mail.startMailbox(); startSite(); startDuet(); startNotices(); reminders.startReminders(); startTidy(); schedule.startSchedule(); startToolUpdates(toolChanged); appUpdate.startAppUpdates();
   setTimeout(() => tidyCopies().catch((e) => console.error(e)), 10 * 60_000).unref();
   // Leaving properly also stops the tools that are still working.
   for (const s of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.on(s, () => process.exit(0));

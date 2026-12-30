@@ -13,6 +13,7 @@ import { available, numbers } from './fakes/system/numbers.mjs';
 import { GROK } from './fakes/models.mjs';
 import { grokEnd, grokSummary, grokText, grokUser } from './fakes/resume.mjs';
 import { LOGGER, NAME as AI, answer } from './fakes/script.mjs';
+import things from './things.mjs';
 
 const MIN = 60_000, HOUR = 60 * MIN, DAY = 24 * HOUR;
 const iso = (t) => new Date(t).toISOString();
@@ -39,7 +40,7 @@ export async function prepare({ dir = ownFolder(), live = true } = {}) {
   const at = (...p) => path.join(dir, ...p);
   const now = Date.now();
   const apis = await startFakeApis(), mail = live ? await startFakeMailbox() : null;
-  Object.assign(process.env, { ACC_DEMO: '1', ...(live && { ACC_PACE: '0.2' }), ACC_HOME: at('home'), CLAUDE_CONFIG_DIR: at('claude'), CODEX_HOME: at('codex'), ACC_CLAUDE_APP_DIR: at('claude-app'), ACC_DOWNLOADS: at('downloads'), ACC_AGY_DIR: at('antigravity'), GROK_HOME: at('grok'), ACC_GITHUB_API: apis.url, ACC_CLOUDFLARE_API: apis.url, ACC_SYSTEM_TOOLS: path.join(import.meta.dirname, 'fakes', 'system'), ACC_FAKE_SYSTEM: at('system.json'), ACC_FAKE_WORLD: at('world.json') });
+  Object.assign(process.env, { ACC_DEMO: '1', ...(live && { ACC_PACE: '0.2' }), ACC_HOME: at('home'), CLAUDE_CONFIG_DIR: at('claude'), CODEX_HOME: at('codex'), ACC_CLAUDE_APP_DIR: at('claude-app'), ACC_DOWNLOADS: at('downloads'), ACC_AGY_DIR: at('antigravity'), GROK_HOME: at('grok'), ACC_GITHUB_API: apis.url, ACC_CLOUDFLARE_API: apis.url, ACC_DOI_API: `${apis.url}/doi`, ACC_SYSTEM_TOOLS: path.join(import.meta.dirname, 'fakes', 'system'), ACC_FAKE_SYSTEM: at('system.json'), ACC_FAKE_WORLD: at('world.json') });
   const fake = (n) => path.join(import.meta.dirname, 'fakes', `${n}.mjs`);
   write(at('home', 'settings.json'), JSON.stringify({ name: 'You', githubToken: KEY, cloudflareToken: KEY, ...(mail && { mailbox: { url: mail.url, keys: { app: 'sample', claude: 'sample-address', chatgpt: 'sample-address', gemini: 'sample-address', grok: 'sample-address' }, account: { id: 'acc1', name: 'Sample account' }, at: now } }), binPaths: { claude: fake('claude'), chatgpt: fake('codex'), gemini: fake('agy'), grok: fake('grok') }, plans: { claude: { name: 'Claude Pro', price: null, renewsOn: 4 }, chatgpt: { name: 'ChatGPT Plus', price: null, renewsOn: 18 }, gemini: { name: 'Google AI Pro', price: null, renewsOn: 27 }, grok: { name: 'SuperGrok', price: null, renewsOn: 12 } } }));
   write(at('home', 'claude-limits.json'), JSON.stringify({ at: now - 6 * MIN, rate_limits: { five_hour: { used_percentage: 36, resets_at: Math.floor((now + 2.4 * HOUR) / 1000) }, seven_day: { used_percentage: 19, resets_at: Math.floor((now + 3.2 * DAY) / 1000) } } }));
@@ -94,7 +95,7 @@ export async function prepare({ dir = ownFolder(), live = true } = {}) {
     for (const [name, input] of extra) { out.push(tool(name, input)); t += 20_000; }
     const file = at('claude', 'projects', cwd.replace(/[^\w]/g, '-'), `${sid}.jsonl`);
     write(file, lines(out));
-    return { file, tool, edit, say: (text) => { t = Date.now(); return { ...base(), timestamp: iso(t), type: 'assistant', effort, message: { id: randomUUID(), role: 'assistant', model: 'claude-opus-9-6', stop_reason: 'end_turn', content: [{ type: 'text', text }], usage: { input_tokens: 9000, output_tokens: 1200 } } }; }, touch: () => { t = Date.now(); } };
+    return { chat: [`claude-code:${sid}`, out.findLast((l) => l.type === 'assistant').uuid, turns.at(-1)[1]], file, tool, edit, say: (text) => { t = Date.now(); return { ...base(), timestamp: iso(t), type: 'assistant', effort, message: { id: randomUUID(), role: 'assistant', model: 'claude-opus-9-6', stop_reason: 'end_turn', content: [{ type: 'text', text }], usage: { input_tokens: 9000, output_tokens: 1200 } } }; }, touch: () => { t = Date.now(); } };
   };
   const todo = (done) => ['TodoWrite', { todos: ['Find where the menu closes', 'Reproduce it on a phone', 'Fix the click target', 'Check every page', 'Write a test'].map((content, i) => ({ content, status: i < done ? 'completed' : 'pending' })) }];
   const working = cc(site, 'Fix the menu that closes too early', now - 7 * MIN, [
@@ -116,15 +117,15 @@ export async function prepare({ dir = ownFolder(), live = true } = {}) {
     ['test/test_calibration.c', null, '+#include "calibration.h"', '+#include "unity.h"', '+', '+void test_zero_point(void) {', '+  TEST_ASSERT_FLOAT_WITHIN(0.001f, 0.0f, (0.482f - PRESSURE_ZERO_V) * PRESSURE_GAIN_KPA);', '+}'],
   ]);
   // Claude Code worked on this one in a worktree of its own, which is gone by now.
-  cc(path.join(logger, '.claude', 'worktrees', 'battery'), 'Log the battery voltage too', now - 7 * DAY, [
+  const { chat: battery } = cc(path.join(logger, '.claude', 'worktrees', 'battery'), 'Log the battery voltage too', now - 7 * DAY, [
     ['you', 'Write the battery voltage into the log once a minute.'],
     ['ai', 'Done, in a column of its own. At 3.4 V it also writes a warning, so you can tell a weak battery from a loose cable.'],
   ]);
-  cc(logger, 'Explain the ring buffer', now - 12 * DAY, [
+  const { chat: buffer } = cc(logger, 'Explain the ring buffer', now - 12 * DAY, [
     ['you', 'I didn’t write this part. How does the ring buffer work?'],
     ['ai', 'It’s a fixed block of memory with two positions, one for writing and one for reading. When the writer reaches the end, it starts at the front again.'],
   ]);
-  cc(clubNotes, 'Turn the minutes into tasks', now - 3.1 * DAY, [
+  const { chat: minutes } = cc(clubNotes, 'Turn the minutes into tasks', now - 3.1 * DAY, [
     ['you', 'Make a task list from the last three meetings, with names.'],
     ['ai', 'I found 11 tasks, and 4 of them have no name yet. The list is in `tasks.md`.'],
   ]);
@@ -215,28 +216,30 @@ export async function prepare({ dir = ownFolder(), live = true } = {}) {
     turns.forEach(([who, text], i) => { mapping[`m${i}`] = { id: `m${i}`, parent: i ? `m${i - 1}` : 'root', children: turns[i + 1] ? [`m${i + 1}`] : [], message: { author: { role: who === 'you' ? 'user' : 'assistant' }, create_time: (start + i * MIN) / 1000, metadata: { model_slug: who === 'you' ? undefined : 'gpt-5-6-thinking' }, content: { content_type: 'text', parts: [text] } } }; });
     return { id, conversation_id: id, title, create_time: start / 1000, update_time: (start + turns.length * MIN) / 1000, current_node: `m${turns.length - 1}`, is_archived: false, mapping, ...more };
   };
-  write(at('home', 'import', 'chatgpt-export.json'), JSON.stringify([
-    gpt('Compare beam cross-sections', now - 2.5 * DAY, [['you', 'Same cross-section area: solid square or thin-walled square tube. Which one bends less, and why?'], ['ai', 'The tube. Bending stiffness depends on the second moment of area, and that counts material by its distance from the middle, squared. The tube puts its material further out, so it’s stiffer for the same weight.\n\nThe limit is wall thickness. If the wall gets too thin, it buckles before it bends.']]),
+  const gpts = [
+    gpt('Compare beam cross-sections', now - 2.5 * DAY, [['you', 'Same cross-section area: solid square or thin-walled square tube. Which one bends less, and why?'], ['ai', 'The tube. Bending stiffness depends on the second moment of area, and that counts material by its distance from the middle, squared. The tube puts its material further out, so it’s stiffer for the same weight.\n\nThe limit is wall thickness. If the wall gets too thin, it buckles before it bends.\n\nWhere this comes from: [Second moment of area](https://en.wikipedia.org/wiki/Second_moment_of_area?utm_source=chatgpt.com), [Buckling](https://en.wikipedia.org/wiki/Buckling), and measurements on square tubes in https://doi.org/10.5555/12345678.']]),
     gpt('Four-day trip in spring', now - 9 * DAY, [['you', 'Plan a four-day trip by train. I like museums and hiking.'], ['ai', 'Here’s a plan with two museum days and two hiking days, with no train ride over three hours.']]),
     gpt('Practice questions for statistics', now - 4.2 * DAY, [['you', 'Ask me five questions about confidence intervals, one at a time.'], ['ai', 'Question 1: You measure 25 samples and get a mean of 10.2 with a standard deviation of 1.5. What’s the 95% interval for the mean?']]),
     // Two chats of a project. ChatGPT's export only holds its id.
     gpt('Plan for the soldering workshop', now - 8 * DAY, [['you', 'Plan a two-hour soldering workshop for 12 beginners.'], ['ai', 'I’d do 20 minutes of basics, 70 minutes at the bench in pairs, and 30 minutes to test and repair what everyone built.']], { gizmo_id: 'g-p-5a3e0000000000000000000000000001' }),
     gpt('Shopping list for the workshop', now - 7.5 * DAY, [['you', 'What do we need for 12 people?'], ['ai', 'Six irons, six stands, lead-free solder, 15 practice boards and safety glasses for everyone.']], { gizmo_id: 'g-p-5a3e0000000000000000000000000001' }),
     gpt('Logo ideas for the bike group', now - 15 * DAY, [['you', 'Draw a simple logo with a bike and a bridge.'], ['ai', 'Made 2 images.']], { is_archived: true }),
-  ]));
+  ];
+  write(at('home', 'import', 'chatgpt-export.json'), JSON.stringify(gpts));
   // Claude's export, in the layout of December 2026: replies are made of parts, and a retry stays in it as a branch.
   const ROOT = '00000000-0000-4000-8000-000000000000', club = randomUUID(), thesis = randomUUID();
   const cl = (title, start, turns, project) => {
     let parent = ROOT;
     return { uuid: randomUUID(), name: title, summary: '', created_at: iso(start), updated_at: iso(start + turns.length * 5 * MIN), ...(project && { project_uuid: project }), chat_messages: turns.map(([who, text], i) => { const uuid = randomUUID(), m = { uuid, parent_message_uuid: parent, sender: who === 'you' ? 'human' : 'assistant', text: '', content: [{ type: 'text', text }], created_at: iso(start + i * 5 * MIN), attachments: [], files: [] }; parent = uuid; return m; }) };
   };
-  write(at('home', 'import', 'claude-export.json'), JSON.stringify([
+  const claudes = [
     cl('Shorter abstract for the poster', now - 1.6 * DAY, [['you', 'Cut this abstract to 120 words and keep all the numbers.'], ['ai', 'It’s now 118 words with all four numbers. I removed the sentence about earlier work, because the introduction already covers it.']]),
     cl('Outline for the methods chapter', now - 6 * DAY, [['you', 'Suggest an outline for the methods chapter.'], ['ai', 'Five sections: sensor, housing, calibration, test protocol and data analysis. I’d put the calibration curve into the third one.']], thesis),
     cl('Is this sentence too long?', now - 10 * DAY, [['you', 'Read this paragraph and shorten what’s too long.'], ['ai', 'Two sentences had more than 40 words. I split both, and the paragraph lost 18 words.']], thesis),
     { uuid: thesis, name: 'Thesis', description: 'Everything for the thesis on wearable pressure sensors.', prompt_template: 'Keep my wording where you can. Use SI units and short sentences.', docs: ['Style guide of the department.pdf', 'Calibration data.csv', 'Outline.md'].map((filename) => ({ uuid: randomUUID(), filename, content: '', created_at: iso(now - 30 * DAY) })) },
     { uuid: randomUUID(), name: 'Study plan', description: 'Exams and deadlines of this term.', prompt_template: '', docs: [] },
-  ]));
+  ];
+  write(at('home', 'import', 'claude-export.json'), JSON.stringify(claudes));
   // A newer one waits in Downloads, unpacked by the browser. The app only looks there once you press the button.
   write(at('downloads', 'conversations-000', 'conversations.json'), JSON.stringify([
     cl('Explain heat exchangers', now - 5 * DAY, [['you', 'Explain counter-flow heat exchangers with an everyday example.'], ['ai', 'Think of your nose in winter: the air you breathe out warms the passage, and that warms the air you breathe in. Counter-flow works the same way. Both streams pass each other in opposite directions, so there’s a temperature difference along the whole length.']]),
@@ -303,6 +306,9 @@ export async function prepare({ dir = ownFolder(), live = true } = {}) {
     ['claude', 'final', '**Loose Bolts.** It’s short and easy to remember. Bench Notes is the safer second choice if the faculty advisor finds it too informal.'],
   ]);
   kvSet('sample-room', roomId);
+  const gptChat = (title) => { const c = gpts.find((x) => x.title === title); return [`chatgpt-export:${c.id}`, c.current_node, c.mapping[c.current_node].message.content.parts[0]]; }, claudeChat = (title) => [`claude-export:${claudes.find((x) => x.name === title).uuid}`];
+  const last = q('SELECT id, text FROM room_messages WHERE room_id = ? ORDER BY id DESC LIMIT 1').get(roomId);
+  things(q, now, { battery, buffer, minutes, beam: gptChat('Compare beam cross-sections'), statistics: gptChat('Practice questions for statistics'), workshop: gptChat('Plan for the soldering workshop'), abstract: claudeChat('Shorter abstract for the poster'), methods: claudeChat('Outline for the methods chapter') }, [`room:${roomId}`, last.id, last.text]);
 
   // The five minutes before the start, so the graphs have a past.
   const { remember } = await import('../server/system.mjs');

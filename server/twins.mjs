@@ -1,6 +1,7 @@
 // The same chat can arrive twice: as short notes through the connector, and in full from this computer or from an export.
 // The connector answers every note with the chat's id, so the full chat says itself which notes are its own.
 import { kvGet, kvSet, q, tx } from './db.mjs';
+import { moveMarks } from './marks.mjs';
 import { addMessages, summarize } from './store.mjs';
 
 const ID = /^[a-z0-9]{6,20}$/, ANSWER = /pass chat: "([a-z0-9]{6,20})"/;
@@ -35,6 +36,7 @@ export function join(live, id, exportedAt = null) {
     }
     q("UPDATE chats SET pinned = MAX(COALESCE(pinned, 0), ?), note = COALESCE(NULLIF(note, ''), ?), done_at = COALESCE(done_at, ?) WHERE id = ?").run(c.pinned || 0, c.note, c.done_at, id);
     if (c.placed) q('UPDATE chats SET placed = 1, project_key = ? WHERE id = ? AND placed IS NULL').run(c.project_key, id);
+    moveMarks(live, id);
     q('DELETE FROM messages WHERE chat_id = ?').run(live);
     q('DELETE FROM chats WHERE id = ?').run(live);
   });

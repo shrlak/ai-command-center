@@ -59,21 +59,40 @@ CREATE TABLE IF NOT EXISTS cloud (
   loaded_at INTEGER, took INTEGER, cut INTEGER NOT NULL DEFAULT 0, tries INTEGER NOT NULL DEFAULT 0, next_at INTEGER, error TEXT
 );
 CREATE TABLE IF NOT EXISTS kv (key TEXT PRIMARY KEY, value TEXT);
+CREATE TABLE IF NOT EXISTS labels (id TEXT PRIMARY KEY, name TEXT NOT NULL, color TEXT NOT NULL, n INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS chat_labels (chat_id TEXT NOT NULL, label TEXT NOT NULL, PRIMARY KEY (chat_id, label)) WITHOUT ROWID;
+CREATE INDEX IF NOT EXISTS chat_labels_label ON chat_labels(label);
+CREATE TABLE IF NOT EXISTS reminders (id TEXT PRIMARY KEY, chat TEXT NOT NULL, at INTEGER NOT NULL, note TEXT NOT NULL DEFAULT '', done_at INTEGER, told_at INTEGER, created_at INTEGER NOT NULL);
+CREATE INDEX IF NOT EXISTS reminders_open ON reminders(chat) WHERE done_at IS NULL;
+CREATE TABLE IF NOT EXISTS stars (id TEXT PRIMARY KEY, chat TEXT NOT NULL, message TEXT NOT NULL, author TEXT NOT NULL, text TEXT NOT NULL, note TEXT NOT NULL DEFAULT '', title TEXT NOT NULL, created_at INTEGER NOT NULL);
+CREATE INDEX IF NOT EXISTS stars_chat ON stars(chat, message);
+CREATE TABLE IF NOT EXISTS snippets (id TEXT PRIMARY KEY, name TEXT NOT NULL, text TEXT NOT NULL, uses INTEGER NOT NULL DEFAULT 0, updated_at INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS decks (id TEXT PRIMARY KEY, title TEXT NOT NULL, source TEXT, message TEXT, state TEXT NOT NULL, error TEXT, provider TEXT, wanted INTEGER, created_at INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS cards (
+  id TEXT PRIMARY KEY, deck TEXT NOT NULL, n INTEGER NOT NULL, front TEXT NOT NULL, back TEXT NOT NULL,
+  due_at INTEGER, days REAL NOT NULL DEFAULT 0, ease REAL NOT NULL DEFAULT 2.5, seen INTEGER NOT NULL DEFAULT 0, lapses INTEGER NOT NULL DEFAULT 0
+);
+CREATE INDEX IF NOT EXISTS cards_deck ON cards(deck, n);
+CREATE TABLE IF NOT EXISTS bibs (doi TEXT PRIMARY KEY, bib TEXT NOT NULL, at INTEGER NOT NULL);
 `);
 // steps: what an AI did between its messages, after: the message it came after. detail: what a helper answered.
 // cloud: what is known about the chats of Claude Code in the cloud. repo: null as long as nobody knows, empty if it has none. lo to hi: when something last happened there, as far as the list says.
 // place: where it stands in the newest list. missed: how often it wasn't there although it should be. gone: 1 archived or deleted there, 2 no chat of the cloud. stale: there may be more in it than what's here.
 // loaded_at: when its messages were last fetched, took: how long that took. cut: the part before Claude's last summary is missing.
+// chat_labels, reminders, stars, decks.source: a chat by its id, a group as “room:<its id>”. stars: the text is a copy, so it outlives the chat. reminders: told_at: when you heard of it.
+// cards: due_at: null until you've seen it once. days: how long it rests now. ease: by how much that grows. bibs: BibTeX entries that doi.org gave.
 // Columns that came later, for a database an older version made.
 // chats: project: its project at claude.ai or chatgpt.com, by name. project_key: the same project for certain, like “claude:<its id>”. placed: you chose that one yourself. repo: the repository its folder belongs to,
 // like “owner/name” (GitHub) or “gitlab.com/owner/name”. exported_at: how new the export was that a chat came from. archived: what that export said.
 // model, level: what it was last written with, as the tool notes it.
 // read_to: what stood at its end when you last saw it, or “until <time>” if the app has read it anew since.
+// name: the one you gave it yourself. tidied: when the app put it to Done by itself, kept_at: when you brought it back, so its quiet time starts anew.
+// rooms: about: the answer this group gives a second opinion on, see second.mjs.
 // projects: auto: who added it: nobody (you did), “repo” or “folder” (found through your chats), “claude”, “chatgpt” or “gemini” (a project there).
 // key: what it stands for, like “repo:owner/name” or “claude:<its id>”, so that it's found again. url: its page there. hidden: you removed one that would come back by itself.
 const LATER = {
-  chats: { project: 'TEXT', exported_at: 'INTEGER', archived: 'INTEGER', read_to: 'TEXT', repo: 'TEXT', project_key: 'TEXT', placed: 'INTEGER', level: 'TEXT' },
-  rooms: { places: 'TEXT', mode: 'TEXT' },
+  chats: { project: 'TEXT', exported_at: 'INTEGER', archived: 'INTEGER', read_to: 'TEXT', repo: 'TEXT', project_key: 'TEXT', placed: 'INTEGER', level: 'TEXT', name: 'TEXT', tidied: 'INTEGER', kept_at: 'INTEGER' },
+  rooms: { places: 'TEXT', mode: 'TEXT', about: 'TEXT' },
   room_messages: { steps: 'TEXT' },
   projects: { auto: 'TEXT', key: 'TEXT', url: 'TEXT', hidden: 'INTEGER' },
 };

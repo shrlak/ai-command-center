@@ -210,10 +210,11 @@ function carryOn(c, to = c.provider) {
   // Who wrote what so far, if the chat has been handed on before.
   const voices = [...(kvGet(`from:${c.id}`)?.voices || []), { upTo: seq, provider: c.provider }];
   tx(() => {
-    upsertChat({ id, provider: to, source: 'app', nativeId, ...(other && c.cwd && isDir(c.cwd) && { cwd: c.cwd, repo: c.repo || undefined, branch: c.branch || undefined }), title: c.title || titleFrom(c.first_text) || undefined, turn: 'waiting', createdAt: now, updatedAt: now });
+    upsertChat({ id, provider: to, source: 'app', nativeId, ...(other && c.cwd && isDir(c.cwd) && { cwd: c.cwd, repo: c.repo || undefined, branch: c.branch || undefined }), title: c.name || c.title || titleFrom(c.first_text) || undefined, turn: 'waiting', createdAt: now, updatedAt: now });
     q("INSERT INTO messages (chat_id, mid, seq, role, text, ts) SELECT ?, 'e' || seq, seq, role, text, ts FROM messages WHERE chat_id = ?").run(id, c.id);
     q("INSERT INTO steps (chat_id, mid, after, text, detail, ts) SELECT ?, 'e' || n, after, text, detail, ts FROM steps WHERE chat_id = ? ORDER BY n").run(id, c.id);
     summarize(id);
+    q('INSERT INTO chat_labels (chat_id, label) SELECT ?, label FROM chat_labels WHERE chat_id = ?').run(id, c.id);
     kvSet(`from:${id}`, { id: c.id, source: c.source, seq, at: now, ...((other || voices.length > 1) && { voices }) });
     if (!other) kvSet(`next:${c.id}`, { id, seq });
     if (!other) kvSet(`pick:${id}`, m.model ? choice(c.provider, { model: m.model, level: m.level }) : picked);
