@@ -31,7 +31,7 @@ export default function things(q, now, chats, room) {
   const snippet = (name, text, uses) => q('INSERT INTO snippets (id, name, text, uses, updated_at) VALUES (?, ?, ?, ?, ?)').run(randomUUID(), name, text, uses, now - uses * HOUR);
   snippet('explain', 'Explain {topic} to me as if I heard of it for the first time. Start with an everyday example, then give me the formula and what each symbol means.', 14);
   snippet('check-units', 'Check the units in every step of this calculation and tell me the first step where they don’t match.', 6);
-  snippet('lab-report', 'Turn my notes into the section “{section}” of a lab report. Use SI units, past tense and at most {words} words.', 3);
+  snippet('report-section', 'Turn my notes into the section “{section}” of a lab report. Use SI units, past tense and at most {words} words.', 3);
   const deck = randomUUID();
   q("INSERT INTO decks (id, title, source, message, state, provider, wanted, created_at) VALUES (?, 'Confidence intervals', ?, NULL, 'ready', 'claude', 10, ?)").run(deck, chats.statistics[0], now - 4 * DAY);
   for (const [n, [front, back, days, due]] of CARDS.entries()) q('INSERT INTO cards (id, deck, n, front, back, due_at, days, seen) VALUES (?, ?, ?, ?, ?, ?, ?, ?)').run(randomUUID(), deck, n, front, back, days ? now + due * DAY - (n === 1 ? DAY + HOUR : 0) : null, days, days ? 1 + (days > 1) : 0);

@@ -145,11 +145,12 @@ struct ChatsPage: View {
     @ViewBuilder private var shelf: some View {
         let n = Shelf.shared.stars, due = Shelf.shared.due, decks = Shelf.shared.decks, page = store.route.section == .chats ? store.route.id : nil
         if n > 0 || decks > 0 || !Shelf.shared.all.isEmpty {
-            Wrap(gap: 6) {
+            // One row, however many labels there are, so the chats stay near the top. It moves sideways.
+            ScrollView(.horizontal, showsIndicators: false) { HStack(spacing: 6) {
                 if n > 0 { Chip(name: "Starred", icon: "star.fill", tint: Color(0xf0a30a), on: page == "starred") { store.go(.chats, page == "starred" ? nil : "starred") } }
                 if decks > 0 { Chip(name: due > 0 ? "\(due) to learn" : "Flashcards", icon: "rectangle.on.rectangle.angled", tint: Look.ink2, on: page == "cards") { store.go(.chats, page == "cards" ? nil : "cards") } }
                 ForEach(Shelf.shared.all) { l in let id = "\(l["id"].any)"; Chip(name: l.name.str, tint: Tint.of(l.color.str), on: label == id) { label = label == id ? "" : id } }
-            }
+            } }.scrollBounceBehavior(.basedOnSize, axes: .horizontal)
         }
     }
     @ViewBuilder private func content(_ s: SidesState, _ scroll: ScrollViewProxy) -> some View {
