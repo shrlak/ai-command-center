@@ -2,6 +2,12 @@
 
 The app shows the part for its next version under "What's new". Every version needs one.
 
+## 3.1.1
+
+- The AIs have the first letters of their names as their sign, in their colors, and GitHub and Cloudflare have plain symbols. The companies' own logos may only be passed on with permission
+- You can use your own pictures instead. The page of this app on GitHub says how, under Logos
+- **On your iPhone:** the app connects sooner and more reliably when your Mac is busy. For that, put it on your iPhone again with Xcode
+
 ## 3.1.0
 
 - **The queue:** line up tasks, and the AIs work through them at night. In the morning you see what's done

@@ -3,6 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { appendFileSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
+import { crc32, deflateSync } from 'node:zlib';
 import { App, wait } from './app.mjs';
 
 const to = path.resolve(process.argv[2] || 'shots'), a = await new App(Number(process.env.ACC_PORT) || 4871).start(); mkdirSync(to, { recursive: true });
@@ -57,3 +58,13 @@ try {
   for (const w of [1181, 1440, 1700]) await step(`capsule ${w}`, async () => { await size(w, 760); await open('home'); await take(`capsule-${w}`); });
   await step('side by side', async () => { await size(1500, 900); const id = (await a.named('#/chats/~Tests for the CSV')).slice(8); await a.go(`${await a.named('#/chats/~Add retry')}?beside=${encodeURIComponent(`chats/${decodeURIComponent(id)}`)}`); await wait(1500); await take('side-by-side'); });
 } finally { await a.stop(); }
+// Your own pictures in place of the letters: a plain field in one color for each, and another for the dark look.
+{
+  const dir = mkdtempSync(path.join(tmpdir(), 'acc-logos-')), crc = (b) => { const n = Buffer.alloc(4); n.writeUInt32BE(crc32(b)); return n; }, len = (n) => { const b = Buffer.alloc(4); b.writeUInt32BE(n); return b; };
+  const part = (kind, data) => { const b = Buffer.concat([Buffer.from(kind), data]); return Buffer.concat([len(data.length), b, crc(b)]); };
+  const field = (rgb, w = 64, h = 64) => Buffer.concat([Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]), part('IHDR', Buffer.concat([len(w), len(h), Buffer.from([8, 2, 0, 0, 0])])), part('IDAT', deflateSync(Buffer.concat(Array.from({ length: h }, () => Buffer.concat([Buffer.from([0]), ...Array(w).fill(Buffer.from(rgb))]))))), part('IEND', Buffer.alloc(0))]);
+  for (const [n, rgb] of Object.entries({ 'claude-icon': [200, 40, 40], 'claude-spark': [200, 40, 40], openai: [40, 160, 60], 'openai-dark': [250, 220, 60], gemini: [50, 90, 220], github: [120, 40, 160] })) writeFileSync(path.join(dir, `${n}.png`), field(rgb));
+  writeFileSync(path.join(dir, 'claude-code.png'), field([20, 20, 20], 160, 24)); writeFileSync(path.join(dir, 'grok.png'), 'not a picture');
+  process.env.ACC_LOGOS = dir; const b = await new App((Number(process.env.ACC_PORT) || 4871) + 1).start();
+  try { for (const on of [false, true]) { await b.ask({ do: 'dark', on }); await b.ask({ do: 'size', w: 1280, h: 820 }); for (const p of ['home', 'usage', 'settings/ais']) { await b.go(await b.named(`#/${p}`)); await wait(1200); await b.shot(path.join(to, `own-${on ? 'dark' : 'light'}-${p.replace('/', '-')}.png`)); console.log(`ok own ${p}`); } } } catch (e) { console.log(`FAIL own pictures: ${e.message}`); process.exitCode = 1; } finally { await b.stop(); }
+}

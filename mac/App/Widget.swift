@@ -243,11 +243,7 @@ private struct StripRings: View {
         let color = alarm == .out ? Color(0xff8078) : alarm == .low ? Color(0xf5b14c) : Color(0xa9a9b1)
         return Share(color: color, value: Double(m.percent ?? 0), alarm: alarm) { Image(systemName: alarm == nil ? "memorychip" : "exclamationmark.triangle.fill").font(.system(size: 9.5, weight: .medium)).foregroundStyle(alarm == nil ? Color(0xc4c4ca) : color) }
     }
-    /// The logos have different margins and weights. These sizes make them look equally large.
-    private func logo(_ ai: String) -> some View {
-        let name = ["claude": "claude-spark", "chatgpt": "openai", "grok": "grok"][ai] ?? "gemini", size: CGFloat = ai == "chatgpt" ? 22 : ai == "grok" ? 11 : 12.5
-        return Image(name).resizable().scaledToFit().frame(width: size, height: size).frame(width: 14, height: 14)
-    }
+    private func logo(_ ai: String) -> some View { Sign(ai: ai, letters: 8.5, size: ai == "chatgpt" ? 22 : ai == "grok" ? 11 : 12.5).frame(width: 14, height: 14) }
 }
 /// A share as a ring, with the number beneath. When it needs attention, the number stands in a filled field, so it doesn't take color to see it.
 private struct Share<Middle: View>: View {

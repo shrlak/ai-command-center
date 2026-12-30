@@ -201,15 +201,27 @@ struct Live: View {
         if state == "live" { HStack(spacing: 6) { Circle().fill(Look.green).frame(width: 7, height: 7).phaseAnimator([1, 0.35]) { v, o in v.opacity(o) } animation: { _ in .easeInOut(duration: 1.2) }; Text(t).foregroundStyle(Look.green) }.font(.system(size: 13)).fixedSize() } else { Tag(t, state == "error" ? .bad : state == "connecting" ? .busy : .plain) }
     }
 }
-/// An official logo, unchanged. The catalog has a version for light and one for dark.
-struct Logo: View { let name: String; var size: CGFloat = 18; var body: some View { Image(name).resizable().scaledToFit().frame(width: size, height: size).accessibilityHidden(true) } }
-/// The name of one of the tools, as its company writes it. Two of the logos are the name itself.
+/// The sign of a service: a plain symbol, or its logo if you've added that yourself.
+struct Logo: View {
+    let name: String; var size: CGFloat = 18, tinted = false
+    private static let symbols = ["github": "chevron.left.forwardslash.chevron.right", "git": "arrow.triangle.branch", "cloudflare-workers": "bolt.horizontal", "cloudflare-pages": "globe", "cloudflare-d1": "cylinder.split.1x2", "cloudflare-r2": "externaldrive"]
+    var body: some View {
+        Group {
+            if Own.has(name) { if tinted, let i = Own.picture(name, dark: false) { Image(nsImage: i).renderingMode(.template).resizable().scaledToFit() } else { OwnPicture(name).scaledToFit() } } else { Image(systemName: Logo.symbols[name] ?? "cloud").font(.system(size: size * 0.72, weight: .medium)) }
+        }.frame(width: size, height: size).accessibilityHidden(true)
+    }
+}
+/// The name of one of the tools. Two of the logos you can add are the name itself.
 struct Tool: View {
     let ai: String, name: String
-    private static func shape(_ logo: String) -> CGFloat { NSImage(named: logo).map { $0.size.height > 0 ? $0.size.width / $0.size.height : 1 } ?? 1 }
     var body: some View {
         let l: (String, CGFloat, Bool) = ["claude": ("claude-code", 13, true), "chatgpt": ("codex", 34, true), "gemini": ("antigravity", 22, false), "grok": ("grok", 18, false), "duet": ("claude-code", 13, true)][ai] ?? ("git", 16, false)
-        HStack(spacing: 7) { Image(l.0).resizable().frame(width: l.1 * Tool.shape(l.0), height: l.1).accessibilityHidden(true); if !l.2 { Text(name).fontWeight(.semibold) } }.accessibilityElement(children: .ignore).accessibilityLabel(name)
+        HStack(spacing: 7) {
+            if Own.has(l.0) { OwnPicture(l.0).frame(width: l.1 * Own.shape(l.0), height: l.1); if !l.2 { Text(name).fontWeight(.semibold) } } else {
+                if Words.sign(ai).isEmpty { Logo(name: "git", size: 18) } else { Avatar(ai: ai, size: 20) }
+                Text(name).fontWeight(.semibold)
+            }
+        }.accessibilityElement(children: .ignore).accessibilityLabel(name)
     }
 }
 /// A link to a website.

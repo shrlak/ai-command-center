@@ -19,10 +19,10 @@ At first the AIs only change files in the folder of the chat they work in. **Set
 
 ### With Terminal instead
 
-Download `ai-command-center-3.1.0.zip` from the [newest release](https://github.com/shrlak/ai-command-center/releases/latest), double-click it in Downloads to unpack it, then run this:
+Download `ai-command-center-3.1.1.zip` from the [newest release](https://github.com/shrlak/ai-command-center/releases/latest), double-click it in Downloads to unpack it, then run this:
 
 ```bash
-bash ~/Downloads/ai-command-center-3.1.0/install.sh
+bash ~/Downloads/ai-command-center-3.1.1/install.sh
 ```
 
 If macOS asks whether Terminal may open your Downloads folder, choose Allow. The script checks the app, puts it in Applications and opens it. It downloads nothing.
@@ -313,7 +313,7 @@ The widget shows the session in progress, what is left of each plan, and how ful
 - **In the app** it is the black capsule in the corner of every tab. In a wide window it also shows how fast your Mac is downloading.
 - **Above your other apps** it is a tiny strip, 26 pixels wide, at the right edge of every display, on every Space. From top to bottom:
   - The icon of the AI that is working, in a white ring that fills as its steps get done. When nothing is running, you see how many new replies there are, or a check mark.
-  - Claude, ChatGPT and Gemini, and Grok if you use it, each in a ring that gets shorter as you use the plan, with the percentage that's left beneath. A number on orange is running low. A number on red under a faded logo means that nothing is left until the limit resets. It's the limit of a few hours, unless less than 15% of the week is left and that's what stops you first.
+  - Claude, ChatGPT and Gemini, and Grok if you use it, each in a ring that gets shorter as you use the plan, with the percentage that's left beneath. A number on orange is running low. A number on red under faded letters means that nothing is left until the limit resets. It's the limit of a few hours, unless less than 15% of the week is left and that's what stops you first.
   - Memory, with a ring and the percentage in use.
 
 Click it to see the details. Drag the strip anywhere: it settles at the edge when you let go near one, and each display remembers its place. **Settings → Widget** turns the strip off, hides chat titles, or hides memory and network.
@@ -391,4 +391,13 @@ node mac/check/all.mjs                   # uses the app Xcode built like a perso
 
 ## Logos
 
-The Claude, Claude Duet, ChatGPT, Codex, Gemini, Antigravity, Grok, GitHub and Cloudflare logos belong to their companies and are used here only to say which service is meant. The [Git logo](https://git-scm.com/downloads/logos) by Jason Long is licensed under [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/). This app isn't made or endorsed by any of them.
+The app shows the first letters of each AI's name and plain symbols, not the companies' logos. Those belong to the companies, and most may only be passed on with permission. This app isn't made or endorsed by any of them.
+
+For yourself you can use your own pictures. Put them as PNG files into `~/.ai-command-center/logos`, then quit and open the app:
+
+- `claude-icon`, `openai`, `gemini`, `grok`, `duet`: the AIs in lists and chats
+- `claude-spark`: Claude in the middle of a ring
+- `claude-code`, `codex`, `antigravity`: the tools under **Settings → AIs**
+- `github`, `git`, `cloudflare`, `cloudflare-workers`, `cloudflare-pages`, `cloudflare-d1`, `cloudflare-r2`: your projects
+
+A second file that ends in `-dark`, like `openai-dark.png`, is for the dark look. What's missing keeps its letters. For the iPhone app, put the pictures of the AIs into `mac/Phone/Own` before you press **Run** in Xcode. Git leaves that folder out.

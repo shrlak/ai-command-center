@@ -93,22 +93,61 @@ extension ButtonStyle where Self == Wordy { static var wordy: Wordy { Wordy() };
 extension ButtonStyle where Self == Round { static var round: Round { Round() } }
 
 // ---- Faces ----
-/// The official logo of an AI, as a contact.
+/// Pictures you put into the folder “logos” next to your data. The app itself comes without the companies' logos, because they may only be passed on with permission.
+/// openai.png and, for dark backgrounds, openai-dark.png. The README has all the names.
+enum Own {
+    private static let all: [String: NSImage] = {
+        let env = ProcessInfo.processInfo.environment, home = env["ACC_HOME"].map { URL(fileURLWithPath: $0) } ?? URL.homeDirectory.appending(path: ".ai-command-center")
+        // With the sample data there are none, unless a test names a folder.
+        guard let folder = Engine.demo ? env["ACC_LOGOS"].map({ URL(fileURLWithPath: $0) }) : home.appending(path: "logos") else { return [:] }
+        let files = (try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)) ?? []
+        var found: [String: NSImage] = [:]
+        for f in files where f.pathExtension.lowercased() == "png" { if let i = NSImage(contentsOf: f), i.size.height > 0 { found[f.deletingPathExtension().lastPathComponent] = i } }
+        return found
+    }()
+    static func has(_ name: String) -> Bool { all[name] != nil }
+    static func picture(_ name: String, dark: Bool) -> NSImage? { (dark ? all[name + "-dark"] : nil) ?? all[name] }
+    /// Width by height.
+    static func shape(_ name: String) -> CGFloat { all[name].map { $0.size.width / $0.size.height } ?? 1 }
+}
+/// One of your own pictures, as big as it's allowed to be.
+struct OwnPicture: View {
+    let name: String
+    @Environment(\.colorScheme) private var scheme
+    init(_ name: String) { self.name = name }
+    var body: some View { if let i = Own.picture(name, dark: scheme == .dark) { Image(nsImage: i).resizable() } }
+}
+/// An AI as a contact: the first letters of its name on its color, or its logo if you've added that yourself.
 struct Avatar: View {
     let ai: String; var size: CGFloat = 34
+    private static let logos = ["claude": "claude-icon", "chatgpt": "openai", "gemini": "gemini", "grok": "grok", "duet": "duet"]
+    private var own: Bool { Avatar.logos[ai].map(Own.has) ?? false }
     var body: some View {
         ZStack {
-            switch ai {
-            case "claude": Image("claude-icon").resizable()
-            case "chatgpt": Circle().fill(Color.pair(.white, Color(0x0d0d0f))); Image("openai").resizable()
-            case "gemini": Circle().fill(Color.pair(.white, Color(0x0d0d0f))); Image("gemini").resizable().scaledToFit().frame(width: size * 0.58)
-            case "grok": Circle().fill(Color(0x050505)); Image("grok").resizable().scaledToFit().frame(width: size * 0.6).environment(\.colorScheme, .dark)
-            case "duet": Circle().fill(Color(0xfafaf8)); Image("duet").resizable().scaledToFit().frame(width: size * 1.04)
-            case "you": Circle().fill(Look.fill2); Image(systemName: "person.fill").font(.system(size: size * 0.45)).foregroundStyle(Look.ink2)
-            default: Circle().fill(Look.fill2)
+            if own { logo } else if ai == "you" { Circle().fill(Look.fill2); Image(systemName: "person.fill").font(.system(size: size * 0.45)).foregroundStyle(Look.ink2) } else {
+                let sign = Words.sign(ai)
+                Circle().fill(sign.isEmpty ? Look.fill2 : Look.ai(ai).mix(with: .black, by: 0.18))
+                Text(sign).font(.system(size: size * 0.42, weight: .semibold, design: .rounded)).foregroundStyle(.white).fixedSize()
             }
         }
-        .frame(width: size, height: size).clipShape(Circle()).overlay { if ai != "claude" { Circle().strokeBorder(Look.line, lineWidth: 0.5) } }.accessibilityLabel(Words.name(ai))
+        .frame(width: size, height: size).clipShape(Circle()).overlay { if ai == "you" || own && ai != "claude" { Circle().strokeBorder(Look.line, lineWidth: 0.5) } }.accessibilityElement(children: .ignore).accessibilityLabel(Words.name(ai))
+    }
+    @ViewBuilder private var logo: some View {
+        switch ai {
+        case "claude": OwnPicture("claude-icon")
+        case "chatgpt": Circle().fill(Color.pair(.white, Color(0x0d0d0f))); OwnPicture("openai")
+        case "gemini": Circle().fill(Color.pair(.white, Color(0x0d0d0f))); OwnPicture("gemini").scaledToFit().frame(width: size * 0.58)
+        case "grok": Circle().fill(Color(0x050505)); OwnPicture("grok").scaledToFit().frame(width: size * 0.6).environment(\.colorScheme, .dark)
+        default: Circle().fill(Color(0xfafaf8)); OwnPicture("duet").scaledToFit().frame(width: size * 1.04)
+        }
+    }
+}
+/// The same without the circle, for the middle of a ring. size: of the logo, because the logos have different margins and weights.
+struct Sign: View {
+    let ai: String, letters: CGFloat, size: CGFloat
+    static func logo(_ ai: String) -> String { ["claude": "claude-spark", "chatgpt": "openai", "grok": "grok"][ai] ?? "gemini" }
+    var body: some View {
+        if Own.has(Sign.logo(ai)) { OwnPicture(Sign.logo(ai)).scaledToFit().frame(width: size, height: size) } else { Text(Words.sign(ai)).font(.system(size: letters, weight: .semibold, design: .rounded)).foregroundStyle(Look.ink).fixedSize() }
     }
 }
 /// The faces of a group, one over the other.
@@ -179,7 +218,7 @@ private struct DotRow: NSViewRepresentable {
 }
 
 // ---- What is measured ----
-/// How much of a plan is left, as a glowing ring around the logo.
+/// How much of a plan is left, as a glowing ring around its letters.
 struct Gauge: View {
     let ai: String; var left: Double?; var size: CGFloat = 104; var busy = false
     @State private var shown = 0.0
@@ -193,14 +232,7 @@ struct Gauge: View {
                 Circle().trim(from: 0, to: max(0.0001, shown)).stroke(Color.white.opacity(0.72), style: StrokeStyle(lineWidth: w * 0.36, lineCap: .round))
             }
             if busy { Orbit(width: w).padding(-w / 2) }
-            Group {
-                switch ai {
-                case "claude": Image("claude-spark").resizable().scaledToFit().frame(width: size * 0.42)
-                case "chatgpt": Image("openai").resizable().scaledToFit().frame(width: size * 0.72)
-                case "grok": Image("grok").resizable().scaledToFit().frame(width: size * 0.42)
-                default: Image("gemini").resizable().scaledToFit().frame(width: size * 0.42)
-                }
-            }.rotationEffect(.degrees(90))
+            Sign(ai: ai, letters: size * 0.3, size: size * (ai == "chatgpt" ? 0.72 : 0.42)).rotationEffect(.degrees(90))
         }
         .rotationEffect(.degrees(-90)).padding(w / 2).frame(width: size, height: size)
         .onAppear { withAnimation(.spring(duration: 1.1, bounce: 0.1)) { shown = (left ?? 0) / 100 } }.onChange(of: left) { withAnimation(.spring(duration: 0.9, bounce: 0.1)) { shown = (left ?? 0) / 100 } }

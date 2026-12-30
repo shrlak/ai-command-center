@@ -10,3 +10,6 @@ xcuserdata/
 
 # The finished app, from tools/build-app.sh
 /app.zip
+
+# Your own pictures for the iPhone app
+mac/Phone/Own/

@@ -6,6 +6,8 @@ enum Words {
     /// The AIs with a plan of their own, always in this order.
     nonisolated static let order = ["claude", "chatgpt", "gemini", "grok"]
     static func name(_ ai: String) -> String { names[ai] ?? ai }
+    /// The first two letters, as the sign of an AI. Empty for anything else.
+    static func sign(_ ai: String) -> String { ai == "you" ? "" : names[ai].map { String($0.prefix(2)) } ?? "" }
     nonisolated static let sources = ["claude-code": "Claude Code", "claude-cloud": "Claude Code in the cloud", "cowork": "Claude Cowork", "codex": "Codex", "antigravity": "Antigravity", "grok": "Grok Build", "chatgpt-export": "ChatGPT", "claude-export": "Claude", "gemini-export": "Gemini", "grok-export": "Grok", "claude-live": "Claude", "chatgpt-live": "ChatGPT", "gemini-live": "Gemini", "grok-live": "Grok", "duet-live": "Claude Duet", "app": "AI Command Center"]
     static let sites = ["claude": "https://claude.ai", "chatgpt": "https://chatgpt.com", "gemini": "https://gemini.google.com", "grok": "https://grok.com"]
     static let may = [("read", "Only read"), ("edit", "Edit files"), ("run", "Edit files and run commands"), ("all", "Everything, without asking")]

@@ -10,7 +10,7 @@ struct SetupStep<Content: View>: View {
 }
 /// The steps below a tool.
 struct SetupBox<Content: View>: View { @ViewBuilder let content: Content; var body: some View { VStack(alignment: .leading, spacing: 8) { content }.padding(.horizontal, 16).padding(.vertical, 14).frame(maxWidth: .infinity, alignment: .leading) } }
-/// A tool by its logo, how it stands, and what you can do about it.
+/// A tool by its name, how it stands, and what you can do about it.
 struct ToolRow<End: View>: View {
     let ai: String, name: String, hint: String; @ViewBuilder let end: End
     var body: some View {

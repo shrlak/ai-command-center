@@ -32,27 +32,33 @@ enum Look {
     }
 }
 
-/// The sign of an AI.
+/// An AI as a contact: the first letters of its name on its color. If you build the app with its logo in the folder Own, that's shown instead. The names are in the README.
 struct Avatar: View {
     let ai: String
     var size: CGFloat = 36
+    @Environment(\.colorScheme) private var scheme
+    private static let logos = ["claude": "claude-icon", "chatgpt": "openai", "gemini": "gemini", "grok": "grok", "duet": "duet"]
+    private var logo: UIImage? {
+        guard let name = Avatar.logos[ai] else { return nil }
+        // Grok always stands on black.
+        return (scheme == .dark || ai == "grok" ? UIImage(named: name + "-dark") : nil) ?? UIImage(named: name)
+    }
     var body: some View {
+        let own = logo, sign = Words.sign(ai)
         ZStack {
-            switch ai {
-            case "claude": Image("claude-icon").resizable()
-            case "chatgpt": Circle().fill(Color.pair(0xffffff, 0x0d0d0f)); Image("openai").resizable()
-            case "gemini": Circle().fill(Color.pair(0xffffff, 0x0d0d0f)); Image("gemini").resizable().scaledToFit().frame(width: size * 0.58)
-            case "grok": Circle().fill(Color(0x050505)); Image("grok").resizable().scaledToFit().frame(width: size * 0.6).environment(\.colorScheme, .dark)
-            case "duet": Circle().fill(Color(0xfafaf8)); Image("duet").resizable().scaledToFit().frame(width: size * 1.04)
-            default: Circle().fill(Look.fill)
+            if let own { back; Image(uiImage: own).resizable().scaledToFit().frame(width: size * share) } else {
+                Circle().fill(sign.isEmpty ? Look.fill : Look.ai(ai).mix(with: .black, by: 0.18))
+                Text(sign).font(.system(size: size * 0.42, weight: .semibold, design: .rounded)).foregroundStyle(.white).fixedSize()
             }
         }
         .frame(width: size, height: size)
         .clipShape(Circle())
-        .overlay { if ai != "claude" { Circle().strokeBorder(Color(uiColor: .separator), lineWidth: 0.5) } }
+        .overlay { if own != nil, ai != "claude" { Circle().strokeBorder(Color(uiColor: .separator), lineWidth: 0.5) } }
         .accessibilityElement()
         .accessibilityLabel(Words.name(ai))
     }
+    private var back: some View { Circle().fill(ai == "grok" ? Color(0x050505) : ai == "duet" ? Color(0xfafaf8) : .pair(0xffffff, 0x0d0d0f)) }
+    private var share: CGFloat { ["gemini": 0.58, "grok": 0.6, "duet": 1.04][ai] ?? 1 }
 }
 /// Everyone in a group, close together.
 struct Faces: View {

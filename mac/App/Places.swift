@@ -38,7 +38,7 @@ struct PlaceIcon: View {
         switch p.kind.str {
         case "folder": Image(systemName: "folder").font(.system(size: size * 0.8)).frame(width: size, height: size).accessibilityHidden(true)
         case "repo": Logo(name: "github", size: size)
-        default: Image(PlaceIcon.logos[p.type.str] ?? "cloudflare-workers").renderingMode(.template).resizable().scaledToFit().frame(width: size, height: size).accessibilityHidden(true)
+        default: Logo(name: PlaceIcon.logos[p.type.str] ?? "cloudflare-workers", size: size, tinted: true)
         }
     }
 }
