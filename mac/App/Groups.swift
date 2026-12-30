@@ -294,7 +294,7 @@ private struct RoomSpeech: View {
             VStack(alignment: .leading, spacing: 0) {
                 Speech(ai: ai, first: b.first, face: b.last, wide: wide) {
                     if b.first { (Text(Words.name(ai)).fontWeight(.semibold) + Text(role.isEmpty ? "" : " " + role).foregroundStyle(Look.ink2)).font(.system(size: 12.5)).padding(.leading, 14) }
-                    if said { Handled(text: b.m.text.str, ai: ai, message: b.m, shift: b.taps.isEmpty ? 0 : 22) { bubble(ai) }; Opinions(list: b.m.opinions.list, open: { Store.shared.go($0) }) } else { after }
+                    if said { Handled(text: b.m.text.str, ai: ai, message: b.m, shift: b.taps.isEmpty ? 0 : 3 + 19 * CGFloat(b.taps.count)) { bubble(ai) }; Opinions(list: b.m.opinions.list, open: { Store.shared.go($0) }) } else { after }
                 }
                 if said { after.frame(maxWidth: wide ? .infinity : 560, alignment: .leading).padding(.leading, 38) }
             }
@@ -304,7 +304,7 @@ private struct RoomSpeech: View {
     private func bubble(_ ai: String) -> some View {
         Group { if typing { Typing(ai: ai, activity: b.m.activity.string).transition(.opacity) } else { Bubble(tail: b.last) { Markdown(text: b.m.text.str, size: 14.5) }.transition(.scale(scale: 0.9, anchor: .bottomLeading).combined(with: .opacity)) } }
             .animation(.spring(duration: 0.46, bounce: 0.1), value: typing)
-            .overlay(alignment: .topTrailing) { checks.alignmentGuide(.trailing) { $0[.leading] + 17 }.alignmentGuide(.top) { $0[.top] + 14 } }
+            .overlay(alignment: .topTrailing) { checks.offset(x: 10 + 19 * CGFloat(max(0, b.taps.count - 1)), y: -14) }
     }
     private var checks: some View {
         HStack(spacing: -8) { ForEach(b.taps, id: \.self) { a in
