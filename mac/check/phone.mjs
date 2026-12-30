@@ -1,5 +1,5 @@
 // Runs the iPhone app in a simulator against the engine with sample data: it adds itself with a code like a real phone, opens every page, and a picture of each is taken.
-// node mac/check/phone.mjs [page …]   Needs Xcode with an iOS simulator. DEVICE="iPhone SE" picks another one, NO_BUILD=1 takes the app that's there, OUT=folder says where the pictures go.
+// node mac/check/phone.mjs [page …]   Needs Xcode with an iOS simulator. DEVICE="iPhone SE" picks another one, NO_BUILD=1 takes the app that's there, OUT=folder says where the pictures go. ONLY=build and ONLY=boot stop after the app is built or the simulator has started, which then stays on.
 import { execFileSync, spawn } from 'node:child_process';
 import { mkdirSync, mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -13,7 +13,7 @@ const OUT = process.env.OUT || mkdtempSync(path.join(tmpdir(), 'acc-phone-')); m
 const ALL = ['now', 'chats', 'chat', 'groups', 'group', 'new', 'mac'], asked = process.argv.slice(2), pages = asked.length ? asked : ALL;
 for (const p of pages) if (!ALL.includes(p)) throw new Error(`There’s no page “${p}”. There are ${ALL.join(', ')}.`);
 // A new simulator needs minutes for its first start. Everything else is quick, or it hangs.
-const sim = (...args) => execFileSync('xcrun', ['simctl', ...args], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], maxBuffer: 1 << 26, timeout: args[0] === 'bootstatus' ? 600e3 : args[0] === 'install' ? 240e3 : 90e3 });
+const sim = (...args) => execFileSync('xcrun', ['simctl', ...args], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], maxBuffer: 1 << 26, killSignal: 'SIGKILL', timeout: args[0] === 'bootstatus' ? 480e3 : args[0] === 'install' ? 240e3 : 90e3 });
 const start = Date.now(), say = (s) => console.log(`${String(Math.round((Date.now() - start) / 1000)).padStart(4)} s  ${s}`);
 async function until(f, what, ms = 40e3) { const end = Date.now() + ms; for (;;) { const r = await f(); if (r) return r; if (Date.now() > end) throw new Error(`Waited for ${what}.`); await wait(300); } }
 
@@ -28,11 +28,15 @@ function device() {
 const phone = device(), own = phone.state !== 'Booted'; // One that was running already stays on.
 console.log(`${phone.name}, iOS ${phone.os}. Pictures: ${OUT}`);
 
+const only = process.env.ONLY;
+if (only === 'boot') { say('Starting the simulator'); if (own) sim('boot', phone.udid); sim('bootstatus', phone.udid, '-b'); say('It’s on.'); process.exit(0); }
 if (!process.env.NO_BUILD) {
   say('Building');
-  try { execFileSync('xcodebuild', ['-project', path.join(ROOT, 'mac/AI Command Center.xcodeproj'), '-scheme', 'AI Command Center for iPhone', '-configuration', 'Debug', '-sdk', 'iphonesimulator', '-destination', `id=${phone.udid}`, '-derivedDataPath', BUILD, 'CODE_SIGNING_ALLOWED=NO', 'build'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], maxBuffer: 1 << 28 }); }
+  try { execFileSync('xcodebuild', ['-project', path.join(ROOT, 'mac/AI Command Center.xcodeproj'), '-scheme', 'AI Command Center for iPhone', '-configuration', 'Debug', '-sdk', 'iphonesimulator', '-destination', 'generic/platform=iOS Simulator', `ARCHS=${process.arch === 'x64' ? 'x86_64' : 'arm64'}`, '-derivedDataPath', BUILD, 'CODE_SIGNING_ALLOWED=NO', 'build'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], maxBuffer: 1 << 28 }); }
   catch (e) { const log = `${e.stdout ?? ''}${e.stderr ?? ''}`, bad = [...new Set(log.split('\n').filter((l) => /error:/.test(l)))]; console.error(bad.length ? bad.join('\n') : log.slice(-4000)); process.exit(1); }
+  say('Built');
 }
+if (only === 'build') process.exit(0);
 
 // ---- The Mac's side ----
 const engine = spawn(process.execPath, [path.join(ROOT, 'bin/engine.mjs')], { env: { ...process.env, ACC_DEMO_APP: '1', ACC_PHONE_HOST: '127.0.0.1' }, stdio: ['pipe', 'pipe', 'inherit'] });
