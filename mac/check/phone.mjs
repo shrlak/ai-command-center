@@ -49,8 +49,18 @@ try {
     return d;
   };
   const here = async () => (await api('phone')).phones.find((p) => p.here);
-  const check = async (what, f) => { try { await f(); say(`ok   ${what}`); } catch (e) { failed++; say(`BAD  ${what}\n     ${e.message.slice(0, 1500)}`); } };
   const shot = (name) => sim('io', phone.udid, 'screenshot', path.join(OUT, `${name}.png`));
+  // What doesn't work leaves a picture and what the app had to say about it. If nothing works at all, the rest isn't tried.
+  let inRow = 0;
+  const check = async (what, f) => {
+    if (inRow > 2) return;
+    try { await f(); inRow = 0; say(`ok   ${what}`); } catch (e) {
+      failed++; inRow++; say(`BAD  ${what}\n     ${e.message.slice(0, 1500)}`);
+      try { shot(`bad-${what.replace(/\W+/g, '-')}`); } catch { /* It doesn't even take a picture. */ }
+      if (failed < 3) try { console.log(sim('spawn', phone.udid, 'log', 'show', '--last', '2m', '--style', 'compact', '--predicate', 'process == "AI Command Center" AND (messageType == error OR messageType == fault OR subsystem == "com.apple.network" OR subsystem == "com.apple.CFNetwork")').split('\n').slice(-60).map((l) => `     ${l.slice(0, 300)}`).join('\n')); } catch { /* no log */ }
+      if (inRow > 2) say('Three in a row didn’t work, so the rest isn’t tried.');
+    }
+  };
   const open = (link, page) => sim('launch', '--terminate-running-process', phone.udid, ID, '--demo', link, ...(page ? ['--page', page] : []));
   const close = () => { try { sim('terminate', phone.udid, ID); } catch { /* It wasn't running. */ } };
   const forget = async () => { for (const p of (await api('phone')).phones) await api('phone/remove', { id: p.id }); };
