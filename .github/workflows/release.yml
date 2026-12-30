@@ -18,8 +18,9 @@ on:
         description: The number of an earlier run. Its finished app is then used, and nothing is built.
         default: ''
 permissions: {}
+# Two releases never run at once. A test run on another branch keeps nothing waiting.
 concurrency:
-  group: release
+  group: release-${{ github.ref_name }}
 jobs:
   test:
     name: Test
