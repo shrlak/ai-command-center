@@ -19,7 +19,7 @@ enum Save {
 }
 
 // ---- Code ----
-nonisolated enum Lines {
+nonisolated enum CodeName {
     private static let ends: [String: String] = ["python": "py", "py": "py", "python3": "py", "javascript": "js", "js": "js", "jsx": "jsx", "typescript": "ts", "ts": "ts", "tsx": "tsx", "swift": "swift", "matlab": "m", "octave": "m", "c": "c", "cpp": "cpp", "c++": "cpp", "csharp": "cs", "cs": "cs", "c#": "cs", "java": "java", "kotlin": "kt", "rust": "rs", "go": "go", "ruby": "rb", "php": "php", "bash": "sh", "sh": "sh", "zsh": "sh", "shell": "sh", "console": "txt", "json": "json", "yaml": "yaml", "yml": "yaml", "toml": "toml", "html": "html", "css": "css", "scss": "scss", "sql": "sql", "r": "r", "latex": "tex", "tex": "tex", "bibtex": "bib", "markdown": "md", "md": "md", "xml": "xml", "svg": "svg", "csv": "csv", "tsv": "tsv", "arduino": "ino", "ino": "ino", "vhdl": "vhd", "verilog": "v", "julia": "jl", "lua": "lua", "perl": "pl", "dart": "dart", "scala": "scala", "makefile": "mk", "cmake": "cmake", "dockerfile": "txt", "ini": "ini", "diff": "diff", "gcode": "gcode", "openscad": "scad", "scad": "scad"]
     /// The name for a piece of code. Many begin with a line that says which file it is.
     static func name(_ lang: String, _ code: String) -> String {

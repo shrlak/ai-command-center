@@ -163,7 +163,7 @@ private struct Code: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 14) { Text(lang).font(.system(size: 11, weight: .medium)).quiet(); Spacer(minLength: 20)
-                Button { Save.text(Lines.name(lang, text), text.hasSuffix("\n") ? text : text + "\n") } label: { Label("Save", systemImage: "square.and.arrow.down").font(.system(size: 11, weight: .medium)) }.buttonStyle(.plain).foregroundStyle(Look.ink2).help("Save as “\(Lines.name(lang, text))”").accessibilityLabel("Save code as a file")
+                Button { Save.text(CodeName.name(lang, text), text.hasSuffix("\n") ? text : text + "\n") } label: { Label("Save", systemImage: "square.and.arrow.down").font(.system(size: 11, weight: .medium)) }.buttonStyle(.plain).foregroundStyle(Look.ink2).help("Save as “\(Lines.name(lang, text))”").accessibilityLabel("Save code as a file")
                 Button { Store.shared.copy(text); copied = true; Task { try? await Task.sleep(for: .seconds(1.6)); copied = false } } label: { Label(copied ? "Copied" : "Copy", systemImage: copied ? "checkmark" : "doc.on.doc").font(.system(size: 11, weight: .medium)) }.buttonStyle(.plain).foregroundStyle(Look.ink2).accessibilityLabel("Copy code") }
                 .padding(.horizontal, 12).padding(.top, 8)
             ScrollView(.horizontal, showsIndicators: false) { Text(text).font(.system(size: size * 0.9, design: .monospaced)).lineSpacing(2).fixedSize().padding(.horizontal, 12).padding(.vertical, 9) }
