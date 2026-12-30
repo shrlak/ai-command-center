@@ -124,6 +124,10 @@ final class Wire {
     func use(_ hosts: [String]) { self.hosts = hosts }
     /// The network has changed, so the way that worked may be gone.
     func lost() { host = nil }
+    /// How long a try may take, in seconds. A busy Mac can need more than ten to answer, and giving up too early would start from nothing every time. So each try waits longer than the last.
+    private var patience = 7.0
+    /// Somewhere else, or you pressed Try Again: quick tries first.
+    func afresh() { host = nil; patience = 7 }
 
     // ---- Which address answers? ----
     func reach() async throws -> String {
@@ -131,35 +135,35 @@ final class Wire {
         if let host { return host }
         if let looking { return try await looking.value.host }
         // Always on new connections: iOS would go on waiting for one that got stuck, and the Mac would seem to be gone although it's back.
-        let all = hosts, port = port, fresh = Wire.line(seal)
-        let search = Task { try await Wire.race(all, port, fresh) }
+        let all = hosts, port = port, wait = patience, fresh = Wire.line(seal)
+        let search = Task { try await Wire.race(all, port, wait, fresh) }
         looking = search
         defer { looking = nil }
         let found: Way
-        do { found = try await search.value } catch { Wire.retire(fresh); throw closed ? Trouble.away : error }
+        do { found = try await search.value } catch { Wire.retire(fresh); patience = min(wait * 2, 20); throw closed ? Trouble.away : error }
         if closed { Wire.retire(fresh); throw Trouble.away }
-        Wire.retire(session); session = fresh
+        Wire.retire(session); session = fresh; patience = 7
         host = found.host; self.port = found.port
         hosts = [found.host] + hosts.filter { $0 != found.host }
         return found.host
     }
     /// First at the place that's known. If a computer is there, but the app isn't, it may have moved: then the other places it uses are tried, too.
-    private nonisolated static func race(_ hosts: [String], _ port: Int, _ session: URLSession) async throws -> Way {
-        let (known, awake) = try await knock(hosts.map { Way(host: $0, port: port) }, session)
+    private nonisolated static func race(_ hosts: [String], _ port: Int, _ wait: Double, _ session: URLSession) async throws -> Way {
+        let (known, awake) = try await knock(hosts.map { Way(host: $0, port: port) }, wait, session)
         if let known { return known }
         let moved = awake.flatMap { host in (4850...4869).filter { $0 != port }.map { Way(host: host, port: $0) } }
-        guard let found = try await knock(moved, session).here else { throw Trouble.away }
+        guard let found = try await knock(moved, wait, session).here else { throw Trouble.away }
         return found
     }
     /// All of them at the same time. The first in the list gets a short head start. awake: where something else answered, or said that nobody is there.
-    private nonisolated static func knock(_ ways: [Way], _ session: URLSession) async throws -> (here: Way?, awake: [String]) {
+    private nonisolated static func knock(_ ways: [Way], _ wait: Double, _ session: URLSession) async throws -> (here: Way?, awake: [String]) {
         try await withThrowingTaskGroup(of: Knock.self) { group in
             for (i, way) in ways.enumerated() {
                 group.addTask {
                     if i > 0 { try await Task.sleep(for: .milliseconds(200)) }
                     guard let url = Wire.url(way.host, way.port, "about", [:]) else { return .nobody }
                     var look = URLRequest(url: url)
-                    look.timeoutInterval = 7
+                    look.timeoutInterval = wait
                     // Any answer will do. Only your Mac has the key to give one.
                     do { _ = try await session.data(for: look); return .here(way) } catch let e as URLError {
                         // It broke off right away. The next one may work.

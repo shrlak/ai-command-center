@@ -124,7 +124,7 @@ enum Route: Hashable { case chat(String), group(String), usage(String) }
     private func moved(_ now: String) {
         defer { way = now }
         guard let way, way != now, mac != nil else { return }
-        wire?.lost()
+        wire?.afresh()
         round += 1
     }
     /// For the check: goes straight to a page.
@@ -211,10 +211,10 @@ enum Route: Hashable { case chat(String), group(String), usage(String) }
                 reach = reach == .on ? .looking : .away
             }
             try? await Task.sleep(for: .seconds(pause))
-            pause = min(pause * 2, 15)
+            pause = min(pause * 2, 5)
         }
     }
-    func tryAgain() { wire?.lost(); reach = .looking; round += 1 }
+    func tryAgain() { wire?.afresh(); reach = .looking; round += 1 }
     private func hear(_ e: JSON) {
         let type = e.type.str
         for ear in ears.values where type == "back" || ear.types.contains(type) { ear.tell.yield(e) }

@@ -76,7 +76,7 @@ async function open() {
   try {
     const [{ key, cert, print }] = await Promise.all([papers(), whoami()]), last = saved().port;
     for (const port of FIXED !== undefined ? [Number(FIXED)] : [...new Set([last, ...PORTS])].filter(Boolean)) {
-      const lines = new Set(), server = https.createServer({ key, cert, minVersion: 'TLSv1.2', handshakeTimeout: 10_000, headersTimeout: 15_000, requestTimeout: 60_000 }, serve);
+      const lines = new Set(), server = https.createServer({ key, cert, minVersion: 'TLSv1.2', handshakeTimeout: 25_000, headersTimeout: 30_000, requestTimeout: 60_000 }, serve);
       server.on('connection', (s) => {
         s.on('error', () => {});
         // One device can't take the places of all others.

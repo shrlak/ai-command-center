@@ -52,10 +52,10 @@ try {
   const here = async () => (await api('phone')).phones.find((p) => p.here);
   const shot = (name) => sim('io', phone.udid, 'screenshot', path.join(OUT, `${name}.png`));
   // What doesn't work leaves a picture and what the app had to say about it. If nothing works at all, the rest isn't tried.
-  let inRow = 0;
+  let inRow = 0, took = 0;
   const check = async (what, f) => {
     if (inRow > 2) return;
-    try { await f(); inRow = 0; say(`ok   ${what}`); } catch (e) {
+    try { took = 0; await f(); inRow = 0; say(`ok   ${what}${took ? ` (connected after ${(took / 1000).toFixed(1)} s)` : ''}`); } catch (e) {
       failed++; inRow++;
       const added = await api('phone').then((d) => d.phones, () => []);
       say(`BAD  ${what}\n     ${e.message.slice(0, 1500)} ${added.length ? `The phone was added${added.some((p) => p.here) ? ' and listens' : ', but it doesn’t listen'}.` : 'The phone wasn’t added.'}`);
@@ -84,7 +84,8 @@ try {
     sim('ui', phone.udid, 'appearance', look);
     for (const page of pages) await check(`${page}, ${look}`, async () => {
       open(await code(), page);
-      const p = await until(here, 'the phone to be added and to listen');
+      // Right after its first start a simulator keeps the whole computer busy, and then this can take a minute. How long it took stands in the list.
+      const from = Date.now(), p = await until(here, 'the phone to be added and to listen', 120e3); took = Date.now() - from;
       if (!p.name) throw new Error('The phone has no name.');
       await wait(3000); // until the page is there and has stopped moving
       shot(`${page}-${look}`);
