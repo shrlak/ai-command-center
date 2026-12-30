@@ -231,6 +231,7 @@ struct TalkScroll<Content: View>: View {
         .defaultScrollAnchor(stick || held ? .bottom : .top, for: .sizeChanges)
         .defaultScrollAnchor(.top, for: .alignment)
         .scrollDismissesKeyboard(.interactively)
+        .solidTop()
         .onScrollGeometryChange(for: Bool.self) { g in g.contentSize.height - g.visibleRect.maxY < 80 } action: { _, near in stick = near }
         .onChange(of: sent) { withAnimation { position.scrollTo(edge: .bottom) } }
         .overlay(alignment: .bottomTrailing) {

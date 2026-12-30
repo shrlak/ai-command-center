@@ -128,7 +128,8 @@ private struct Away: View {
                 }
                 .font(.subheadline).padding(.horizontal, 16).padding(.vertical, 11).frame(maxWidth: .infinity).contentShape(Rectangle())
             }
-            .buttonStyle(.plain).background(.bar).overlay(alignment: .bottom) { Divider() }
+            // Only behind the line itself. Otherwise it would reach up to the edge of the screen and cover the page's title.
+            .buttonStyle(.plain).background(.bar, ignoresSafeAreaEdges: .horizontal).overlay(alignment: .bottom) { Divider() }
             .sheet(isPresented: $help) { AwayHelp() }
         }
     }
@@ -156,6 +157,8 @@ struct AwayHelp: View {
 extension View {
     /// The one button that matters most. White words on it are easy to read in light and dark.
     func prominent() -> some View { buttonStyle(.borderedProminent).tint(Look.mine) }
+    /// Under a title of two lines, what scrolls past would show through and make it hard to read.
+    @ViewBuilder func solidTop() -> some View { if #available(iOS 26, *) { scrollEdgeEffectStyle(.hard, for: .top) } else { self } }
     /// The line at the top of a page that says when the Mac can't be reached.
     func reachable() -> some View { safeAreaInset(edge: .top, spacing: 0) { Away() } }
 }

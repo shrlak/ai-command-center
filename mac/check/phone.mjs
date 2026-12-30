@@ -44,7 +44,8 @@ let failed = 0;
 try {
   const port = await new Promise((yes, no) => { engine.on('exit', () => no(new Error('The engine quit.'))); readline.createInterface({ input: engine.stdout }).on('line', (l) => { try { const d = JSON.parse(l); if (d.port) yes(d.port); } catch { /* something else it said */ } }); });
   const api = async (p, body) => {
-    const r = await fetch(`http://127.0.0.1:${port}/api/${p}`, { method: body ? 'POST' : 'GET', headers: { 'content-type': 'application/json', 'x-command-center': '1' }, body: body && JSON.stringify(body) }), d = await r.json();
+    // While the simulator starts, this waits for minutes, and the connection from before is gone. Then it takes a new one.
+    const ask = () => fetch(`http://127.0.0.1:${port}/api/${p}`, { method: body ? 'POST' : 'GET', headers: { 'content-type': 'application/json', 'x-command-center': '1' }, body: body && JSON.stringify(body) }), r = await ask().catch(ask), d = await r.json();
     if (!r.ok) throw new Error(`${p}: ${d.error}`);
     return d;
   };
