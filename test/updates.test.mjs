@@ -116,7 +116,7 @@ const project = (version = NEXT, top = `ai-command-center-${version}`, more = {}
   const files = { 'package.json': JSON.stringify({ name: 'ai-command-center', version }), 'install.sh': fs.readFileSync(path.join(ROOT, 'install.sh')), 'app.zip': packed(version), ...more };
   return Object.entries(files).filter(([, data]) => data !== null).map(([n, data]) => ({ name: `${top}/${n}`, data, mode: n === 'install.sh' ? 0o100755 : 0o100644 }));
 };
-const LATEST = '/repos/sample/ai-command-center/releases/latest', FILE = '/repos/sample/ai-command-center/releases/assets/7';
+const LATEST = '/repos/shrlak/ai-command-center/releases/latest', FILE = '/repos/shrlak/ai-command-center/releases/assets/7';
 const sha = (d) => `sha256:${createHash('sha256').update(d).digest('hex')}`;
 /** Publishes a release at the stand-in for GitHub. */
 function publish(data, { version = NEXT, asset = {}, file = {}, ...release } = {}) {
@@ -130,21 +130,23 @@ test('versions are compared as numbers', () => {
   assert.ok(newer('1.10.0', '1.9.9') && newer('2.0.0', '1.99.99') && !newer('1.1.0', '1.1.0') && !newer('1.1.0', '1.1.1'));
 });
 
-test('without GitHub, a repository or a release, one sentence says what is missing', async () => {
+test('without a repository or a release, one sentence says what is missing, and nobody has to be signed in at GitHub', async () => {
   const before = PAGES[LATEST];
   delete PAGES[LATEST];
   let r = await look();
-  assert.equal(r.missing, 'repo'); assert.match(r.error, /no repository sample\/ai-command-center/);
-  PAGES['/repos/sample/ai-command-center'] = { full_name: 'sample/ai-command-center' };
+  assert.equal(r.missing, 'repo'); assert.match(r.error, /no repository shrlak\/ai-command-center/);
+  PAGES['/repos/shrlak/ai-command-center'] = { full_name: 'shrlak/ai-command-center' };
   r = await look();
-  assert.equal(r.missing, 'release'); assert.equal(r.error, 'sample/ai-command-center has no release yet.');
-  await a.post('settings', { githubToken: '' });
-  const path0 = process.env.PATH; process.env.PATH = '/nowhere'; // no gh either
-  r = await look();
-  process.env.PATH = path0;
-  if (!r.repo || r.missing) { assert.equal(r.missing, 'github'); assert.match(r.error, /^Connect GitHub/); }
-  await a.post('settings', { githubToken: KEY });
+  assert.equal(r.missing, 'release'); assert.equal(r.error, 'shrlak/ai-command-center has no release yet.');
   PAGES[LATEST] = before;
+  const path0 = process.env.PATH; process.env.PATH = '/nowhere'; // no gh either
+  for (const githubToken of ['', 'an-old-token']) {
+    await a.post('settings', { githubToken });
+    r = await look();
+    assert.deepEqual([r.state, r.missing, r.error], ['current', null, null], githubToken || 'not signed in');
+  }
+  process.env.PATH = path0;
+  await a.post('settings', { githubToken: KEY });
   assert.equal((await look()).state, 'current');
 });
 
@@ -201,7 +203,7 @@ test('a new version is downloaded, unpacked and checked while the app keeps runn
   listen((type) => news.push(type));
   const r = await look();
   assert.equal(r.error, null);
-  assert.deepEqual([r.state, r.next.version, r.next.notes, r.next.url], ['ready', NEXT, '- Something new', `https://github.com/sample/ai-command-center/releases/tag/v${NEXT}`]);
+  assert.deepEqual([r.state, r.next.version, r.next.notes, r.next.url], ['ready', NEXT, '- Something new', `https://github.com/shrlak/ai-command-center/releases/tag/v${NEXT}`]);
   assert.ok(ASKED.length === 1 && !ASKED[0].headers.authorization, 'the other server never sees the token');
   assert.ok(news.includes('settings'), 'the tab and the menu hear about it');
   assert.equal((await a.get('live')).update, NEXT);

@@ -1,4 +1,4 @@
-// New versions of this app. They come as releases of a repository in the user's own GitHub account and nowhere else.
+// New versions of this app. They come as releases of the repository named in package.json and from nowhere else. It's public, so nobody has to sign in for them.
 // A download counts only if it matches the checksum GitHub publishes and holds this app in a higher version.
 // The Mac app unpacks and checks the new version next to the running one, so all that's left for the restart is to swap the two.
 import { createHash } from 'node:crypto';
@@ -11,7 +11,7 @@ import { lastLine, run } from './cli.mjs';
 import { DATA_DIR, VERSION, settings } from './config.mjs';
 import { kvGet, kvSet } from './db.mjs';
 import { emit, listen } from './events.mjs';
-import { github, githubFile, githubStatus } from './places.mjs';
+import { github, githubFile } from './places.mjs';
 import { online } from './updates.mjs';
 
 const ROOT = path.join(import.meta.dirname, '..');
@@ -35,15 +35,13 @@ class Missing extends Error { constructor(what, message) { super(message); this.
 
 // ---- Finding a new version ----
 async function newest(asked) {
-  const who = await githubStatus(true);
-  if (!who.connected) { if (who.error) throw new Error(who.error); throw new Missing('github', 'Connect GitHub, so the app can look for new versions in your own account.'); }
-  const repo = PKG.updates?.repo || `${who.login}/${NAME}`;
-  if (!/^[\w.-]+\/[\w.-]+$/.test(repo)) throw new Error('The address for updates in this version isn’t valid.');
+  const repo = PKG.updates?.repo;
+  if (!/^[\w.-]+\/[\w.-]+$/.test(repo || '')) throw new Error('The address for updates in this version isn’t valid.');
   kvSet('app-update-repo', repo);
   let r;
-  try { r = await github(`/repos/${repo}/releases/latest`); } catch (e) {
+  try { r = await github(`/repos/${repo}/releases/latest`, { open: true }); } catch (e) {
     if (e.status !== 404) throw e;
-    try { await github(`/repos/${repo}`); } catch (x) { if (x.status !== 404) throw x; throw new Missing('repo', `There’s no repository ${repo} on GitHub yet, or the app isn’t allowed to see it.`); }
+    try { await github(`/repos/${repo}`, { open: true }); } catch (x) { if (x.status !== 404) throw x; throw new Missing('repo', `There’s no repository ${repo} on GitHub, or it isn’t public.`); }
     throw new Missing('release', `${repo} has no release yet.`);
   }
   const version = String(r.tag_name || '').replace(/^v/, '');
@@ -245,8 +243,7 @@ export function startAppUpdates() {
   setInterval(() => { if (settings().updates.auto && Date.now() >= due && !job && online()) checkApp(); }, 5 * SEC * PACE).unref();
   listen((type) => {
     if (type !== 'settings' || job) return;
-    // GitHub was just connected, or updates were just switched on: no need to wait for the next turn.
-    if (now.missing === 'github') githubStatus().then((s) => { if (s.connected) due = 0; });
-    else if (BUNDLE && now.state === 'available' && now.next.version !== skipped() && settings().updates.auto) due = 0;
+    // Updates were just switched on: no need to wait for the next turn.
+    if (BUNDLE && now.state === 'available' && now.next.version !== skipped() && settings().updates.auto) due = 0;
   });
 }

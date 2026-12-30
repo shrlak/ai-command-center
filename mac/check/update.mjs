@@ -23,7 +23,7 @@ let offer = null;
 const github = http.createServer((q, r) => {
   const say = (d, code = 200) => { r.writeHead(code, { 'content-type': 'application/json' }); r.end(JSON.stringify(d)); };
   if (q.url === '/user') return say({ login: 'sample' });
-  if (q.url === '/repos/sample/ai-command-center') return say({ full_name: 'sample/ai-command-center' });
+  if (q.url === '/repos/shrlak/ai-command-center') return say({ full_name: 'shrlak/ai-command-center' });
   if (offer && q.url.endsWith('/releases/latest')) return say({ tag_name: `v${offer.version}`, body: '- Something new', published_at: new Date().toISOString(), assets: [{ id: 7, name: `ai-command-center-${offer.version}.zip`, size: offer.data.length, digest: `sha256:${createHash('sha256').update(offer.data).digest('hex')}` }] });
   if (offer && q.url.endsWith('/releases/assets/7')) { r.writeHead(200, { 'content-type': 'application/octet-stream', 'content-length': offer.data.length }); return r.end(offer.data); }
   say(/\?|repos$/.test(q.url) ? [] : { message: 'Not Found' }, /\?|repos$/.test(q.url) ? 200 : 404);

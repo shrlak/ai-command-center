@@ -2,6 +2,12 @@
 
 The app shows the part for its next version under "What's new". Every version needs one.
 
+## 3.0.1
+
+- For everyone: anyone can download the app now, and it finds its updates without a GitHub account
+- Someone new starts with AIs that only change files in the chat's folder. If you've had the app before, everything stays the way you set it
+- A Help menu: how the app works, what's new, and Report a Problem, which passes on nothing from your chats
+
 ## 3.0.0
 
 - A real Mac app, made anew with Apple's own tools. Everything is where it was, and your chats and settings stay. It needs macOS 15 and Apple silicon

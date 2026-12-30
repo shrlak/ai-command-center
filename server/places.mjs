@@ -68,15 +68,18 @@ export async function githubToken() {
   ghToken = { value: r.stdout.trim(), at: Date.now() };
   return ghToken.value;
 }
-export async function github(p) {
+/** open: this can be read by anyone, so it also works when GitHub isn't connected or doesn't take the token any more. */
+export async function github(p, { open } = {}) {
   if (Date.now() < ghPause) throw Object.assign(new Error(`GitHub asked for a break. Next try at ${new Date(ghPause).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}.`), { status: 429 });
-  const token = await githubToken(), last = answers.get(p);
+  const token = await githubToken().catch((e) => { if (open) return null; throw e; }), last = answers.get(p);
   // With the tag of the last answer, GitHub only sends something if it changed, and an unchanged answer doesn't count against the hourly limit.
-  const r = await ask('GitHub', GITHUB + p, { authorization: `Bearer ${token}`, accept: 'application/vnd.github+json', 'x-github-api-version': '2022-11-28', 'user-agent': 'ai-command-center', ...(last && { 'if-none-match': last.tag }) });
+  const get = (as) => ask('GitHub', GITHUB + p, { ...(as && { authorization: `Bearer ${as}` }), accept: 'application/vnd.github+json', 'x-github-api-version': '2022-11-28', 'user-agent': 'ai-command-center', ...(last && { 'if-none-match': last.tag }) });
+  let r = await get(token);
+  if (open && token && [401, 403, 404].includes(r.status)) r = await get(null);
   if (r.status === 304 && last) return last.data;
   if (!r.ok) {
     const wait = +r.headers.get('retry-after') * 1000 || (r.headers.get('x-ratelimit-remaining') === '0' ? +r.headers.get('x-ratelimit-reset') * 1000 - Date.now() : 0);
-    if ((r.status === 403 || r.status === 429) && wait > 0) { ghPause = Date.now() + Math.min(wait, 3_600_000); return github(p); }
+    if ((r.status === 403 || r.status === 429) && wait > 0) { ghPause = Date.now() + Math.min(wait, 3_600_000); return github(p, { open }); }
     throw Object.assign(new Error(r.status === 401 ? 'GitHub didn’t accept the token. It may have expired.' : r.status === 403 || r.status === 404 ? 'The GitHub token doesn’t have access to this.' : `GitHub answered with an error (${r.status}).`), { status: r.status });
   }
   const data = await r.json(), tag = r.headers.get('etag');
@@ -86,8 +89,10 @@ export async function github(p) {
 
 /** A file of a release. GitHub answers with an address on another server, and that one never sees the token. */
 export async function githubFile(p, signal) {
-  const kind = { accept: 'application/octet-stream', 'user-agent': 'ai-command-center' };
-  const r = await fetch(GITHUB + p, { headers: { ...kind, authorization: `Bearer ${await githubToken()}`, 'x-github-api-version': '2022-11-28' }, redirect: 'manual', signal });
+  const kind = { accept: 'application/octet-stream', 'user-agent': 'ai-command-center' }, token = await githubToken().catch(() => null);
+  const get = (as) => fetch(GITHUB + p, { headers: { ...kind, ...(as && { authorization: `Bearer ${as}` }), 'x-github-api-version': '2022-11-28' }, redirect: 'manual', signal });
+  let r = await get(token);
+  if (token && [401, 403, 404].includes(r.status)) r = await get(null);
   if (r.ok) return r;
   let to = null;
   if (r.status >= 300 && r.status < 400) try { to = new URL(r.headers.get('location')); } catch { /* no address */ }

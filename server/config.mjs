@@ -58,6 +58,9 @@ const DEFAULTS = {
 
 const GROUPS = ['ui', 'updates', 'notify', 'binPaths', 'plans']; // a change to one of these keeps the rest of it
 
+/** Someone who opens the app for the first time decides later how much the AIs may do alone. Until then they stay in the chat's folder. */
+const FIRST = !fs.existsSync(FILE) && !fs.existsSync(path.join(DATA_DIR, 'data.db'));
+
 let cache;
 export function settings() {
   if (cache) return cache;
@@ -82,6 +85,8 @@ export function saveSettings(patch) {
   cache = next;
   return next;
 }
+
+if (FIRST) saveSettings({ may: 'edit' });
 
 /** What the app may see: tokens and keys are reported as set or not set, never returned. */
 export function publicSettings() {

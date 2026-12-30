@@ -96,8 +96,7 @@ private struct AppUpdate: View {
         case "checking": face(Self.name, mine) { Tag("Checking", .busy) }
         case "missing":
             face(Self.name, mine) {
-                if app.missing.str == "github" { Button("Connect GitHub") { store.go(.settings, "github") }.buttonStyle(.pill) }
-                else if app.missing.str == "place" { Button("Move to Applications…") { System.shared.moveHome() }.buttonStyle(.pill) }
+                if app.missing.str == "place" { Button("Move to Applications…") { System.shared.moveHome() }.buttonStyle(.pill) }
             }
             note(error)
         case "failed":

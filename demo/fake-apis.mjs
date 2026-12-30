@@ -17,7 +17,7 @@ export const PAGES = {
   '/repos/sample/robotics-site/actions/runs': { workflow_runs: [{ name: 'Check links', status: 'completed', conclusion: 'failure', html_url: 'https://github.com/sample/robotics-site/actions', updated_at: ago(25) }] },
   '/repos/sample/notes/pulls': [], '/repos/sample/notes/issues': [], '/repos/sample/notes/actions/runs': { workflow_runs: [] },
   '/repos/robotics-club/notes/pulls': [{ number: 3, title: 'Minutes of the November meeting', html_url: 'https://github.com/robotics-club/notes/pull/3', draft: false, user: { login: 'sample' } }], '/repos/robotics-club/notes/issues': [], '/repos/robotics-club/notes/actions/runs': { workflow_runs: [] },
-  '/repos/sample/ai-command-center/releases/latest': { tag_name: `v${version}`, assets: [] },
+  '/repos/shrlak/ai-command-center/releases/latest': { tag_name: `v${version}`, assets: [] },
   '/accounts': ok([{ id: 'acc1', name: 'Sample account' }]),
   '/accounts/acc1/workers/scripts': ok([{ id: 'upload-api', modified_on: ago(20) }]),
   '/accounts/acc1/pages/projects': ok([{ name: 'robotics-site', created_on: ago(900), latest_deployment: { created_on: ago(25), latest_stage: { name: 'deploy', status: 'success' } }, domains: ['robotics-site.example'], source: { config: { owner: 'sample', repo_name: 'robotics-site' } } }]),
@@ -54,7 +54,8 @@ export function startFakeApis(token = KEY) {
       if (DELAY.off) return req.socket.destroy();
       if (DELAY.ms) await new Promise((r) => setTimeout(r, DELAY.ms));
       const p = new URL(req.url, 'http://x').pathname;
-      const good = req.headers.authorization === `Bearer ${token}`;
+      // The app's own repository is public: it also answers someone who isn't signed in, but not a wrong token.
+      const good = req.headers.authorization ? req.headers.authorization === `Bearer ${token}` : /^\/repos\/shrlak\/ai-command-center(\/releases\/|$)/.test(p);
       if (good && FILES[p] && req.headers.accept === 'application/octet-stream') { res.writeHead(302, { location: `http://127.0.0.1:${files.address().port}${p}` }); return res.end(); }
       // Writing an issue. One repository refuses, as GitHub does for a token that may only read there.
       if (good && req.method === 'POST' && /\/issues$/.test(p)) { const no = p.includes('/notes/'), n = 15; res.writeHead(no ? 403 : 201, { 'content-type': 'application/json' }); return res.end(JSON.stringify(no ? { message: 'Resource not accessible by personal access token' } : { number: n, html_url: `https://github.com${p.replace('/repos', '')}/${n}` })); }

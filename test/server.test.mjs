@@ -172,5 +172,5 @@ test('ChatGPT’s seat offers only ChatGPT’s models', async () => {
 
 test('every place names the same version', async () => {
   const read = (f) => fs.readFileSync(path.join(import.meta.dirname, '..', f), 'utf8'), { version } = JSON.parse(read('package.json')), lock = JSON.parse(read('package-lock.json'));
-  assert.deepEqual([lock.version, lock.packages[''].version, /version: '([\d.]+)'/.exec(read('connector/worker.mjs'))[1], /ai-command-center-([\d.]+)\/install\.sh/.exec(read('README.md'))[1], /AI-Command-Center-([\d.]+)\.dmg/.exec(read('README.md'))[1], /^## (\S+)/m.exec(read('CHANGELOG.md'))[1]], Array(6).fill(version));
+  assert.deepEqual([lock.version, lock.packages[''].version, /version: '([\d.]+)'/.exec(read('connector/worker.mjs'))[1], /ai-command-center-([\d.]+)\/install\.sh/.exec(read('README.md'))[1], /^## (\S+)/m.exec(read('CHANGELOG.md'))[1]], Array(5).fill(version));
 });

@@ -109,14 +109,33 @@ final class Main: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuItemV
         let line = NSMenuItem.separator, all = Section.allCases
         let main = NSMenu()
         main.items = [
-            sub("AI Command Center", [own("About AI Command Center", #selector(NSApplication.orderFrontStandardAboutPanel(_:))), item("Check for Updates…") { [self] in open(Route(.settings, "updates", ["check": "now"])) }, restart, line(), item("Settings…", ",") { [self] in open(Route(.settings)) }, line(),
+            sub("AI Command Center", [item("About AI Command Center") { Help.about() }, item("Check for Updates…") { [self] in open(Route(.settings, "updates", ["check": "now"])) }, restart, line(), item("Settings…", ",") { [self] in open(Route(.settings)) }, line(),
                 own("Hide AI Command Center", #selector(NSApplication.hide(_:)), "h"), own("Hide Others", #selector(NSApplication.hideOtherApplications(_:)), "h", [.command, .option]), own("Show All", #selector(NSApplication.unhideAllApplications(_:))), line(), own("Quit AI Command Center", #selector(NSApplication.terminate(_:)), "q")]),
             sub("File", [item("New Group", "n") { [self] in open(Route(.groups, "new")) }, question, item("Open Chat in a New Window", "n", [.command, .shift]) { NotificationCenter.default.post(name: .apart, object: nil) }, item("Connect or Import Chats…") { [self] in open(Route(.settings, "sync")) }, line(), own("Close", #selector(NSWindow.performClose(_:)), "w")]),
             sub("Edit", [own("Undo", Selector(("undo:")), "z"), own("Redo", Selector(("redo:")), "z", [.command, .shift]), line(), own("Cut", #selector(NSText.cut(_:)), "x"), own("Copy", #selector(NSText.copy(_:)), "c"), own("Paste", #selector(NSText.paste(_:)), "v"), own("Paste and Match Style", #selector(NSTextView.pasteAsPlainText(_:)), "v", [.command, .option, .shift]), own("Select All", #selector(NSText.selectAll(_:)), "a"), line(), item("Find in Chats…", "f") { [self] in find() }]),
             sub("View", all.enumerated().map { n, s in item(s.title, "\(n + 1)") { [self] in open(nil); store.tab(s) } } + [line(), item("Back", "[") { [self] in store.back() }, item("Split Screen", "\\") { [self] in split() }, item("Show Widget") { [self] in store.set(["ui": ["widget": !store.l.ui.widget.isTrue]]) }, line(), item("Make Text Bigger", "+") { TextSize.shared.set(TextSize.shared.at + 1) }, equals, item("Make Text Smaller", "-") { TextSize.shared.set(TextSize.shared.at - 1) }, item("Make Text Normal Size", "0", [.command, .option]) { TextSize.shared.set(2) }, line(), own("Enter Full Screen", #selector(NSWindow.toggleFullScreen(_:)), "f", [.command, .control])]),
             sub("Window", [own("Minimize", #selector(NSWindow.performMiniaturize(_:)), "m"), own("Zoom", #selector(NSWindow.performZoom(_:))), line(), item("AI Command Center", "0") { [self] in open() }]),
+            sub("Help", [item("Read How It Works") { Help.open("#readme") }, item("What’s New") { Help.open("/releases") }, line(), item("Report a Problem…") { Help.report() }]),
         ]
-        NSApp.mainMenu = main; NSApp.windowsMenu = main.items.last?.submenu; refreshMenu()
+        NSApp.mainMenu = main; NSApp.windowsMenu = main.items[main.items.count - 2].submenu; NSApp.helpMenu = main.items.last?.submenu; refreshMenu()
+    }
+}
+/// The Help menu and the About window.
+enum Help {
+    static let home = "https://github.com/shrlak/ai-command-center"
+    static func open(_ page: String) { if let url = URL(string: home + page) { NSWorkspace.shared.open(url) } }
+    /// A report starts with the two versions and nothing else. Chats, names and settings never go along.
+    static func report() {
+        let app = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "", mac = ProcessInfo.processInfo.operatingSystemVersion
+        let text = "What did you do?\n\n\nWhat happened, and what did you expect?\n\n\nAI Command Center \(app), macOS \(mac.majorVersion).\(mac.minorVersion)\n\nThis page is public. Please leave out private chats and pictures of them."
+        var to = URLComponents(string: home + "/issues/new")
+        to?.queryItems = [URLQueryItem(name: "body", value: text)]
+        if let url = to?.url { NSWorkspace.shared.open(url) }
+    }
+    static func about() {
+        let look = NSMutableParagraphStyle(); look.alignment = .center
+        let credits = NSAttributedString(string: "Your chats are kept on this Mac, and what you write goes only to the AIs you ask. An independent app, not made or endorsed by Anthropic, OpenAI, Google or xAI. Their names and logos belong to them.", attributes: [.font: NSFont.systemFont(ofSize: 11), .foregroundColor: NSColor.secondaryLabelColor, .paragraphStyle: look])
+        NSApp.orderFrontStandardAboutPanel(options: [.credits: credits]); NSApp.activate()
     }
 }
 extension Notification.Name { static let split = Notification.Name("split"), find = Notification.Name("find"), land = Notification.Name("land") }

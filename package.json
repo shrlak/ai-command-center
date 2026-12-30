@@ -1,10 +1,10 @@
 {
   "name": "ai-command-center",
-  "version": "3.0.0",
+  "version": "3.0.1",
   "productName": "AI Command Center",
   "private": true,
   "updates": {
-    "repo": ""
+    "repo": "shrlak/ai-command-center"
   },
   "description": "A Mac app for ChatGPT, Gemini, Claude, Claude Code and Grok: chats, plan limits, projects and group chats between them.",
   "type": "module",

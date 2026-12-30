@@ -6,23 +6,23 @@ A Mac app that shows your Claude, ChatGPT, Gemini and Grok work in one place: ev
 
 You need a Mac with Apple silicon and macOS 15 or newer.
 
-1. Download `AI-Command-Center-3.0.0.dmg` from the newest release of this repository and open it.
+1. [Download AI-Command-Center.dmg](https://github.com/shrlak/ai-command-center/releases/latest/download/AI-Command-Center.dmg) and open it.
 2. Drag **AI Command Center** to Applications and open it there.
 
 You can also just open the app in the disk image's window. It then offers to move itself to Applications, and replaces an older version that is there, even one that is open. Your chats and settings stay. The app can only update itself from Applications.
 
-**The first time, macOS warns you** that Apple could not verify the app, because it has no paid Apple certificate. Close the warning, open **System Settings → Privacy & Security**, scroll down, click **Open Anyway** and confirm. That's needed once, and updates don't ask again. A disk image that you get with GitHub's own tool opens without the warning:
+**The first time, macOS warns you** that Apple could not verify the app, because it has no paid Apple certificate. Close the warning, open **System Settings → Privacy & Security**, scroll down, click **Open Anyway** and confirm. That's needed once, and updates don't ask again.
 
-```bash
-gh release download --repo YOUR-NAME/ai-command-center --pattern '*.dmg' --dir ~/Downloads
-```
+**Then sign in to the AIs you use.** **Settings → AIs** shows the steps for each one. You need at least one of the plans below, and the app works with any mix of them.
+
+At first the AIs only change files in the folder of the chat they work in. **Settings → AIs → What the AIs may do** gives them more or less room.
 
 ### With Terminal instead
 
-Download `ai-command-center-3.0.0.zip`, double-click it in Downloads to unpack it, then run this:
+Download `ai-command-center-3.0.1.zip` from the [newest release](https://github.com/shrlak/ai-command-center/releases/latest), double-click it in Downloads to unpack it, then run this:
 
 ```bash
-bash ~/Downloads/ai-command-center-3.0.0/install.sh
+bash ~/Downloads/ai-command-center-3.0.1/install.sh
 ```
 
 If macOS asks whether Terminal may open your Downloads folder, choose Allow. The script checks the app, puts it in Applications and opens it. It downloads nothing.
@@ -45,7 +45,7 @@ open -n -a "AI Command Center" --args --demo
 
 If macOS doesn't let the app replace itself, allow it once in **System Settings → Privacy & Security → App Management**, then press **Try again**.
 
-New versions of the app come from the releases of a repository named `ai-command-center` in your own GitHub account, private or public, so GitHub has to be connected. A download is used only if it matches the checksum GitHub publishes and holds this app in a higher version. To name another repository, set `updates.repo` in `package.json`.
+New versions of the app come from the releases of this repository. You don't need a GitHub account for that. A download is used only if it matches the checksum GitHub publishes and holds this app in a higher version. If you build a version of your own, set `updates.repo` in `package.json` to your repository.
 
 If a new version causes trouble, this puts the one before it back:
 
@@ -300,6 +300,8 @@ If a limit won't last until its reset at the pace of the last hours, **Home**, *
 Both are optional and need a token. Reading is enough for everything but creating issues. If the AIs should also change things at Cloudflare for you, the token needs the permissions for that. **Settings → GitHub** and **Settings → Cloudflare** say which permissions to choose. If you use GitHub's `gh` tool, GitHub is already connected.
 
 ## Your data
+
+The app has no account, no ads and no tracking, and its maker sees nothing of what you do in it. **Help → Report a Problem** opens a page on GitHub with the versions of the app and of macOS and nothing else.
 
 Everything is in `~/.ai-command-center` on your Mac: a database, and a settings file only your user can read. The app's server accepts connections from this Mac only. Your messages to a chat or a group go to Anthropic, OpenAI, Google and xAI through their own tools. Each company only gets the chats and groups its AI takes part in. If they use a connector, that service gets what they look up or send there. Notes from website chats pass through the mailbox on your Cloudflare account, or for ChatGPT through the private Site on your ChatGPT account. Both delete a note once your Mac has it. Files you add to a message are copied to the `attachments` folder in there, and the AI you ask reads them from it.
 
