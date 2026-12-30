@@ -55,7 +55,9 @@ try {
   const check = async (what, f) => {
     if (inRow > 2) return;
     try { await f(); inRow = 0; say(`ok   ${what}`); } catch (e) {
-      failed++; inRow++; say(`BAD  ${what}\n     ${e.message.slice(0, 1500)}`);
+      failed++; inRow++;
+      const added = await api('phone').then((d) => d.phones, () => []);
+      say(`BAD  ${what}\n     ${e.message.slice(0, 1500)} ${added.length ? `The phone was added${added.some((p) => p.here) ? ' and listens' : ', but it doesn’t listen'}.` : 'The phone wasn’t added.'}`);
       try { shot(`bad-${what.replace(/\W+/g, '-')}`); } catch { /* It doesn't even take a picture. */ }
       if (failed < 3) try { console.log(sim('spawn', phone.udid, 'log', 'show', '--last', '2m', '--style', 'compact', '--predicate', 'process == "AI Command Center" AND (messageType == error OR messageType == fault OR subsystem == "com.apple.network" OR subsystem == "com.apple.CFNetwork")').split('\n').slice(-60).map((l) => `     ${l.slice(0, 300)}`).join('\n')); } catch { /* no log */ }
       if (inRow > 2) say('Three in a row didn’t work, so the rest isn’t tried.');
