@@ -76,12 +76,20 @@ private nonisolated final class Gate: NSObject, URLSessionDelegate, Sendable {
     init(_ seal: String) { self.seal = seal }
 
     func urlSession(_ session: URLSession, didReceive challenge: URLAuthenticationChallenge, completionHandler: @escaping @Sendable (URLSession.AuthChallengeDisposition, URLCredential?) -> Void) {
-        guard challenge.protectionSpace.authenticationMethod == NSURLAuthenticationMethodServerTrust, let trust = challenge.protectionSpace.serverTrust, let chain = SecTrustCopyCertificateChain(trust) as? [SecCertificate], let own = chain.first else {
+        guard challenge.protectionSpace.authenticationMethod == NSURLAuthenticationMethodServerTrust, let found = challenge.protectionSpace.serverTrust else {
             completionHandler(.cancelAuthenticationChallenge, nil)
             return
         }
-        let bytes = SecCertificateCopyData(own) as Data
-        if Gate.seal(of: bytes) == seal { completionHandler(.useCredential, URLCredential(trust: trust)) } else { completionHandler(.cancelAuthenticationChallenge, nil) }
+        // Reading the key asks another part of iOS, which can take long to answer. Not here, because until this is over the session can't even stop what's under way.
+        nonisolated(unsafe) let trust = found
+        let seal = seal
+        DispatchQueue.global(qos: .userInitiated).async {
+            guard let chain = SecTrustCopyCertificateChain(trust) as? [SecCertificate], let own = chain.first, Gate.seal(of: SecCertificateCopyData(own) as Data) == seal else {
+                completionHandler(.cancelAuthenticationChallenge, nil)
+                return
+            }
+            completionHandler(.useCredential, URLCredential(trust: trust))
+        }
     }
     private static func seal(of bytes: Data) -> String {
         let hash = Data(SHA256.hash(data: bytes))
@@ -164,10 +172,11 @@ final class Wire {
                     guard let url = Wire.url(way.host, way.port, "about", [:]) else { return .nobody }
                     var look = URLRequest(url: url)
                     look.timeoutInterval = wait
+                    let ask = look
                     // Any answer will do. Only your Mac has the key to give one.
-                    do { _ = try await session.data(for: look); return .here(way) } catch let e as URLError {
+                    do { try await answer(ask, wait, session); return .here(way) } catch let e as URLError {
                         // It broke off right away. The next one may work.
-                        if e.code == .networkConnectionLost, (try? await session.data(for: look)) != nil { return .here(way) }
+                        if e.code == .networkConnectionLost, (try? await answer(ask, wait, session)) != nil { return .here(way) }
                         let silent: [URLError.Code] = [.timedOut, .cannotFindHost, .dnsLookupFailed, .notConnectedToInternet]
                         return silent.contains(e.code) ? .nobody : .other(way.host)
                     } catch { return .nobody }
@@ -182,6 +191,15 @@ final class Wire {
                 }
             }
             return (nil, awake)
+        }
+    }
+    /// Waits for any answer, but never longer than this. iOS stops its own clock while it checks the key, so it could wait forever.
+    private nonisolated static func answer(_ ask: URLRequest, _ wait: Double, _ session: URLSession) async throws {
+        try await withThrowingTaskGroup(of: Void.self) { group in
+            group.addTask { _ = try await session.data(for: ask) }
+            group.addTask { try await Task.sleep(for: .seconds(wait)); throw URLError(.timedOut) }
+            defer { group.cancelAll() }
+            try await group.next()
         }
     }
     private nonisolated static func url(_ host: String, _ port: Int, _ path: String, _ query: [String: String]) -> URL? {
