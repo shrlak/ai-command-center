@@ -175,6 +175,29 @@ jobs:
           name: shots
           path: shots/*.png
           retention-days: 3
+  phone:
+    name: Use the iPhone app
+    needs: test
+    if: inputs.rounds > 0 && inputs.from == ''
+    runs-on: xcode-27 # macOS 27
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+      - run: npm ci --omit=dev --ignore-scripts
+      - run: OUT="$PWD/phone" node --no-warnings mac/check/phone.mjs
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: phone
+          path: phone/*.png
+          retention-days: 3
   release:
     name: Publish
     needs: [test, app, update]
