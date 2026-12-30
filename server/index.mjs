@@ -21,6 +21,7 @@ import { lookAgain, startLive, syncState } from './live.mjs';
 import * as mail from './mailbox.mjs';
 import { setUpSite, site, startSite, turnOffSite, wakeSite } from './site.mjs';
 import { busyUntil, lastShown, startNotices } from './notices.mjs';
+import { startPhone } from './phone.mjs';
 import * as places from './places.mjs';
 import { tidyCopies } from './access.mjs';
 import * as projects from './projects.mjs';
@@ -213,6 +214,8 @@ const routes = {
   'POST /api/site/off': () => { turnOffSite(); emit('settings'); return {}; },
   'POST /api/statusline': ({ body }) => { limits.setStatusLine(!!body.on); emit('settings'); return {}; },
 };
+// The iPhone comes in through a door of its own, which knows what it may ask for.
+Object.assign(routes, startPhone({ answer: (name) => routes[name] }));
 
 function sendPicture(res, p) {
   if (!p) { res.writeHead(404); return res.end('Not found'); }
