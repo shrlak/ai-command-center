@@ -58,7 +58,7 @@ import UserNotifications
         show()
     }
     private func show() {
-        Awake.shared.set(live.awake.isTrue)
+        Awake.shared.set(live.awake.str)
         let now = JSON.array([live.ui, live.waiting, update.version])
         guard live.has, now != shown else { return }
         shown = now

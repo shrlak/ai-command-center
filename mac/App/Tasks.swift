@@ -1,4 +1,5 @@
 // Work that starts without you: the queue that's worked through one after the other, and tasks you've saved to start again.
+import IOKit.ps
 import SwiftUI
 
 /// The head of the three pages, with a switch between them.
@@ -115,7 +116,7 @@ private struct QueuePlan: View {
                 Pop("When the queue works", kind, [(id: "any", name: "At any time"), (id: "night", name: "At night, 11 PM to 7 AM"), (id: "own", name: "Between two times")]) { k in own = k == "own"; if k == "any" { plan("", "") } else if k == "night" { plan("23:00", "07:00") } else if any { plan("23:00", "07:30") } }
                 if kind == "own" { clock("From", from) { plan($0, to) }; Text("to").quiet().frame(height: 24); clock("To", to) { plan(from, $0) } }
             }
-            Text("Leave the Mac open and plugged in. The app keeps it awake as long as there’s something to do.").font(.system(size: 12.5)).quiet().fixedSize(horizontal: false, vertical: true)
+            Text("Leave the Mac open and plugged in. The app keeps it awake until everything is done.").font(.system(size: 12.5)).quiet().fixedSize(horizontal: false, vertical: true)
         }.padding(.horizontal, 18).padding(.vertical, 15).plate(22)
     }
     private func clock(_ name: String, _ v: String, _ save: @escaping (String) -> Void) -> some View { DatePicker(name, selection: Binding { When.at("2026-01-01", v.isEmpty ? "23:00" : v) ?? .now } set: { save(When.clock($0)) }, displayedComponents: .hourAndMinute).datePickerStyle(.stepperField).labelsHidden().fixedSize().accessibilityLabel(name) }
@@ -304,11 +305,16 @@ private struct SavedEdit: View {
     }
 }
 
-/// The Mac doesn't fall asleep by itself while there's work to do, now or in a moment. The display may.
+/// The Mac doesn't fall asleep by itself while there's work to do. The display may. For work that only starts in some hours it has to be plugged in.
 final class Awake {
     static let shared = Awake()
     private var held: NSObjectProtocol?
-    func set(_ on: Bool) {
+    private static var plugged: Bool {
+        guard let all = IOPSCopyPowerSourcesInfo()?.takeRetainedValue(), let kind = IOPSGetProvidingPowerSourceType(all)?.takeUnretainedValue() else { return false }
+        return (kind as String) == "AC Power"
+    }
+    func set(_ when: String) {
+        let on = when == "now" || when == "soon" && Awake.plugged
         if on, held == nil { held = ProcessInfo.processInfo.beginActivity(options: [.idleSystemSleepDisabled, .suddenTerminationDisabled], reason: "Working through the queue") }
         else if !on, let h = held { ProcessInfo.processInfo.endActivity(h); held = nil }
     }

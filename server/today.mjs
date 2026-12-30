@@ -5,6 +5,7 @@ import { limitsFor } from './limit-store.mjs';
 import { here } from './limits.mjs';
 import { failedBuilds, summedUp } from './notices.mjs';
 import { dueToday } from './reminders.mjs';
+import { finishedSince } from './queue.mjs';
 import { listRooms } from './rooms.mjs';
 import { listSchedule } from './schedule.mjs';
 import { asking, listChats } from './store.mjs';
@@ -22,7 +23,8 @@ export function today(now = Date.now()) {
     groups: rooms.filter((r) => r.status !== 'running'),
     builds: failedBuilds().filter((b) => b.at >= from),
     reminders: dueToday(now),
-    tasks: listSchedule().filter((t) => t.missedAt >= from || (!t.paused && t.nextAt && t.nextAt < now + 36 * 3_600_000)),
+    tasks: listSchedule().filter((t) => t.missedAt >= from || t.waits || (!t.paused && t.nextAt && t.nextAt < now + 36 * 3_600_000)),
+    queue: finishedSince(from),
     usage: Object.keys(PROVIDERS).filter((id) => !GUESTS[id] && here(id)).map((id) => ({ id, tokens: 0, replies: 0, ...used[id], limits: limitsFor(id).filter((l) => !l.expired && l.left != null && !l.key.startsWith('other:')).slice(0, 2) })),
   };
 }
@@ -30,5 +32,5 @@ export function today(now = Date.now()) {
 /** The same in one line, for the daily notice. */
 summedUp(() => {
   const t = today(), n = t.done.length + t.groups.length, say = (k, one, many) => (k ? `${k} ${k === 1 ? one : many}` : '');
-  return [say(t.waiting.length, 'chat waits for you', 'chats wait for you'), say(n, 'got an answer', 'got answers'), say(t.builds.length, 'build failed', 'builds failed'), say(t.reminders.length, 'reminder for today', 'reminders for today'), say(t.tasks.filter((x) => x.nextAt).length, 'task is coming up', 'tasks are coming up')].filter(Boolean).join(', ') || 'Nothing new. You’re all caught up.';
+  return [say(t.waiting.length, 'chat waits for you', 'chats wait for you'), say(n, 'got an answer', 'got answers'), say(t.builds.length, 'build failed', 'builds failed'), say(t.reminders.length, 'reminder for today', 'reminders for today'), say(t.tasks.filter((x) => x.nextAt).length, 'task is coming up', 'tasks are coming up'), say(t.queue.failed, 'queued task didn’t work', 'queued tasks didn’t work')].filter(Boolean).join(', ') || 'Nothing new. You’re all caught up.';
 });

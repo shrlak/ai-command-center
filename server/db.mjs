@@ -58,6 +58,15 @@ CREATE TABLE IF NOT EXISTS cloud (
   id TEXT PRIMARY KEY, title TEXT, repo TEXT, lo INTEGER, hi INTEGER, place INTEGER, missed INTEGER NOT NULL DEFAULT 0, gone INTEGER NOT NULL DEFAULT 0, stale INTEGER NOT NULL DEFAULT 0,
   loaded_at INTEGER, took INTEGER, cut INTEGER NOT NULL DEFAULT 0, tries INTEGER NOT NULL DEFAULT 0, next_at INTEGER, error TEXT
 );
+CREATE TABLE IF NOT EXISTS queue (
+  id TEXT PRIMARY KEY, n REAL NOT NULL, title TEXT NOT NULL, text TEXT NOT NULL, setup TEXT NOT NULL, files TEXT NOT NULL DEFAULT '[]', state TEXT NOT NULL, room TEXT, provider TEXT, error TEXT,
+  tries INTEGER NOT NULL DEFAULT 0, tried TEXT, saved TEXT, chain TEXT, created_at INTEGER NOT NULL, started_at INTEGER, finished_at INTEGER
+);
+CREATE TABLE IF NOT EXISTS saved (
+  id TEXT PRIMARY KEY, title TEXT NOT NULL, text TEXT NOT NULL, setup TEXT NOT NULL, uses INTEGER NOT NULL DEFAULT 0, last_at INTEGER, last_room TEXT, next TEXT, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS saved_runs (room TEXT PRIMARY KEY, saved TEXT NOT NULL, chain TEXT NOT NULL, queued INTEGER NOT NULL DEFAULT 0, created_at INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS watches (id TEXT PRIMARY KEY, folder TEXT NOT NULL, pattern TEXT NOT NULL DEFAULT '', active INTEGER NOT NULL DEFAULT 0, seen TEXT NOT NULL DEFAULT '[]', last_at INTEGER, error TEXT);
 CREATE TABLE IF NOT EXISTS kv (key TEXT PRIMARY KEY, value TEXT);
 CREATE TABLE IF NOT EXISTS labels (id TEXT PRIMARY KEY, name TEXT NOT NULL, color TEXT NOT NULL, n INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS chat_labels (chat_id TEXT NOT NULL, label TEXT NOT NULL, PRIMARY KEY (chat_id, label)) WITHOUT ROWID;
@@ -81,6 +90,9 @@ CREATE TABLE IF NOT EXISTS bibs (doi TEXT PRIMARY KEY, bib TEXT NOT NULL, at INT
 // loaded_at: when its messages were last fetched, took: how long that took. cut: the part before Claude's last summary is missing.
 // chat_labels, reminders, stars, decks.source: a chat by its id, a group as “room:<its id>”. stars: the text is a copy, so it outlives the chat. reminders: told_at: when you heard of it.
 // cards: due_at: null until you've seen it once. days: how long it rests now. ease: by how much that grows. bibs: BibTeX entries that doi.org gave.
+// queue: n: its place. tries: how often it was started again after the app was closed in the middle. tried: which AIs ran out while working on it, and until when. saved, chain: the saved task it comes from, and those before it.
+// saved_runs: groups a saved task started that aren't done yet, or whose follow-up hasn't started. watches: the folder a saved task looks after, by its id. seen: the files that were already there.
+// schedule: waits_from: it was due then, and waits until there's enough left.
 // Columns that came later, for a database an older version made.
 // chats: project: its project at claude.ai or chatgpt.com, by name. project_key: the same project for certain, like “claude:<its id>”. placed: you chose that one yourself. repo: the repository its folder belongs to,
 // like “owner/name” (GitHub) or “gitlab.com/owner/name”. exported_at: how new the export was that a chat came from. archived: what that export said.
@@ -94,6 +106,7 @@ const LATER = {
   chats: { project: 'TEXT', exported_at: 'INTEGER', archived: 'INTEGER', read_to: 'TEXT', repo: 'TEXT', project_key: 'TEXT', placed: 'INTEGER', level: 'TEXT', name: 'TEXT', tidied: 'INTEGER', kept_at: 'INTEGER' },
   rooms: { places: 'TEXT', mode: 'TEXT', about: 'TEXT' },
   room_messages: { steps: 'TEXT' },
+  schedule: { waits_from: 'INTEGER' },
   projects: { auto: 'TEXT', key: 'TEXT', url: 'TEXT', hidden: 'INTEGER' },
 };
 for (const [table, columns] of Object.entries(LATER)) {

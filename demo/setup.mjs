@@ -310,6 +310,22 @@ export async function prepare({ dir = ownFolder(), live = true } = {}) {
   const last = q('SELECT id, text FROM room_messages WHERE room_id = ? ORDER BY id DESC LIMIT 1').get(roomId);
   things(q, now, { battery, buffer, minutes, beam: gptChat('Compare beam cross-sections'), statistics: gptChat('Practice questions for statistics'), workshop: gptChat('Plan for the soldering workshop'), abstract: claudeChat('Shorter abstract for the poster'), methods: claudeChat('Outline for the methods chapter') }, [`room:${roomId}`, last.id, last.text]);
 
+  // The queue: one is done, and three wait for hours that begin a little later, so the sample stays as it is. Then the saved tasks: one with a blank and a follow-up, and one that looks after a folder.
+  const from = (h) => { const d = new Date(now + h * HOUR); return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`; }, anyone = { pick: 'most', projectId: null, places: [], contextChats: [] };
+  const some = (list, places = []) => ({ seats: seats.filter((s) => list.includes(s.provider)), lead: list[0], mode: null, projectId: null, places, contextChats: [] });
+  const line = (title, text, setup, n, more = {}) => q('INSERT INTO queue (id, n, title, text, setup, state, room, provider, created_at, started_at, finished_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)').run(randomUUID(), n, title, text, JSON.stringify(setup), more.state || 'waiting', more.room || null, more.provider || null, now - 40 * MIN + n * MIN, more.at || null, more.at ? more.at + 5 * MIN : null);
+  line('The pressure logger drops samples whenever the SD card is slow', 'The pressure logger drops samples whenever the SD card is slow. Find out why, and agree on a fix I can test this week.', some(['claude', 'chatgpt', 'gemini'], [{ kind: 'folder', path: logger, name: 'Sensor logger' }]), 0, { state: 'done', room: roomId, provider: 'claude', at: now - 24 * MIN });
+  line('Check my torsion homework', 'Check my solution for the hollow shaft: outer diameter 40 mm, inner 30 mm, torque 500 Nm. I get 40 MPa. Show each step, and say where I went wrong.', anyone, 1);
+  line('Test plan for the slowest SD card', 'Write a test plan for the logger with the slowest SD card we have: what to measure, for how long, and when it counts as passed.', some(['chatgpt', 'claude'], [{ kind: 'folder', path: logger, name: 'Sensor logger' }]), 2);
+  line('One page on heat transfer', 'Put conduction, convection and radiation on one page for the exam: the formula, when it applies, and one typical number for each.', anyone, 3);
+  kvSet('queue:plan', { paused: false, from: from(3), to: from(11), now: false }); kvSet('queue:told', { at: now, ids: [] });
+  const task = (title, text, setup, more = {}) => { const id = randomUUID(); q('INSERT INTO saved (id, title, text, setup, uses, last_at, next, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)').run(id, title, text, JSON.stringify(setup), more.uses || 0, more.at || null, more.next || null, now - 20 * DAY, now - 20 * DAY); return id; };
+  const quiz = task('Quiz me on it', 'Write 10 questions about the attached explanation, from easy to hard. Put the answers at the end.', some(['gemini']), { uses: 3, at: now - 1.9 * DAY });
+  task('Explain a topic', 'Explain {topic} for a second-year engineering student, with one worked example and the mistakes people often make.', anyone, { uses: 3, at: now - 2 * DAY, next: quiz });
+  const landing = at('measurements'), readings = task('Check new measurements', 'Check the attached readings: gaps, outliers and drift. Name the rows, and say whether the run can be used.', some(['chatgpt']), { uses: 6, at: now - 5 * DAY });
+  for (const [name, base] of [['run-01.csv', 101.3], ['run-02.csv', 99.8]]) write(path.join(landing, name), `time_s,pressure_kpa\n${Array.from({ length: 20 }, (_, i) => `${i / 10},${(base + Math.sin(i / 3)).toFixed(2)}`).join('\n')}\n`);
+  q("INSERT INTO watches (id, folder, pattern, active, seen, last_at) VALUES (?, ?, '*.csv', 1, ?, ?)").run(readings, landing, JSON.stringify(['run-01.csv', 'run-02.csv']), now - 5 * DAY);
+
   // The five minutes before the start, so the graphs have a past.
   const { remember } = await import('../server/system.mjs');
   const past = Array.from({ length: 149 }, (_, i) => now - (149 - i) * 2000);

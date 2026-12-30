@@ -43,6 +43,7 @@ const DEFAULTS = {
   ui: { appearance: 'auto', widget: true, widgetTitles: true, widgetMac: true, quick: 'Alt+Shift+Space' },
   may: 'all', // what the AIs may do in a folder, unless a chat has a choice of its own
   extras: true, // the AIs use their own skills and connectors here, too
+  keep: { claude: 0, chatgpt: 0, gemini: 0, grok: 0 }, // percent of every limit that work starting by itself leaves for you
   autoContinue: true, // what stopped at a plan's limit goes on by itself when the limit resets
   // What the Mac tells you about. text: with the words themselves, not just who wrote. quiet: [{ days: [0-6], from: '18:00', to: '21:30' }]
   notify: { on: true, replies: true, questions: true, limits: true, github: true, tasks: true, text: true, daily: '', quiet: [] },
@@ -57,7 +58,7 @@ const DEFAULTS = {
   },
 };
 
-const GROUPS = ['ui', 'updates', 'notify', 'binPaths', 'plans']; // a change to one of these keeps the rest of it
+const GROUPS = ['ui', 'updates', 'notify', 'binPaths', 'plans', 'keep']; // a change to one of these keeps the rest of it
 
 /** Someone who opens the app for the first time decides later how much the AIs may do alone. Until then they stay in the chat's folder. */
 const FIRST = !fs.existsSync(FILE) && !fs.existsSync(path.join(DATA_DIR, 'data.db'));
