@@ -22,7 +22,7 @@ const reopened = (code) => JSON.parse(execFileSync(process.execPath, ['--no-warn
 
 test('empty, and what can’t be queued', async () => {
   assert.deepEqual(await now(), { plan: { paused: false, from: '', to: '', now: false }, state: 'empty', at: null, items: [] });
-  assert.equal((await a.get('live')).awake, false);
+  assert.equal((await a.get('live')).awake, null);
   await assert.rejects(line('  '), /Describe the work/); await assert.rejects(a.post('queue', { text: 'x' }), /Pick at least one AI/); await assert.rejects(a.post('queue', { text: 'x', seats: [{ provider: 'nobody' }] }), /Pick at least one AI/);
   await assert.rejects(line('x', { places: [{ kind: 'folder', path: 'notes' }] }), /Pick a folder/); await assert.rejects(line('x', { files: ['/etc/passwd'] }), /no longer there/);
   await assert.rejects(a.post('queue/plan', { from: '23:00', to: '' }), /start and an end/); await assert.rejects(a.post('queue/plan', { from: '25:00', to: '07:00' }), /start and an end/); await assert.rejects(a.post('queue/plan', { from: '07:00', to: '07:00' }), /another time/);
@@ -45,7 +45,7 @@ test('one after the other, in its order, with one notice at the end', async () =
   assert.ok(all[2].finishedAt <= all[0].startedAt && all[0].finishedAt <= all[1].startedAt, 'never two at once');
   assert.deepEqual(a.calls().slice(n).filter((c) => c.prompt?.includes('group chat')).map((c) => /A third one/.test(c.prompt) ? 3 : /First/.test(c.prompt) ? 1 : 2).filter((x, i, l) => x !== l[i - 1]), [3, 1, 2]);
   await new Promise((r) => setTimeout(r, 300)); assert.equal(news.length, 1, JSON.stringify(news)); assert.deepEqual([news[0].title, news[0].body, news[0].to], ['Your queue is done', '3 done', '#/groups/queue']);
-  s = await now(); assert.equal(s.state, 'done'); assert.equal(s.items[0].id, ids[1], 'the newest first'); assert.equal((await a.get('live')).awake, false);
+  s = await now(); assert.equal(s.state, 'done'); assert.equal(s.items[0].id, ids[1], 'the newest first'); assert.equal((await a.get('live')).awake, null);
   const { queue: t } = await a.get('today'); assert.ok(t.done >= 3); assert.deepEqual(t.items[0], { title: 'Second question about seals', room: all[1].room, state: 'done' });
   assert.equal(rooms.getRoom(all[1].room).messages.at(-1).stage, 'final'); assert.equal(rooms.getRoom(all[1].room).messages.at(-1).author, 'gemini');
   // A message of yours there later is an ordinary one again.
@@ -86,7 +86,7 @@ test('the AI runs out: the same group goes on with another one, without a word i
   assert.notEqual(x.provider, best); const r = rooms.getRoom(x.room); assert.deepEqual(r.messages.map((m) => `${m.author}:${m.status}`), ['you:done', `${x.provider}:done`]); assert.deepEqual([r.seats.map((s) => s.provider), r.lead, r.again], [[x.provider], x.provider, null]);
   // Everybody is out: it waits, and goes on after the first reset.
   await world(Object.fromEntries(ALL.map((p) => [p, { out: p === 'gemini' ? back : back + HOUR }]))); const two = await line('Then the seals'); await new Promise((f) => setTimeout(f, 300));
-  let s = await now(); assert.equal(s.state, 'limit'); assert.ok(Math.abs(s.at - back) < 61_000); assert.equal((await item(two)).state, 'waiting'); assert.equal((await a.get('live')).awake, false);
+  let s = await now(); assert.equal(s.state, 'limit'); assert.ok(Math.abs(s.at - back) < 61_000); assert.equal((await item(two)).state, 'waiting'); assert.equal((await a.get('live')).awake, null);
   await world(); assert.equal((await settled(two)).error, null);
 });
 

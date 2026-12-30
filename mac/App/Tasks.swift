@@ -54,17 +54,19 @@ struct QueuePage: View {
     }
     private func list(_ d: JSON) -> some View {
         let all = d.items.list, ahead = all.filter { ["waiting", "running", "limit"].contains($0.state.str) }, after = all.filter { !["waiting", "running", "limit"].contains($0.state.str) }
+        let line = ahead.filter { $0.state.str == "waiting" }
         return ScrollView { VStack(alignment: .leading, spacing: 18) {
             QueuePlan(d: d, left: ahead.count, own: $own)
-            if !ahead.isEmpty { VStack(spacing: 10) { ForEach(Array(ahead.enumerated()), id: \.element.id) { i, t in QueueRow(t: t, at: i, last: ahead.count - 1) { editing = t } } } }
+            if !ahead.isEmpty { VStack(spacing: 10) { ForEach(ahead) { t in QueueRow(t: t, at: line.firstIndex { $0.id == t.id } ?? 0, last: line.count - 1) { editing = t } } } }
             if !after.isEmpty {
                 VStack(alignment: .leading, spacing: 10) {
-                    HStack { Text("Finished").font(.system(size: 15, weight: .semibold)).accessibilityAddTraits(.isHeader); Spacer(); Button("Clear") { store.call("queue/clear") }.buttonStyle(.wordy) }.padding(.horizontal, 6)
+                    HStack { Text("Finished").font(.system(size: 15, weight: .semibold)).accessibilityAddTraits(.isHeader); Spacer(); Button("Clear") { clear() }.buttonStyle(.wordy) }.padding(.horizontal, 6)
                     ForEach(after) { t in QueueRow(t: t, at: 0, last: 0) { editing = t } }
                 }
             }
         }.padding(20).frame(maxWidth: 760).frame(maxWidth: .infinity).animation(.spring(duration: 0.4), value: all.map { "\($0.id)\($0.state.str)" }) }
     }
+    private func clear() { Task { await store.attempt { let r = try await API.call("queue/clear", [:]); store.toast("List cleared.", action: "Undo") { Task { for i in r.items.list { await store.attempt { try await API.call("queue/restore", ["item": i.any]) } } } } } } }
     /// Write, press Return, and it's in the list.
     private var box: some View {
         let ready = Store.order.filter(store.isReady)
@@ -124,6 +126,7 @@ private struct QueuePlan: View {
     private func plan(_ a: String, _ b: String) { store.call("queue/plan", ["paused": d.plan.paused.isTrue, "from": a, "to": b]) }
 }
 
+/// at: its place among those that wait.
 private struct QueueRow: View {
     let t: JSON, at: Int, last: Int, edit: () -> Void
     @Environment(Store.self) private var store
@@ -132,20 +135,22 @@ private struct QueueRow: View {
         let took = t.finishedAt.date.map { ", \(Words.stamp($0))" } ?? ""
         switch state {
         case "running": return "Working on it"
-        case "limit": return "Waits for its limit, then goes on"
+        case "limit": return t.error.has ? t.error.str : "Out of messages. It goes on " + (t["at"].date.map(Words.nextTime) ?? "after the reset")
         case "done": return "Done" + took
         case "failed": return t.error.has ? "Didn’t work: \(t.error.str)" : "Didn’t work" + took
         case "stopped": return "Stopped" + took
-        default: return Setup.who(t.setup) + Setup.place(t.setup)
+        default: return t.error.has ? t.error.str : Setup.who(t.setup) + Setup.place(t.setup) + (t.files.list.isEmpty ? "" : ", " + Words.plural(t.files.list.count, "file"))
         }
     }
+    /// It takes you to go on.
+    private var stuck: Bool { state == "failed" || (state == "waiting" || state == "limit") && t.error.has }
     var body: some View {
         let id = t["id"].any, ai = t.provider.string, waiting = state == "waiting"
         HStack(spacing: 13) {
             SetupFace(ais: ai.map { [$0] } ?? Setup.ais(t.setup))
             VStack(alignment: .leading, spacing: 2) {
                 Text(t.title.has ? t.title.str : t.text.str).fontWeight(.semibold).lineLimit(2)
-                HStack(spacing: 7) { if state == "running" { Dots(ai: ai ?? "mac") }; Text(line).lineLimit(3) }.font(.system(size: 12.5)).foregroundStyle(state == "failed" ? Look.amber : Look.ink2)
+                HStack(spacing: 7) { if state == "running" { Dots(ai: ai ?? "mac") }; Text(line).lineLimit(3) }.font(.system(size: 12.5)).foregroundStyle(stuck ? Look.amber : Look.ink2)
             }.frame(maxWidth: .infinity, alignment: .leading)
             if t.room.has { Button(state == "done" ? "Read" : "Open") { store.go(.group(t.room.str)) }.buttonStyle(.pill) }
             if state == "failed" || state == "stopped" { Button("Try again") { store.call("queue/retry", ["id": id]) }.buttonStyle(.pill) }
@@ -278,7 +283,7 @@ private struct SavedEdit: View {
                 Text(folder.isEmpty ? "When a new file lands in a folder you choose, this task starts with that file." : "New files in \(folder) start this task.").quiet().fixedSize(horizontal: false, vertical: true)
                 HStack(spacing: 10) {
                     Button(folder.isEmpty ? "Choose a folder" : "Another folder") { choose() }.buttonStyle(.pill)
-                    if !folder.isEmpty { TextField("Only files like *.csv", text: $pattern).field().frame(width: 170); Switch("Start by itself", watching) { watching = $0 } }
+                    if !folder.isEmpty { TextField("Only files like *.csv", text: $pattern).field().frame(width: 170); Switch("Start by itself", watching) { watching = $0 }; Button("Remove") { folder = ""; pattern = ""; watching = false }.buttonStyle(.wordy) }
                 }
             } }
             if let error { ErrorText(error) }
@@ -295,11 +300,12 @@ private struct SavedEdit: View {
     }
     private func save() async {
         guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { error = "Write what there is to do."; return }
-        var setup: [String: Any] = ["places": places.map(\.any)]
+        var setup: [String: Any] = ["places": places.map(\.any), "projectId": t.setup.projectId.any, "contextChats": t.setup.contextChats.any]
         if most { setup["pick"] = "most" } else { setup["seats"] = seats.map(\.body); setup["lead"] = Seat.able(seats).contains { $0.provider == t.setup.lead.str } ? t.setup.lead.str : Seat.able(seats).first?.provider ?? ""; if t.setup.mode.str == "compare", seats.count > 1 { setup["mode"] = "compare" } }
         do {
             try await API.call("saved", ["id": t["id"].any, "title": title, "text": text, "setup": setup, "next": all.first { $0.id == next }?["id"].any ?? NSNull()])
-            if folder != t.watch.folder.str || pattern != t.watch.pattern.str || watching != t.watch.on.isTrue { try await API.call("saved/watch", ["id": t["id"].any, "folder": folder, "pattern": pattern, "on": watching]) }
+            if folder.isEmpty { if t.watch.has { try await API.call("saved/watch", ["id": t["id"].any, "folder": NSNull()]) } }
+            else if folder != t.watch.folder.str || pattern != t.watch.pattern.str || watching != t.watch.on.isTrue { try await API.call("saved/watch", ["id": t["id"].any, "folder": folder, "pattern": pattern, "on": watching]) }
             dismiss()
         } catch { self.error = error.localizedDescription }
     }
