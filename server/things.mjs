@@ -70,7 +70,7 @@ const withNames = (s) => { const text = bare(s), names = [...s.slice(text.length
 /** Clean Markdown with names, dates and answers. What the AIs did in between isn't in it. */
 export function asText(id) {
   const t = must(id), me = settings().name || 'You', list = said(t), who = [...new Set(list.map((m) => m.author))].filter((a) => a !== 'you').map((a) => callOf(a));
-  const first = list.find((m) => m.at)?.at, head = [who.length > 1 ? `${who.slice(0, -1).join(', ')} and ${who.at(-1)}` : who[0], first && day(first)].filter(Boolean).join(' · ');
+  const first = list.find((m) => m.at)?.at, head = [who.length > 1 ? `${who.slice(0, -1).join(', ')} and ${who.at(-1)}` : who[0], first && day(first)].filter(Boolean).join(', ');
   let last = first && day(first), words = 0;
   const parts = list.map((m) => {
     const text = withNames(m.text).trim(), d = m.at && day(m.at), when = m.at ? `, ${d === last ? '' : `${d}, `}${time(m.at)}` : '';

@@ -28,7 +28,7 @@ function fit(name, more, whole, words) {
 const plain = (s, n = 90) => { s = String(s ?? '').replace(/[#*`>_]/g, '').replace(/\s+/g, ' ').trim(); return s.length > n ? `${s.slice(0, n - 1).trimEnd()}…` : s; };
 const some = (n, one, many) => `${n} ${n === 1 ? one : many}`;
 
-const chat = (id) => { const c = q('SELECT id, provider, source, name, title, first_text, cwd, repo, project FROM chats WHERE id = ?').get(id); return { kind: 'chat', id, title: c.name || c.title || c.first_text || 'Untitled chat', sub: [MEMBERS[aiOf(c)].name, folderName(c.cwd) || c.repo?.split('/').pop()].filter(Boolean).join(' · '), provider: aiOf(c), hash: linkOf(id) }; };
+const chat = (id) => { const c = q('SELECT id, provider, source, name, title, first_text, cwd, repo, project FROM chats WHERE id = ?').get(id); return { kind: 'chat', id, title: c.name || c.title || c.first_text || 'Untitled chat', sub: [MEMBERS[aiOf(c)].name, folderName(c.cwd) || c.repo?.split('/').pop()].filter(Boolean).join(', '), provider: aiOf(c), hash: linkOf(id) }; };
 const group = (id) => { const r = q('SELECT id, title, seats FROM rooms WHERE id = ?').get(id), seats = JSON.parse(r.seats).map((s) => s.provider); return { kind: 'group', id, title: r.title, sub: seats.map((p) => (MEMBERS[p] || GUESTS[p])?.name).filter(Boolean).join(', '), provider: seats.length === 1 ? seats[0] : null, hash: linkOf(`room:${id}`) }; };
 
 export function jump(text) {
