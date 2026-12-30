@@ -110,6 +110,7 @@ const moved = new Map();
 export const nowAt = (id) => (moved.has(id) ? nowAt(moved.get(id)) : id);
 function merge(from, to) {
   q('UPDATE rooms SET project_id = ? WHERE project_id = ?').run(to, from);
+  q('UPDATE courses SET projects = REPLACE(projects, ?, ?) WHERE INSTR(projects, ?)').run(from, to, from);
   q('DELETE FROM projects WHERE id = ?').run(from);
   moved.set(from, to);
 }
@@ -169,7 +170,7 @@ function settle(places) {
     found.delete(r.key);
     if (other && other !== r.id) merge(r.id, other);
     else if (places.has(to)) found.set(to, r);
-    else if (!r.hidden && !q('SELECT 1 FROM rooms WHERE project_id = ?').get(r.id)) q('DELETE FROM projects WHERE id = ?').run(r.id);
+    else if (!r.hidden && !q('SELECT 1 FROM rooms WHERE project_id = ?').get(r.id) && !q('SELECT 1 FROM courses WHERE INSTR(projects, ?)').get(r.id)) q('DELETE FROM projects WHERE id = ?').run(r.id);
   }
   for (const p of places.values()) {
     const r = found.get(p.key), own = yours.ids.get(p.key);
@@ -203,6 +204,19 @@ export function find() {
 function whose(x) {
   const ai = PROVIDERS[kindOf(x.key)], repo = x.repo || (x.path && repoKnown(x.path)?.repo);
   return ai?.name || (repo ? repo.split('/').slice(0, -1).join('/') : x.path && folderName(path.dirname(x.path))) || null;
+}
+
+/** The project for each place, as the chats page and the weekly review sort them. The place of a chat is place_of(repo, cwd, project_key) in SQL. */
+export const byPlace = () => new Map(find().filter((p) => p.key && (p.auto || yours.ids.get(p.key) === p.id)).map((p) => [p.key, p]));
+/** What these projects and places (see access.mjs) cover together. projects: those that are still there. places: as place_of says it. folders: a chat that was anywhere in one of them counts, too. */
+export function reach(projects, places) {
+  ready();
+  const own = [...new Set(projects.map(nowAt))].map((id) => q('SELECT * FROM projects WHERE id = ? AND hidden IS NULL').get(id)).filter(Boolean), dirs = places.filter((p) => p.kind === 'folder').map((p) => p.path);
+  return {
+    projects: own.map((r) => ({ id: r.id, name: called(r.name, kindOf(r.key || '')), path: r.path, repo: r.repo })),
+    places: [...new Set([...own.flatMap((r) => (r.auto ? [r.key] : placesOf(r).map(mainPlace))), ...places.filter((p) => p.kind === 'repo').map((p) => mainPlace(repoKey(p.name))), ...dirs.map((d) => mainPlace(folderKey(d)))])],
+    folders: [...new Set([...own.filter((r) => !r.auto && r.path).map((r) => r.path), ...dirs])],
+  };
 }
 
 // ---- Adding and removing ----
@@ -247,7 +261,7 @@ const FEW = 3;
 const fewIn = (s, i, total) => { const n = total <= 8 || i < 5 || !s.place ? FEW : 1, rest = s.n - s.busy; return rest <= n + 1 ? rest : n; };
 /** One section for each place, with its newest chats. Those at work come on top of the few: the page can show them in a part of their own. open: the places that show more, and how many chats each: place → number. limit: how many sections. The filters are those of listChats. */
 export function chatsByPlace({ open = new Map(), limit = 60, ...filters }) {
-  const of = new Map(find().filter((p) => p.key && (p.auto || yours.ids.get(p.key) === p.id)).map((p) => [p.key, p]));
+  const of = byPlace();
   let total = 0;
   const { groups, counts } = listChats({ ...filters, group: (base, args) => {
     const sections = db.prepare(`WITH c AS (SELECT id, status, pinned, updated_at, place_of(repo, cwd, project_key) AS place ${base})

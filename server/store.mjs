@@ -126,8 +126,8 @@ export const CLOUD = 'claude-cloud';
 /** Chats about code live in one of these tools. All others are regular chats. */
 const CODING = `'claude-code', '${CLOUD}', 'codex', 'antigravity', 'grok'`;
 
-/** places, folder: those of a project, see found.mjs. group: makes something else than a list of them, from the SQL that picks them. */
-export function listChats({ provider, kind, status, search, cwd, repo, projectKey, places, folder, label, group, ready, limit = 60, offset = 0 } = {}) {
+/** places, folder: those of a project, see found.mjs. among: only these chats. group: makes something else than a list of them, from the SQL that picks them. */
+export function listChats({ provider, kind, status, search, cwd, repo, projectKey, places, folder, label, among, group, ready, limit = 60, offset = 0 } = {}) {
   // A chat from the cloud is listed before its messages are here. ready: only chats that can be read.
   const where = [ready ? 'message_count > 0' : `(message_count > 0 OR source = '${CLOUD}')`];
   const args = [];
@@ -140,6 +140,7 @@ export function listChats({ provider, kind, status, search, cwd, repo, projectKe
   if (repo) { where.push('LOWER(repo) = LOWER(?)'); args.push(repo); }
   if (projectKey) { where.push('project_key = ?'); args.push(projectKey); }
   if (label) { where.push('id IN (SELECT chat_id FROM chat_labels WHERE label = ?)'); args.push(label); }
+  if (among) { where.push('id IN (SELECT value FROM json_each(?))'); args.push(JSON.stringify([...among])); }
   if (search) {
     where.push(`(title LIKE ? ESCAPE '\\' OR name LIKE ? ESCAPE '\\' OR id IN (SELECT DISTINCT chat_id FROM messages WHERE text LIKE ? ESCAPE '\\'))`);
     args.push(like(search), like(search), like(search));

@@ -75,10 +75,11 @@ export function syncAntigravity() {
     }
     // Deleted in Antigravity, from its list and its store: then it's gone here too. The tokens it used stay counted.
     // A folder with leftovers stays behind on the disk, so that one says nothing.
+    // A chat that came back from a backup was never in this list, so it isn't missing from it either: only what was read here has a line in files.
     const there = new Set(rows.map((r) => `antigravity:${r.id}`));
     let kept = [];
     try { kept = fs.readdirSync(path.join(antigravityRoot(), 'conversations')); } catch { /* no store */ }
-    for (const { id, sid } of q("SELECT id, native_id sid FROM chats WHERE source = 'antigravity'").all()) {
+    for (const { id, sid } of q("SELECT id, native_id sid FROM chats WHERE source = 'antigravity' AND id IN (SELECT path FROM files)").all()) {
       if (there.has(id) || !/^[\w-]+$/.test(sid) || kept.some((n) => n.startsWith(sid))) continue;
       for (const t of ['messages', 'steps']) q(`DELETE FROM ${t} WHERE chat_id = ?`).run(id); q('DELETE FROM chats WHERE id = ?').run(id); q('DELETE FROM files WHERE path = ?').run(id);
       changed++;

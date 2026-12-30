@@ -48,6 +48,8 @@ export async function prepare({ dir = ownFolder(), live = true } = {}) {
   // Folders with projects in them: four repositories, two of which have the same name, and one folder without Git
   const logger = at('projects', 'sensor-logger'), site = at('projects', 'robotics-site'), csv = at('projects', 'csv-tools'), notes = at('projects', 'notes'), clubNotes = at('projects', 'club', 'notes');
   write(path.join(logger, 'src', 'logger.c'), LOGGER);
+  write(path.join(logger, 'src', 'upload.c'), '#include "retry.h"\n');
+  write(path.join(logger, 'src', 'retry.h'), '#pragma once\n#define RETRIES 5\n');
   write(path.join(logger, 'README.md'), '# Sensor logger\n\nLogs pressure at 1 kHz to an SD card.\n');
   write(path.join(site, 'index.html'), '<!doctype html><title>Robotics club</title><h1>Robotics club</h1>\n');
   write(path.join(csv, 'importer.py'), 'def read(path):\n    ...\n');
@@ -95,18 +97,18 @@ export async function prepare({ dir = ownFolder(), live = true } = {}) {
     for (const [name, input] of extra) { out.push(tool(name, input)); t += 20_000; }
     const file = at('claude', 'projects', cwd.replace(/[^\w]/g, '-'), `${sid}.jsonl`);
     write(file, lines(out));
-    return { chat: [`claude-code:${sid}`, out.findLast((l) => l.type === 'assistant').uuid, turns.at(-1)[1]], file, tool, edit, say: (text) => { t = Date.now(); return { ...base(), timestamp: iso(t), type: 'assistant', effort, message: { id: randomUUID(), role: 'assistant', model: 'claude-opus-9-6', stop_reason: 'end_turn', content: [{ type: 'text', text }], usage: { input_tokens: 9000, output_tokens: 1200 } } }; }, touch: () => { t = Date.now(); } };
+    return { id: `claude-code:${sid}`, chat: [`claude-code:${sid}`, out.findLast((l) => l.type === 'assistant').uuid, turns.at(-1)[1]], file, tool, edit, say: (text) => { t = Date.now(); return { ...base(), timestamp: iso(t), type: 'assistant', effort, message: { id: randomUUID(), role: 'assistant', model: 'claude-opus-9-6', stop_reason: 'end_turn', content: [{ type: 'text', text }], usage: { input_tokens: 9000, output_tokens: 1200 } } }; }, touch: () => { t = Date.now(); } };
   };
   const todo = (done) => ['TodoWrite', { todos: ['Find where the menu closes', 'Reproduce it on a phone', 'Fix the click target', 'Check every page', 'Write a test'].map((content, i) => ({ content, status: i < done ? 'completed' : 'pending' })) }];
   const working = cc(site, 'Fix the menu that closes too early', now - 7 * MIN, [
     ['you', 'On phones the menu closes before I can tap anything. Please find out why and fix it.'],
     ['ai', 'I can reproduce it. The page listens for any tap to close the menu, and it counts the tap that opened it. I’m changing that now.'],
   ], [todo(3)], [['menu.js', 12, ' const menu = document.querySelector("nav");', ' ', '-document.addEventListener("click", () => close());', '+document.addEventListener("click", (e) => {', '+  if (!menu.contains(e.target)) close();', '+});', ' ', ' function close() {']]);
-  cc(csv, 'Tests for the CSV importer', now - 52 * MIN, [
+  const tests = cc(csv, 'Tests for the CSV importer', now - 52 * MIN, [
     ['you', 'Write tests for importer.py. Cover empty files and missing columns.'],
     ['ai', 'I wrote 14 tests and 13 pass. The last one found a real bug: a file with only a header row crashes the importer.\n\nShould I return an empty table for those files, or raise a clear error?'],
   ]);
-  cc(logger, 'Rename the calibration constants', now - 4 * DAY, [
+  const rename = cc(logger, 'Rename the calibration constants', now - 4 * DAY, [
     ['you', 'Rename the calibration constants so the unit is in the name.'],
     ['ai', 'Renamed 9 constants in 4 files, for example `P_GAIN` to `PRESSURE_GAIN_KPA`. The firmware still builds.'],
   ], [], [
@@ -117,18 +119,20 @@ export async function prepare({ dir = ownFolder(), live = true } = {}) {
     ['test/test_calibration.c', null, '+#include "calibration.h"', '+#include "unity.h"', '+', '+void test_zero_point(void) {', '+  TEST_ASSERT_FLOAT_WITHIN(0.001f, 0.0f, (0.482f - PRESSURE_ZERO_V) * PRESSURE_GAIN_KPA);', '+}'],
   ]);
   // Claude Code worked on this one in a worktree of its own, which is gone by now.
-  const { chat: battery } = cc(path.join(logger, '.claude', 'worktrees', 'battery'), 'Log the battery voltage too', now - 7 * DAY, [
+  const battery = cc(path.join(logger, '.claude', 'worktrees', 'battery'), 'Log the battery voltage too', now - 7 * DAY, [
     ['you', 'Write the battery voltage into the log once a minute.'],
     ['ai', 'Done, in a column of its own. At 3.4 V it also writes a warning, so you can tell a weak battery from a loose cable.'],
   ]);
-  const { chat: buffer } = cc(logger, 'Explain the ring buffer', now - 12 * DAY, [
-    ['you', 'I didn’t write this part. How does the ring buffer work?'],
+  const plan = at('home', 'attachments', '5a3e00c1', 'Logger schematic.pdf');
+  write(plan, 'Sample file\n');
+  const ring = cc(logger, 'Explain the ring buffer', now - 12 * DAY, [
+    ['you', `I didn’t write this part. How does the ring buffer work?\n\nAttached files:\n- ${plan}`],
     ['ai', 'It’s a fixed block of memory with two positions, one for writing and one for reading. When the writer reaches the end, it starts at the front again.'],
   ]);
-  const { chat: minutes } = cc(clubNotes, 'Turn the minutes into tasks', now - 3.1 * DAY, [
+  const minutes = cc(clubNotes, 'Turn the minutes into tasks', now - 3.1 * DAY, [
     ['you', 'Make a task list from the last three meetings, with names.'],
     ['ai', 'I found 11 tasks, and 4 of them have no name yet. The list is in `tasks.md`.'],
-  ]);
+  ], [], [['tasks.md', null, '+# Tasks', '+', '+- [ ] Book the workshop for March', '+- [ ] Ask the machine shop about leftover aluminium']]);
 
   // Cowork keeps its chats in the Claude app's own folder: what a chat is called, and next to it what was said.
   const co = (folder, title, start, turns) => {
@@ -161,12 +165,13 @@ export async function prepare({ dir = ownFolder(), live = true } = {}) {
     if (busy) out.push({ timestamp: iso(t), type: 'event_msg', payload: { type: 'task_started' } });
     out.push({ timestamp: iso(t), type: 'event_msg', payload: { type: 'thread_name_updated', thread_name: title } });
     write(archived ? at('codex', 'archived_sessions', `rollout-${sid}.jsonl`) : at('codex', 'sessions', iso(start).slice(0, 10).replaceAll('-', path.sep), `rollout-${sid}.jsonl`), lines(out));
+    return `codex:${sid}`;
   };
-  cx(logger, 'Add retry to the sensor upload', now - 3 * HOUR, [
+  const retry = cx(logger, 'Add retry to the sensor upload', now - 3 * HOUR, [
     ['you', 'Uploads fail when the Wi-Fi drops. Add a retry with a growing delay.'],
     ['ai', 'Added. It tries 5 times and waits 1, 2, 4, 8 and 16 seconds. I opened pull request 14.\n\nDo you want failed uploads kept on the SD card, so they can be sent later?'],
   ], { patch: ['*** Begin Patch', '*** Add File: src/retry.h', '+#pragma once', '+#define RETRIES 5', '+// Waits 1, 2, 4, 8 and 16 seconds.', '+#define RETRY_DELAY_MS(n) (1000u << (n))', '*** Update File: src/upload.c', '@@ bool upload(const char *name) {', '-  return send_file(name);', '+  for (int n = 0; n < RETRIES; n++) {', '+    if (send_file(name)) return true;', '+    HAL_Delay(RETRY_DELAY_MS(n));', '+  }', '+  return false;', ' }', '*** End Patch'].join('\n') });
-  cx(site, 'Build the firmware on every push', now - 6 * DAY, [
+  const firmware = cx(site, 'Build the firmware on every push', now - 6 * DAY, [
     ['you', 'Set up GitHub Actions so the firmware is built on every push.'],
     ['ai', 'The workflow is in `.github/workflows/build.yml`. The first run passed in 1 minute 40 seconds.'],
   ]);
@@ -175,7 +180,7 @@ export async function prepare({ dir = ownFolder(), live = true } = {}) {
     ['you', 'Add unit tests for the low-pass filter.'],
     ['ai', 'Added 6 tests: a constant input, a step, noise, and three edge cases. All pass.'],
   ]);
-  cx(notes, 'One file for each week', now - 5 * DAY, [
+  const weeks = cx(notes, 'One file for each week', now - 5 * DAY, [
     ['you', 'Split lab.md into one file for each week.'],
     ['ai', 'There are 14 files now, named by the first day of the week. Links between the notes still work.'],
   ]);
@@ -205,9 +210,10 @@ export async function prepare({ dir = ownFolder(), live = true } = {}) {
     const sid = randomUUID(), dir = at('grok', 'sessions', encodeURIComponent(cwd), sid), model = GROK.currentModelId, end = start + turns.length * 2 * MIN;
     write(path.join(dir, 'updates.jsonl'), lines(turns.flatMap(([you, ai], i) => { const t = start + i * 4 * MIN; return [grokUser(sid, you, i, model, t), grokText(sid, ai, t + 2 * MIN), grokEnd(sid, model, { inputTokens: 24000, outputTokens: 3100 }, t + 2 * MIN)]; })));
     write(path.join(dir, 'summary.json'), JSON.stringify(grokSummary(sid, cwd, title, model, start, end, { head_branch: 'main', ...(repo && { git_root_dir: cwd, git_remotes: [`https://github.com/${repo}.git`] }) })));
+    return `grok:${sid}`;
   };
   gr(csv, 'Faster import for big files', now - 5.2 * HOUR, [['The import takes 40 seconds for a file with a million rows. Make it faster.', 'It now takes 4 seconds. The importer read the file twice and copied every row. Now it reads once and hands the rows on as they come.\n\nDo your files get bigger than that? Then I’d measure it with 5 million rows as well.']]);
-  gr(notes, 'Find the calibration notes', now - 6.2 * DAY, [['Where did I write down the calibration of the second sensor?', 'In `lab.md`, under October 9. The slope is 2.31 mV/kPa, and you noted that the zero point moves when the sensor gets warm.']], 'sample/notes');
+  const find = gr(notes, 'Find the calibration notes', now - 6.2 * DAY, [['Where did I write down the calibration of the second sensor?', 'In `lab.md`, under October 9. The slope is 2.31 mV/kPa, and you noted that the zero point moves when the sensor gets warm.']], 'sample/notes');
 
   // Exports from the websites
   const gpt = (title, start, turns, more) => {
@@ -271,14 +277,32 @@ export async function prepare({ dir = ownFolder(), live = true } = {}) {
 
   // Group chats, usage and projects go straight into the app's own database.
   const { q, kvSet } = await import('../server/db.mjs');
-  const add = q('INSERT INTO usage (id, provider, source, chat_id, model, ts, input, cached, output) VALUES (?, ?, ?, NULL, ?, ?, ?, ?, ?)');
+  // Most of it belongs to a chat, so the weekly review can say which project it went to.
+  const n = null, spent = { claude: [n, ring.id, ring.id, n, n, battery.id, battery.id, battery.id, rename.id, rename.id, minutes.id, n, tests.id, working.id], chatgpt: [n, n, n, n, n, firmware, firmware, firmware, weeks, n, n, retry, retry, retry], grok: [n, n, n, n, n, find, find, find, n, n, n, n, n, n] };
+  const add = q('INSERT INTO usage (id, provider, source, chat_id, model, ts, input, cached, output) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)');
   const shape = { claude: [52, 80, 61, 0, 24, 95, 120, 74, 66, 12, 31, 88, 104, 57], chatgpt: [20, 31, 0, 12, 0, 44, 38, 52, 29, 0, 18, 40, 27, 22], gemini: [11, 0, 16, 9, 0, 21, 14, 30, 12, 6, 0, 25, 19, 9], grok: [0, 0, 7, 12, 0, 9, 22, 15, 0, 8, 13, 17, 6, 11] };
   const noon = new Date(); noon.setHours(0, 5, 0, 0);
-  for (const [p, days] of Object.entries(shape)) days.forEach((k, i) => { if (k) add.run(`sample:${p}:${i}`, p, { claude: 'claude-code', chatgpt: 'codex', gemini: 'group-chat', grok: 'grok' }[p], { claude: 'claude-opus-9-6', chatgpt: 'gpt-9.6', gemini: 'gemini-9-neon-high', grok: 'grok-9.6' }[p], noon.getTime() - (13 - i) * DAY, k * 900, k * 2000, k * 100); });
+  for (const [p, days] of Object.entries(shape)) days.forEach((k, i) => { if (k) add.run(`sample:${p}:${i}`, p, { claude: 'claude-code', chatgpt: 'codex', gemini: 'group-chat', grok: 'grok' }[p], spent[p]?.[i] || null, { claude: 'claude-opus-9-6', chatgpt: 'gpt-9.6', gemini: 'gemini-9-neon-high', grok: 'grok-9.6' }[p], noon.getTime() - (13 - i) * DAY, k * 900, k * 2000, k * 100); });
+
+  // The highest of each limit on the days before, for the weekly review. Once, Claude's five hours were used up.
+  const peak = q('INSERT INTO peaks (provider, key, day, resets_at, label, used, at) VALUES (?, ?, ?, ?, ?, ?, ?)'), dayKey = (t) => { const d = new Date(t); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
+  for (const [p, key, label, len, highs] of [['claude', 'five_hour', '5-hour', 5 * HOUR, [42, 71, 100, 55, 63, 48, 77, 38]], ['claude', 'seven_day', 'Weekly', 7 * DAY, [12, 24, 41, 52, 60, 66, 73, 9]], ['chatgpt', 'codex:300', '5-hour', 5 * HOUR, [28, 0, 46, 35, 0, 64, 51, 22]]]) highs.forEach((used, i) => { const t = noon.getTime() - (i + 1) * DAY + 14 * HOUR; if (used) peak.run(p, key, dayKey(t), t + len / 3, label, used, t); });
 
   const project = (name, folder, repo, cf = []) => { const id = randomUUID(); q('INSERT INTO projects (id, name, path, repo, cf_account, cf_kind, cf_name, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)').run(id, name, folder, repo, cf[0] || null, cf[1] || null, cf[2] || null, now); return id; };
   const loggerId = project('Sensor logger', logger, 'sample/sensor-logger');
   project('Robotics site', site, 'sample/robotics-site', ['acc1', 'pages', 'robotics-site']);
+
+  // Two classes and a lab. Their chats follow from a project, a folder or a word in the title.
+  const day = (n, h = 23, m = 59) => { const d = new Date(now); return new Date(d.getFullYear(), d.getMonth(), d.getDate() + n, h, m).getTime(); }, year = new Date(now), term = `${year.getMonth() < 5 ? 'Spring' : year.getMonth() < 8 ? 'Summer' : 'Fall'} ${year.getFullYear()}`;
+  const course = (kind, name, code, color, note, words, projects, folders, calendars, dates) => {
+    const id = randomUUID();
+    q('INSERT INTO courses (id, kind, name, code, term, note, words, projects, places, calendars, color, archived, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?)').run(id, kind, name, code, term, note, JSON.stringify(words), JSON.stringify(projects), JSON.stringify(folders.map((p) => ({ kind: 'folder', path: p, name: path.basename(p) }))), JSON.stringify(calendars), color, now - 40 * DAY, now);
+    for (const [title, at, done] of dates) q('INSERT INTO course_dates (id, course, title, at, done) VALUES (?, ?, ?, ?, ?)').run(randomUUID(), id, title, at, done ? 1 : 0);
+    return id;
+  };
+  course('class', 'Thermodynamics', 'ME 230', 'orange', 'Closed book. One page of notes on both sides is allowed.', ['thermodynamics', 'entropy', 'heat exchangers'], [], [], [], [['Problem set 7', day(-1), 1], ['Problem set 8', day(3)], ['Midterm', day(9, 10, 0)]]);
+  course('class', 'Statistics for engineers', 'STAT 210', 'blue', '', ['statistics', 'confidence interval'], [], [csv], [], [['Quiz on intervals', day(1, 9, 30)], ['Project proposal', day(12)]]);
+  course('lab', 'Wearable sensor lab', '', 'green', 'Lab meeting every Tuesday. Bring the latest plots.', ['sweat', 'wearable', 'lab meeting'], [loggerId], [notes], [], [['Order new pressure sensors', day(-2)], ['Slides for the lab meeting', day(4, 14, 0)], ['Draft of the poster', day(16)]]);
 
   const seats = [{ provider: 'claude', role: 'planner', roleName: '', instructions: '', model: '', level: '' }, { provider: 'chatgpt', role: 'builder', roleName: '', instructions: '', model: '', level: '' }, { provider: 'gemini', role: 'critic', roleName: '', instructions: '', model: '', level: '' }];
   const room = (title, start, projectId, messages) => {
@@ -308,7 +332,7 @@ export async function prepare({ dir = ownFolder(), live = true } = {}) {
   kvSet('sample-room', roomId);
   const gptChat = (title) => { const c = gpts.find((x) => x.title === title); return [`chatgpt-export:${c.id}`, c.current_node, c.mapping[c.current_node].message.content.parts[0]]; }, claudeChat = (title) => [`claude-export:${claudes.find((x) => x.name === title).uuid}`];
   const last = q('SELECT id, text FROM room_messages WHERE room_id = ? ORDER BY id DESC LIMIT 1').get(roomId);
-  things(q, now, { battery, buffer, minutes, beam: gptChat('Compare beam cross-sections'), statistics: gptChat('Practice questions for statistics'), workshop: gptChat('Plan for the soldering workshop'), abstract: claudeChat('Shorter abstract for the poster'), methods: claudeChat('Outline for the methods chapter') }, [`room:${roomId}`, last.id, last.text]);
+  things(q, now, { battery: battery.chat, buffer: ring.chat, minutes: minutes.chat, beam: gptChat('Compare beam cross-sections'), statistics: gptChat('Practice questions for statistics'), workshop: gptChat('Plan for the soldering workshop'), abstract: claudeChat('Shorter abstract for the poster'), methods: claudeChat('Outline for the methods chapter') }, [`room:${roomId}`, last.id, last.text]);
 
   // The queue: one is done, and three wait for hours that begin a little later, so the sample stays as it is. Then the saved tasks: one with a blank and a follow-up, and one that looks after a folder.
   const from = (h) => { const d = new Date(now + h * HOUR); return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`; }, anyone = { pick: 'most', projectId: null, places: [], contextChats: [] };

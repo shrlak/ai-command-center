@@ -4,12 +4,14 @@ import path from 'node:path';
 import { randomUUID } from 'node:crypto';
 import * as again from './again.mjs';
 import * as attach from './attach.mjs';
+import * as backup from './backup.mjs';
 import * as appUpdate from './app-update.mjs';
 import * as cards from './cards.mjs';
 import { changes } from './changes.mjs';
 import { bibFor, sourcesOf } from './cites.mjs';
 import { inUse, providerBin } from './cli.mjs';
 import { DATA_DIR, IMPORT_DIR, MAY, MEMBERS, PROVIDERS, publicSettings, saveSettings, settings } from './config.mjs';
+import * as courses from './courses.mjs';
 import { cancelDuet, connectDuet, duetChats, duetSync, forgetDuet, quietDuet, renewDuet, startDuet, thisIsDuet } from './duet.mjs';
 import { q } from './db.mjs';
 import { listens } from './ears.mjs';
@@ -38,6 +40,7 @@ import * as saved from './saved.mjs';
 import { allowFolder, wantCloud } from './sources/claude-cloud.mjs';
 import { oldLinks } from './sources/claude-code.mjs';
 import { oldRepos } from './sources/codex.mjs';
+import * as library from './library.mjs';
 import { downloads, lookingState, setLooking } from './sources/downloads.mjs';
 import { have, importFile, importHistory, importing, openLinks, remember, result } from './sources/imports.mjs';
 import * as schedule from './schedule.mjs';
@@ -48,6 +51,7 @@ import { systemHistory, systemName, systemNow } from './system.mjs';
 import { asText, find as messageOf, listStars, must, withMarks } from './things.mjs';
 import { TIMES, startTidy, tidyState, undoTidy } from './tidy.mjs';
 import { today } from './today.mjs';
+import { week, weekText } from './week.mjs';
 import { startToolUpdates, tools, updateTool, updateTools } from './updates.mjs';
 
 const DEMO = !!process.env.ACC_DEMO;
@@ -111,6 +115,7 @@ function applySettings(b) {
   if (b.notify) {
     patch.notify = Object.fromEntries(['on', 'replies', 'questions', 'limits', 'github', 'tasks', 'text'].filter((k) => b.notify[k] !== undefined).map((k) => [k, !!b.notify[k]]));
     const time = (t) => typeof t === 'string' && /^([01]\d|2[0-3]):[0-5]\d$/.test(t);
+    if (b.notify.weekly !== undefined) { need(b.notify.weekly === '' || /^(sun|mon|tue|wed|thu|fri|sat) ([01]\d|2[0-3]):[0-5]\d$/.test(b.notify.weekly), 'Pick a day and a time.'); patch.notify.weekly = b.notify.weekly; }
     if (b.notify.daily !== undefined) { need(b.notify.daily === '' || time(b.notify.daily), 'Enter a time.'); patch.notify.daily = b.notify.daily; }
     if (b.notify.quiet !== undefined) {
       need(Array.isArray(b.notify.quiet) && b.notify.quiet.length <= 30, 'Those quiet hours can’t be saved.');
@@ -122,6 +127,12 @@ function applySettings(b) {
     }
   }
   if (b.updates?.auto !== undefined) patch.updates = { auto: !!b.updates.auto };
+  if (b.backup) {
+    const { folder, every } = b.backup;
+    need(every === undefined || [0, 1, 7].includes(every), 'Pick never, daily or weekly.');
+    need(folder === undefined || folder === '' || (typeof folder === 'string' && path.isAbsolute(folder) && places.isDir(folder)), 'That folder can’t be found.');
+    patch.backup = { ...(every !== undefined && { every }), ...(folder !== undefined && { folder }) };
+  }
   saveSettings(patch);
   if ('githubToken' in patch || 'cloudflareToken' in patch) { places.forget(); projects.forget(); }
   emit('settings');
@@ -259,6 +270,24 @@ const routes = {
   // “Continue now” and “Don't continue”, for a group or a chat that stopped at a limit.
   'POST /api/again/now': ({ body }) => { again.goOn(String(body.kind), String(body.id)); return {}; },
   'POST /api/again/stop': ({ body }) => { again.cancel(String(body.kind), String(body.id)); return {}; },
+  // Course pages. What isn't mentioned in a change stays as it is.
+  'GET /api/courses': () => courses.courses(),
+  'GET /api/course': ({ query: s }) => { const c = courses.course(String(s.id), { search: s.search?.trim(), status: s.status, limit: Math.min(20_000, +s.limit || 60), offset: +s.offset || 0 }); for (const x of [...c.chats, ...c.suggested]) if (x.source) { x.again = again.waitingFor('chat', x.id); if (listens(x.id)) x.linked = true; } return c; },
+  'POST /api/courses': ({ body }) => courses.saveCourse(body),
+  'POST /api/courses/chat': ({ body }) => courses.decide(body),
+  'POST /api/courses/date': ({ body }) => courses.saveDate(body),
+  'POST /api/courses/date/delete': ({ body }) => courses.deleteDate(body.id),
+  'POST /api/courses/archive': ({ body }) => courses.archive(body.id, body.on === true),
+  'POST /api/courses/delete': ({ body }) => courses.deleteCourse(body.id),
+  'POST /api/courses/restore': ({ body }) => courses.restoreCourse(body),
+  'GET /api/library': ({ query: s }) => library.library({ search: s.search, provider: s.provider, kind: s.kind, project: s.project, course: s.course, type: s.type, limit: Math.min(1000, +s.limit || 60), offset: +s.offset || 0 }),
+  'POST /api/library/check': ({ body }) => library.check(body.paths),
+  'GET /api/week': ({ query }) => week(query.start === undefined ? undefined : +query.start),
+  'GET /api/week/text': ({ query }) => weekText(query.start === undefined ? undefined : +query.start),
+  // A backup comes in like an import: its file is the body.
+  'GET /api/backup': () => backup.backups(),
+  'POST /api/backup/make': ({ body }) => backup.make({ files: body.files !== false }),
+  'POST /api/backup/restore': ({ body }) => { need(!backup.running() && !importing(), 'Something else is coming in right now. Wait until that’s done.'); return backup.restore(String(body.token), applySettings); },
   'GET /api/usage': ({ query }) => usage(Math.max(7, Math.min(90, +query.days || 14))),
   'POST /api/projects': ({ body }) => projects.save(body, need),
   'POST /api/project/delete': ({ body }) => projects.remove(String(body.id)),
@@ -321,6 +350,7 @@ export function createServer(port) {
       if (req.method !== 'GET' && req.headers['x-command-center'] !== '1') return json(403, { error: 'Not allowed' });
       if (url.pathname === '/api/events') { res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-store', connection: 'keep-alive' }); res.write(': hello\n\n'); return subscribe(res, url.searchParams.get('view') === 'widget' ? 'widget' : 'main'); }
       if (req.method === 'POST' && url.pathname === '/api/import') return json(200, await receiveImport(req));
+      if (req.method === 'POST' && url.pathname === '/api/backup/read') return json(200, await backup.read(req));
       if (req.method === 'POST' && url.pathname === '/api/attach') return json(200, await attach.receive(req, decodeURIComponent(req.headers['x-file-name'] || 'file')));
       if (req.method === 'GET' && url.pathname === '/api/attachment') return sendPicture(res, attach.picture(url.searchParams.get('path')));
       const handler = routes[`${req.method} ${url.pathname}`];
@@ -351,11 +381,12 @@ const busy = () => go.working() || rooms.listRooms().some((r) => r.status === 'r
 export const restartToUpdate = (on) => appUpdate.restart(busy, on).catch((e) => console.error(e));
 /** Nobody is asked first, so an import isn't cut off either. And what goes on by itself once a limit has reset comes first: after an
  *  update macOS may ask for folder access again, and with nobody there to answer, that would hold it up. */
-export const updateWhileAway = (who) => appUpdate.whileAway(who, () => busy() || importing() || again.waiting().some(mayRun) || queue.busy()).catch((e) => console.error(e));
+export const updateWhileAway = (who) => appUpdate.whileAway(who, () => busy() || importing() || backup.running() || again.waiting().some(mayRun) || queue.busy()).catch((e) => console.error(e));
 export const { pendingInstall } = appUpdate;
 
 export function startBackground() {
   limits.mendStatusLine(); startLive(); startRepos(oldRepos, oldLinks).catch((e) => console.error(e)); again.startAgain(); mail.startMailbox(); startSite(); startDuet(); startNotices(); reminders.startReminders(); startTidy(); schedule.startSchedule(); queue.startQueue(); saved.startSaved(); startFolders(); startToolUpdates(toolChanged); appUpdate.startAppUpdates();
+  library.startLibrary(); backup.startBackup();
   setTimeout(() => tidyCopies().catch((e) => console.error(e)), 10 * 60_000).unref();
   // Leaving properly also stops the tools that are still working.
   for (const s of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.on(s, () => process.exit(0));

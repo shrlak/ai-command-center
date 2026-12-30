@@ -114,6 +114,26 @@ for (const [table, columns] of Object.entries(LATER)) {
   for (const [name, type] of Object.entries(columns)) if (!has.has(name)) db.exec(`ALTER TABLE ${table} ADD COLUMN ${name} ${type}`);
 }
 db.exec('CREATE INDEX IF NOT EXISTS chats_place ON chats(cwd, repo, project_key)');
+// Course pages, the file library and the weekly review.
+// courses: words, projects, places, calendars: lists as JSON. course_chats: chat: a chat or a group, how: “added”, or “no” if it doesn't belong there. library: chat or room, the other one is empty. there: null as long as nobody looked.
+// library_seen: chats and groups (“room:<id>”) that were looked through for files, at: as they were then, marks: how far their records were read. peaks: the highest reading of each limit window on each day, kept for a year.
+db.exec(`
+CREATE TABLE IF NOT EXISTS courses (
+  id TEXT PRIMARY KEY, kind TEXT NOT NULL, name TEXT NOT NULL, code TEXT NOT NULL DEFAULT '', term TEXT NOT NULL DEFAULT '', note TEXT NOT NULL DEFAULT '', words TEXT NOT NULL DEFAULT '[]',
+  projects TEXT NOT NULL DEFAULT '[]', places TEXT NOT NULL DEFAULT '[]', calendars TEXT NOT NULL DEFAULT '[]', color TEXT NOT NULL DEFAULT '', archived INTEGER NOT NULL DEFAULT 0, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS course_chats (course TEXT NOT NULL, chat TEXT NOT NULL, how TEXT NOT NULL, PRIMARY KEY (course, chat)) WITHOUT ROWID;
+CREATE TABLE IF NOT EXISTS course_dates (id TEXT PRIMARY KEY, course TEXT NOT NULL, title TEXT NOT NULL, at INTEGER NOT NULL, done INTEGER NOT NULL DEFAULT 0);
+CREATE INDEX IF NOT EXISTS course_dates_order ON course_dates(course, at);
+CREATE TABLE IF NOT EXISTS library (
+  path TEXT NOT NULL, chat TEXT NOT NULL DEFAULT '', room TEXT NOT NULL DEFAULT '', provider TEXT NOT NULL, name TEXT NOT NULL, folder TEXT NOT NULL, kind TEXT NOT NULL, at INTEGER NOT NULL, there INTEGER, size INTEGER,
+  PRIMARY KEY (path, chat, room)
+);
+CREATE INDEX IF NOT EXISTS library_at ON library(at);
+CREATE INDEX IF NOT EXISTS library_from ON library(chat, room);
+CREATE TABLE IF NOT EXISTS library_seen (id TEXT PRIMARY KEY, at INTEGER NOT NULL, marks TEXT);
+CREATE TABLE IF NOT EXISTS peaks (provider TEXT NOT NULL, key TEXT NOT NULL, day TEXT NOT NULL, resets_at INTEGER NOT NULL, label TEXT, used REAL NOT NULL, at INTEGER NOT NULL, PRIMARY KEY (provider, key, day, resets_at)) WITHOUT ROWID;
+`);
 
 const cache = new Map();
 /** Prepared statement, cached by its SQL. */

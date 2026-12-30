@@ -86,7 +86,7 @@ test('the AI runs out: the same group goes on with another one, without a word i
   assert.notEqual(x.provider, best); const r = rooms.getRoom(x.room); assert.deepEqual(r.messages.map((m) => `${m.author}:${m.status}`), ['you:done', `${x.provider}:done`]); assert.deepEqual([r.seats.map((s) => s.provider), r.lead, r.again], [[x.provider], x.provider, null]);
   // Everybody is out: it waits, and goes on after the first reset.
   await world(Object.fromEntries(ALL.map((p) => [p, { out: p === 'gemini' ? back : back + HOUR }]))); const two = await line('Then the seals'); await new Promise((f) => setTimeout(f, 300));
-  let s = await now(); assert.equal(s.state, 'limit'); assert.ok(Math.abs(s.at - back) < 61_000); assert.equal((await item(two)).state, 'waiting'); assert.equal((await a.get('live')).awake, null);
+  let s = await now(); assert.equal(s.state, 'limit'); assert.ok(Math.abs(s.at - back) < 61_000); assert.equal((await item(two)).state, 'waiting'); assert.equal((await a.get('live')).awake, 'soon', 'the reset is only hours away');
   await world(); assert.equal((await settled(two)).error, null);
 });
 

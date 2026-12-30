@@ -24,12 +24,16 @@ const json = (s) => { if (s && typeof s === 'object') return s; try { return JSO
 const array = (v) => { const a = json(v); return Array.isArray(a) ? a : []; };
 const split = (s) => { const l = String(s ?? '').split('\n').map((x) => x.replace(/\r$/, '')); if (l.at(-1) === '') l.pop(); return l; };
 
+/** Only which files, and when: for the library, which has no use for the lines. */
+let light = false;
+
 // ---- Lines ----
 // A part of a change: from: the line of the new file it starts at, if that's known. near: the function it's in. lines: each with its sign in front.
 const all = (sign, text) => ({ from: 1, lines: split(text).map((l) => sign + l) });
 const AROUND = 3;
 /** What's different between two texts, with a few lines around it. from: where the texts start in the file, or null if nobody knows. */
 export function diff(a, b, from = null) {
+  if (light) return a === b ? [] : [{ from, lines: ['+'] }];
   const A = split(a), B = split(b); let top = 0, end = 0;
   while (top < A.length && top < B.length && A[top] === B[top]) top++;
   while (end < A.length - top && end < B.length - top && A.at(-1 - end) === B.at(-1 - end)) end++;
@@ -236,19 +240,19 @@ const READ = {
 READ.cowork = { ...READ['claude-code'], files: (c) => helpers(rows(coworkRoot(), "instr(path, ?) > 0 AND substr(path, -6) = '.jsonl'", `/local_${c.native_id}/`)) };
 
 /** Hands on every whole line from a place on, and returns where the last one ended. A half-written one waits for the next time. */
-async function lines(file, from, each) {
+async function lines(file, from, each, { longest = LONGEST, rest = breathe } = {}) {
   const src = fs.createReadStream(file, { start: from, highWaterMark: 1 << 20 }), stream = file.endsWith('.zst') ? pipeline(src, zlib.createZstdDecompress(), () => {}) : src;
   let held = [], size = 0, at = from;
   for await (const b of stream) {
     let start = 0, i;
     while ((i = b.indexOf(10, start)) >= 0) {
       size += i - start;
-      if (size && size <= LONGEST) each(Buffer.concat([...held, b.subarray(start, i)]).toString('utf8'));
+      if (size && size <= longest) each(Buffer.concat([...held, b.subarray(start, i)]).toString('utf8'));
       at += size + 1; held = []; size = 0; start = i + 1;
     }
     size += b.length - start;
-    if (size > LONGEST) held = []; else if (start < b.length) held.push(b.subarray(start));
-    await breathe();
+    if (size > longest) held = []; else if (start < b.length) held.push(b.subarray(start));
+    await rest();
   }
   return at;
 }
@@ -278,6 +282,27 @@ async function alone(c) {
   const before = reading.get(c.id), now = (async () => { await before?.catch(() => {}); return read(c); })();
   reading.set(c.id, now);
   try { return await now; } catch (e) { if (e.code !== 'ENOENT') throw e; return null; } finally { if (reading.get(c.id) === now) reading.delete(c.id); }
+}
+
+/**
+ * For the library, which goes through all chats in the background: which files a chat made, changed or deleted, and when it last did. Nothing of it is kept here.
+ * marks: how far each record was read the last time, so that only what's new is read. rest: called between two pieces, so that nothing waits for this.
+ * Null if this chat has no record on this computer. all: it was read from the start, so what isn't in the answer isn't in the chat any more.
+ */
+export async function filesOf(c, marks = {}, rest = breathe) {
+  const r = READ[c.source], files = r && /^[\w-]+$/.test(c.native_id) ? r.files(c) : [];
+  if (!files.length) return null;
+  const s = fresh(c.cwd), next = {}, hosted = files[0][0].endsWith('.json'), whole = r.whole || hosted, take = (d) => { light = true; try { r.line(s, d); } finally { light = false; } };
+  const from = (f, stat) => (whole || f.endsWith('.zst') || !(marks[f] <= stat.size) ? 0 : marks[f]);
+  if (hosted && !edits(c.id)) return { files: [], marks: {}, all: true };
+  for (const [f, stat] of files) {
+    const start = from(f, stat), open = s.open.size;
+    const end = hosted ? await replay(c.native_id, c.cwd, take) ?? stat.size : start === stat.size ? start : await lines(f, start, (l) => { if (!r.wants(l, s)) return; const d = json(l); if (d) take(d); }, { longest: 4 * 1024 * 1024, rest });
+    // A step that's still open is read again next time, together with its answer.
+    next[f] = s.open.size > open ? start : end;
+  }
+  const list = [...s.files].map(([file, f]) => ({ path: file, kind: f.log.at(-1).kind === 'deleted' ? 'deleted' : f.log[0].kind === 'added' ? 'made' : 'changed', at: Math.max(0, ...f.log.map((x) => x.at || 0)) || null }));
+  return { files: list, marks: next, all: !files.some(([f, stat]) => from(f, stat)) };
 }
 
 // ---- The answer ----
