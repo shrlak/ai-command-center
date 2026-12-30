@@ -10,8 +10,10 @@ import { emit } from './events.mjs';
 import { extrasOf, extrasOn, readyExtras, skillsNamed } from './extras.mjs';
 import { readyOrWhy } from './limits.mjs';
 import { groupDone } from './notices.mjs';
+import { forgetMarks, marksOf } from './marks.mjs';
 import { choice, nextOf, noModel } from './models.mjs';
-import { addUsage, titleFrom } from './store.mjs';
+import { addUsage, titleFrom, titleOf } from './store.mjs';
+import { aboutOf, toCheck } from './things.mjs';
 
 export const ROLES = {
   planner: { name: 'Planner', text: 'Break the work into clear steps, define what done looks like, and keep the group moving toward it.' },
@@ -36,7 +38,7 @@ q("UPDATE room_messages SET status = 'stopped', activity = NULL WHERE status = '
 const projectRow = (id) => (id ? q('SELECT id, name, path, repo, cf_account, cf_kind, cf_name FROM projects WHERE id = ?').get(id) : null);
 /** Older groups only know their project. */
 const placesIn = (r) => { try { return r.places ? JSON.parse(r.places) : placesOf(projectRow(r.project_id)); } catch { return []; } };
-const row = (r) => r && { id: r.id, title: r.title, mode: r.mode || null, projectId: r.project_id, places: placesIn(r), seats: JSON.parse(r.seats), lead: r.lead, talking: live.get(r.id)?.plan?.type === 'discuss' && !live.get(r.id).finish, finishing: !!live.get(r.id)?.finish, contextChats: JSON.parse(r.context_chats), status: r.status, stage: r.stage, again: waitingFor('room', r.id), createdAt: r.created_at, updatedAt: r.updated_at };
+const row = (r) => r && { id: r.id, title: r.title, mode: r.mode || null, projectId: r.project_id, places: placesIn(r), seats: JSON.parse(r.seats), lead: r.lead, talking: live.get(r.id)?.plan?.type === 'discuss' && !live.get(r.id).finish, finishing: !!live.get(r.id)?.finish, contextChats: JSON.parse(r.context_chats), status: r.status, stage: r.stage, again: waitingFor('room', r.id), about: aboutOf(r), ...marksOf(`room:${r.id}`), createdAt: r.created_at, updatedAt: r.updated_at };
 /** What each AI does while it writes: message id → its steps so far. */
 const steps = new Map();
 /** The newest step of a group. */
@@ -53,7 +55,7 @@ export function getRoom(id) {
   const r = row(q('SELECT * FROM rooms WHERE id = ?').get(id));
   if (!r) return null;
   const p = projectRow(r.projectId);
-  const context = r.contextChats.map((c) => q('SELECT id, title, first_text, provider FROM chats WHERE id = ?').get(c)).filter(Boolean).map((c) => ({ id: c.id, title: c.title || c.first_text, provider: c.provider }));
+  const context = r.contextChats.map((c) => q('SELECT id, name, title, first_text, provider FROM chats WHERE id = ?').get(c)).filter(Boolean).map((c) => ({ id: c.id, title: titleOf(c), provider: c.provider }));
   return { ...r, project: p ? { id: p.id, name: p.name, path: p.path } : null, problems: trouble.get(id) || [], context, messages: q('SELECT * FROM room_messages WHERE room_id = ? ORDER BY id').all(id).map(msg) };
 }
 
@@ -70,8 +72,8 @@ function cleanSeats(seats) {
   return out;
 }
 
-/** one: a chat with a single AI. The next group starts with everyone from the last group all the same. */
-export function createRoom({ seats, lead, projectId, places, contextChats, text, one, mode }) {
+/** one: a chat with a single AI. The next group starts with everyone from the last group all the same. about: the answer it's to check, see second.mjs. */
+export function createRoom({ seats, lead, projectId, places, contextChats, text, one, mode, title, about }) {
   const clean = cleanSeats(seats), project = projectRow(projectId), where = places === undefined ? placesOf(project) : cleanPlaces(places);
   if (!String(text || '').trim()) throw new Error('Describe the work first.');
   const id = randomUUID();
@@ -79,8 +81,9 @@ export function createRoom({ seats, lead, projectId, places, contextChats, text,
   const last = leadOf(clean, lead);
   // The title is what you ask, not the passage you quote above it.
   q('INSERT INTO rooms (id, title, project_id, places, seats, rounds, lead, context_chats, status, created_at, updated_at) VALUES (?, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?)')
-    .run(id, titleFrom(text.replace(/^(?:>.*\n+)+(?=[^>\s])/, '').replace(/^\/[\w:.-]+\s+(?=\S)/, '')), project?.id || projectOf(where), JSON.stringify(where), JSON.stringify(clean), last, JSON.stringify((contextChats || []).slice(0, 5)), 'idle', now, now);
+    .run(id, title || titleFrom(text.replace(/^(?:>.*\n+)+(?=[^>\s])/, '').replace(/^\/[\w:.-]+\s+(?=\S)/, '')), project?.id || projectOf(where), JSON.stringify(where), JSON.stringify(clean), last, JSON.stringify((contextChats || []).slice(0, 5)), 'idle', now, now);
   if (mode === 'compare' && clean.length > 1) q("UPDATE rooms SET mode = 'compare' WHERE id = ?").run(id);
+  if (about) q('UPDATE rooms SET about = ? WHERE id = ?').run(JSON.stringify(about), id);
   if (!one) kvSet('last-seats', { seats: clean, lead: last });
   emit('rooms');
   say(id, text);
@@ -111,6 +114,7 @@ export function deleteRoom(id) {
   q('DELETE FROM room_messages WHERE room_id = ?').run(id);
   q('DELETE FROM rooms WHERE id = ?').run(id);
   q('DELETE FROM kv WHERE key LIKE ?').run(`told:%:${id}`);
+  forgetMarks(`room:${id}`);
   emit('rooms');
 }
 export function stop(id) { live.get(id)?.abort(); }
@@ -277,13 +281,14 @@ function open(id, ctl) {
   return ctl.opened.done;
 }
 
-/** You allow everything, and only one AI is at work: it may do what the work takes, right away. While several write at once they only read, so nobody's changes get in another's way. */
-const free = (room, step, alone) => (room.places.length > 0 || extrasOn()) && settings().may === 'all' && (step === 'final' || step === 'apply' || (step === 'reply' && !!alone));
+/** You allow everything, and only one AI is at work: it may do what the work takes, right away. While several write at once they only read, so nobody's changes get in another's way. Whoever gives a second opinion only ever reads. */
+const free = (room, step, alone) => !room.about && (room.places.length > 0 || extrasOn()) && settings().may === 'all' && (step === 'final' || step === 'apply' || (step === 'reply' && !!alone));
 
 /** Folders and repositories can be changed in any case, what's at Cloudflare only with commands. */
 const changeable = (room) => room.places.some((p) => p.kind !== 'cloudflare') || (room.places.length > 0 && settings().may === 'all');
 export function apply(id, provider) {
   const room = getRoom(id);
+  if (room?.about) throw new Error('A second opinion only reads. Ask for the change in the chat itself.');
   if (!room || !changeable(room)) throw new Error('This group chat has no folder to change. Add one in Details first.');
   if (!room.seats.some((s) => s.provider === provider)) throw new Error('That AI isn’t in this group.');
   if (MEMBERS[provider].talksOnly) throw new Error(`${MEMBERS[provider].name} can’t change files from here. Pick another AI.`);
@@ -362,7 +367,7 @@ ${log || '(nothing new)'}
 </conversation>
 
 ${ask}`;
-  const bg = background(room), talking = room.seats.length > 1 && (step === 'opening' || step === 'discussion'), lead = MEMBERS[room.lead];
+  const bg = [room.about && toCheck(room.id), background(room)].filter(Boolean).join('\n\n'), talking = room.seats.length > 1 && (step === 'opening' || step === 'discussion'), lead = MEMBERS[room.lead];
   // Without this they ask each other to do it now, and the talk goes on with nobody able to.
   const later = !talking ? '' : free(room, 'final') && !lead.talksOnly ? ` Nobody changes anything during the discussion, so don’t ask the others to. Once it’s over, ${room.lead === provider ? 'you carry' : `${lead.name} carries`} out what was agreed and check${room.lead === provider ? '' : 's'} it.` : ` Nobody changes anything during the discussion, so don’t ask the others to. ${me} decides afterwards whether the result is carried out.`;
   const cloud = opened.ready.some((r) => r.place.kind === 'cloudflare'), talksOnly = MEMBERS[provider].talksOnly;

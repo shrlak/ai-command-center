@@ -129,11 +129,28 @@ const WEB = [
   ['gemini', /sweat/i, () => 'I’d start with the patch. It has the largest test group of the three, so its numbers tell you the most.'],
 ];
 
+/** A second opinion, whatever the answer was. */
+const CHECKED = `**Mostly right.** The main point holds, and I’d rely on it.
+
+- **Right:** the reasoning and the order of the steps.
+- **Missing:** the answer doesn’t say when it stops being true. Name the limits before you use it in a report.
+- **To check:** the numbers. I can’t tell from here where they come from.
+
+I’m about 80% sure. This is the sample version, so take it as an example.`;
+/** Flashcards, with a sentence and a fence around them, because that's how AIs really answer. */
+const cards = (prompt) => {
+  const n = Number(/Write up to (\d+)/.exec(prompt)?.[1]) || 10, title = /<material title="([^"]*)"/.exec(prompt)?.[1] || 'this chat';
+  const all = [[`What is “${title}” about, in one sentence?`, 'Say it in your own words first, then compare it with the chat.'], ['Which quantity matters most here, and in which unit?', 'The one that everything else in the answer is worked out from. Write it with its SI unit.'], ['What does $\\sigma = \\frac{M c}{I}$ describe?', 'The bending stress $\\sigma$ at the distance $c$ from the middle, with the moment $M$ and the second moment of area $I$.'], ['What was assumed without being said?', 'Look for constant values, ideal behavior and small angles.'], ['When does the result stop being true?', 'When one of the assumptions no longer holds.'], ['What’s the typical mistake here?', 'Mixing up units, or using a formula outside its range.'], ['How would you check the result?', 'With a rough estimate, and with a second way to work it out.'], ['What would you look at next?', 'The step you couldn’t explain to someone else.']];
+  return `Here are your cards:\n\n\`\`\`json\n${JSON.stringify(all.slice(0, n).map(([front, back]) => ({ front, back })), null, 2)}\n\`\`\`\n\nGood luck!`;
+};
+
 /** In these steps the stand-ins change the sample file. */
 export const works = (prompt) => ['work', 'apply'].includes(stepOf(prompt));
 
 export function answer(id, prompt) {
   if (/Reply with exactly: ok/.test(prompt)) return 'ok';
+  if (/^Make flashcards for studying/.test(prompt)) return cards(prompt);
+  if (prompt.includes('<answer_to_check')) return CHECKED;
   const step = stepOf(prompt);
   const talk = prompt.split('<conversation>')[1] || '';
   if (!/pressure logger/i.test(talk)) {

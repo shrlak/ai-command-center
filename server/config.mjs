@@ -46,6 +46,7 @@ const DEFAULTS = {
   autoContinue: true, // what stopped at a plan's limit goes on by itself when the limit resets
   // What the Mac tells you about. text: with the words themselves, not just who wrote. quiet: [{ days: [0-6], from: '18:00', to: '21:30' }]
   notify: { on: true, replies: true, questions: true, limits: true, github: true, tasks: true, text: true, daily: '', quiet: [] },
+  tidy: 0, // after so many quiet days a chat goes to Done by itself. 0: never
   updates: { auto: true }, // new versions of this app and of the AIs' tools, by themselves
   binPaths: { claude: '', chatgpt: '', gemini: '', grok: '' },
   plans: {

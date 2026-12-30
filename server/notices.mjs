@@ -5,7 +5,7 @@ import { kvGet, kvSet } from './db.mjs';
 import { emit, listen } from './events.mjs';
 import { limitsFor } from './limit-store.mjs';
 import { github, githubNow, repos } from './places.mjs';
-import { asking, getChat, inView, listChats } from './store.mjs';
+import { asking, getChat, inView, listChats, nudged } from './store.mjs';
 
 const PACE = Number(process.env.ACC_PACE) || 1, MIN = 60_000;
 const clip = (s, n) => { s = String(s || '').replace(/```[\s\S]*?```/g, ' ').replace(/\[([^\]]+)\]\([^)]+\)/g, '$1').replace(/[*_`#>|]+/g, '').replace(/\s+/g, ' ').trim(); return s.length > n ? `${s.slice(0, n - 1).trimEnd()}…` : s; };
@@ -62,7 +62,7 @@ function lookAtChats() {
     const mark = ready(c);
     if (known.get(c.id) === mark) continue;
     known.set(c.id, mark);
-    if (now - (c.updatedAt || 0) > 10 * MIN || seen.has(c.id) || asking.has(c.id)) continue;
+    if (now - (c.updatedAt || 0) > 10 * MIN || seen.has(c.id) || asking.has(c.id) || nudged.has(c.id)) continue;
     notify('replies', { id: `chat:${c.id}`, ...said(c.title, `${nameOf(c)} answered`, c.lastText), to: chatLink(c.id) });
   }
 }

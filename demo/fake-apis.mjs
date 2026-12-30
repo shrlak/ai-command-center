@@ -2,6 +2,7 @@
 import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import http from 'node:http';
+import { BIBS } from './things.mjs';
 const { version } = JSON.parse(fs.readFileSync(new URL('../package.json', import.meta.url), 'utf8'));
 const ago = (h) => new Date(Date.now() - h * 3600_000).toISOString();
 const ok = (result) => ({ success: true, errors: [], result });
@@ -39,6 +40,8 @@ export const FILES = {};
 export const ASKED = [];
 /** How long the stand-ins take to answer. off: they don't answer at all, as without internet. */
 export const DELAY = { ms: 0, off: false };
+/** What doi.org was asked: { doi, headers }. */
+export const DOIS = [];
 /** The key of the sample, for GitHub and for Cloudflare. No real name looks like it, so a test can tell where it went. */
 export const KEY = 'sample-key-7f3a';
 export function startFakeApis(token = KEY) {
@@ -54,6 +57,7 @@ export function startFakeApis(token = KEY) {
       if (DELAY.off) return req.socket.destroy();
       if (DELAY.ms) await new Promise((r) => setTimeout(r, DELAY.ms));
       const p = new URL(req.url, 'http://x').pathname;
+      if (p.startsWith('/doi/')) { const doi = decodeURIComponent(p.slice(5)), bib = BIBS[doi]; DOIS.push({ doi, headers: req.headers }); res.writeHead(bib ? 200 : 404, { 'content-type': bib ? 'application/x-bibtex' : 'text/html' }); return res.end(bib || '<h1>DOI not found</h1>'); }
       // The app's own repository is public: it also answers someone who isn't signed in, but not a wrong token.
       const good = req.headers.authorization ? req.headers.authorization === `Bearer ${token}` : /^\/repos\/shrlak\/ai-command-center(\/releases\/|$)/.test(p);
       if (good && FILES[p] && req.headers.accept === 'application/octet-stream') { res.writeHead(302, { location: `http://127.0.0.1:${files.address().port}${p}` }); return res.end(); }
