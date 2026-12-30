@@ -15,7 +15,7 @@
   <key>NSHighResolutionCapable</key><true/>
   <key>NSSupportsAutomaticTermination</key><false/>
   <key>NSSupportsSuddenTermination</key><false/>
-  <key>NSCalendarsFullAccessUsageDescription</key><string>To stay quiet while you’re in class, at church or in a meeting.</string>
+  <key>NSCalendarsFullAccessUsageDescription</key><string>To stay quiet while you’re in class or in a meeting.</string>
   <key>NSServices</key><array><dict>
     <key>NSMenuItem</key><dict><key>default</key><string>Ask AI Command Center</string></dict>
     <key>NSMessage</key><string>ask</string>

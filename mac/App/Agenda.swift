@@ -130,11 +130,11 @@ import SwiftUI
     }
 
     // ---- For a hidden test run ----
-    private static let sample = [Cal(id: "church", name: "Church", home: "iCloud", color: .blue, mine: true), Cal(id: "school", name: "School", home: "iCloud", color: .orange, mine: true), Cal(id: "holidays", name: "Holidays", home: "Other", color: .green, mine: false)]
+    private static let sample = [Cal(id: "sports", name: "Sports", home: "iCloud", color: .blue, mine: true), Cal(id: "school", name: "School", home: "iCloud", color: .orange, mine: true), Cal(id: "holidays", name: "Holidays", home: "Other", color: .green, mine: false)]
     private static func sampleEvents(_ now: Date) -> [(cal: String, event: Event)] {
         let day = Calendar.current.startOfDay(for: now)
         func at(_ d: Double, _ h: Double) -> Date { day.addingTimeInterval((d * 24 + h) * 3600) }
-        return [("school", Event(id: "1", name: "Thermodynamics", from: at(0, 0), to: at(1, 1))), ("church", Event(id: "2", name: "Youth group", from: at(1, 18), to: at(1, 20))), ("school", Event(id: "3", name: "Lab", from: at(2, 9), to: at(2, 11.5))), ("church", Event(id: "4", name: "Service", from: at(3, 10), to: at(3, 11.5)))]
+        return [("school", Event(id: "1", name: "Thermodynamics", from: at(0, 0), to: at(1, 1))), ("sports", Event(id: "2", name: "Training", from: at(1, 18), to: at(1, 20))), ("school", Event(id: "3", name: "Lab", from: at(2, 9), to: at(2, 11.5))), ("sports", Event(id: "4", name: "Match", from: at(3, 10), to: at(3, 11.5)))]
     }
 }
 

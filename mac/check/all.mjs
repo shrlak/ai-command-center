@@ -363,7 +363,7 @@ check('new: the quick question picks an AI by itself', async (a) => {
   await a.until(async () => (await chats(a)).length + (await a.api('rooms')).length > n, 'the new chat', 20e3); await a.sees({ role: 'StaticText', value: 'How far is the Moon?' }); await a.key('escape', [], 'Quick question'); await a.misses({ role: 'Button', label: 'New question' });
 });
 check('new: quiet during calendar events', async (a) => {
-  await a.go('#/settings/notifications'); await a.press('Quiet during calendar events'); await a.sees({ text: /Church|School/ }); await quiet(a); await a.press('Quiet during calendar events'); await a.misses({ role: 'CheckBox', label: 'Church' });
+  await a.go('#/settings/notifications'); await a.press('Quiet during calendar events'); await a.sees({ text: /Sports|School/ }); await quiet(a); await a.press('Quiet during calendar events'); await a.misses({ role: 'CheckBox', label: 'Church' });
 });
 
 // ---- What the pages of 2.0 were tested for, too ----

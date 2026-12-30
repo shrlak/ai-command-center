@@ -35,7 +35,7 @@ struct NotifyPane: View {
     }
     private var quiet: some View {
         let all: [JSON] = n.quiet.list
-        return Inset("Quiet times", foot: "For classes, church or sleep. Nothing pops up then, and afterwards you get one summary.") {
+        return Inset("Quiet times", foot: "For classes, work or sleep. Nothing pops up then, and afterwards you get one summary.") {
             ForEach(Array(all.enumerated()), id: \.offset) { i, r in
                 if edit == i { QuietEdit(r, onSave: { v in var next = all.map(\.any); next[i] = v; put(next) { edit = nil } }, onClose: { edit = nil }) } else { row(i, r, all) }
             }

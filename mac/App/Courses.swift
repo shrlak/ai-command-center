@@ -200,7 +200,7 @@ struct EditCourse: View {
         Paper(title: course.has ? "Change the page" : "New page", wide: true) {
             Segments("Kind", $kind, Courses.kinds.map { Choice($0.id, $0.name) })
             Named("Name") { TextField("", text: $name, prompt: hint(kind == "lab" ? "Heart valve study" : "Fluid Mechanics")).field().onChange(of: name) { error = nil } }
-            HStack(alignment: .top, spacing: 14) { Named("Number") { TextField("", text: $code, prompt: hint("24-231")).field() }; Named("Term") { TextField("", text: $term, prompt: hint("Spring")).field() } }
+            HStack(alignment: .top, spacing: 14) { Named("Number") { TextField("", text: $code, prompt: hint("ME 231")).field() }; Named("Term") { TextField("", text: $term, prompt: hint("Spring")).field() } }
             Named("Words in chat titles") { TextField("", text: $words, prompt: hint("Reynolds, Bernoulli")).field() }
             Text("Chats and calendar events with the number or one of these words are found for this page. Put commas between them.").font(.system(size: 12.5)).quiet().fixedSize(horizontal: false, vertical: true)
             Named("Color") { HStack(spacing: 10) { ForEach(Tint.names, id: \.self) { c in Button { color = c } label: { Circle().fill(Tint.of(c)).frame(width: 24, height: 24).overlay { if c == color { Image(systemName: "checkmark").font(.system(size: 11, weight: .bold)).foregroundStyle(.white) } }.contentShape(Circle()) }.buttonStyle(.plain).accessibilityLabel(c.capitalized).accessibilityAddTraits(c == color ? .isSelected : []) } } }
