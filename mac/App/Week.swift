@@ -58,22 +58,23 @@ struct WeekView: View {
             let list = d.projects.list
             if list.isEmpty { Text("Nothing was counted in this week.").quiet() }
             ForEach(Array(list.prefix(10).enumerated()), id: \.offset) { _, p in
+                let share = (p.share.double ?? 0) * 100
                 VStack(alignment: .leading, spacing: 6) {
                     HStack(alignment: .firstTextBaseline) {
                         if p["id"].has { Button(p.name.str) { store.go(.projects, p["id"].str) }.buttonStyle(.plain).fontWeight(.semibold).lineLimit(1) } else { Text(p.name.has ? p.name.str : "Everything else").fontWeight(.semibold) }
-                        Spacer(); Text("\(Int((p.share.double ?? 0).rounded()))%").monospacedDigit()
+                        Spacer(); Text("\(Int(share.rounded()))%").monospacedDigit()
                     }
-                    Bar(ai: "mac", left: p.share.double ?? 0, height: 5)
+                    Bar(ai: "mac", left: share, height: 5)
                     Text([Words.plural(p.chats.int, "chat"), Words.plural(p.answers.int, "answer"), p.files.int > 0 ? Words.plural(p.files.int, "file") : ""].filter { !$0.isEmpty }.joined(separator: ", ")).font(.system(size: 12.5)).monospacedDigit().quiet()
-                    ForEach(p.top.list.prefix(2)) { c in Button { let id = c["id"].str; store.go(id.hasPrefix("room:") ? .group(String(id.dropFirst(5))) : .chat(id)) } label: { Text(c.title.str).lineLimit(1) }.buttonStyle(.wordy).font(.system(size: 12.5)) }
+                    ForEach(p.top.list.prefix(2)) { c in Button { let id = c["id"].str; store.go(c.kind.str == "group" ? .group(id) : .chat(id)) } label: { Text(c.title.str).lineLimit(1) }.buttonStyle(.wordy).font(.system(size: 12.5)) }
                 }.padding(.vertical, 5)
             }
         }
     }
     private func ais(_ d: JSON) -> some View {
         Card(title: "Your AIs") { ForEach(d.ais.list, id: \.provider.str) { a in
-            let ai = a.provider.str, high = a.highest
-            let words = [Words.plural(a.answers.int, "answer"), "\(Words.short(a.tokens.double ?? 0)) tokens", high.has ? "\(high.label.str) at most \(Int((high.used.double ?? 0).rounded()))% used" : "", a.full.int > 0 ? "limit reached \(a.full.int == 1 ? "once" : "\(a.full.int) times")" : ""].filter { !$0.isEmpty }.joined(separator: ", ")
+            let ai = a.provider.str, high = a.highest, mostly = a.projects[0]
+            let words = [Words.plural(a.answers.int, "answer"), "\(Words.short(a.tokens.double ?? 0)) tokens", high.has ? "\(high.label.str) at most \(Int((high.used.double ?? 0).rounded()))% used" : "", a.full.int > 0 ? "limit reached \(a.full.int == 1 ? "once" : "\(a.full.int) times")" : "", mostly["id"].has ? "mostly for “\(mostly.name.str)”" : ""].filter { !$0.isEmpty }.joined(separator: ", ")
             HStack(alignment: .top, spacing: 12) { Avatar(ai: ai, size: 34).accessibilityHidden(true); VStack(alignment: .leading, spacing: 2) { Text(Words.name(ai)).fontWeight(.semibold); Text(words).font(.system(size: 12.5)).monospacedDigit().quiet().fixedSize(horizontal: false, vertical: true) }; Spacer(minLength: 0) }.padding(.vertical, 5).accessibilityElement(children: .combine)
         } }
     }

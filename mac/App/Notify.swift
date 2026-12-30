@@ -20,7 +20,7 @@ struct NotifyPane: View {
                 Setting("Show notifications", "In the corner of your screen, also while this window is closed") { Switch("Show notifications", n.on.isTrue) { set("on", $0) } }
                 if n.on.isTrue { Setting("Try it", trial) { Button(busy ? "Sending" : "Send a test") { test() }.buttonStyle(.pill).disabled(busy) } }
             }
-            if n.on.isTrue { kinds; quiet; daily }
+            if n.on.isTrue { kinds; quiet; daily; weekly }
         }
     }
     private var trial: String {
@@ -60,6 +60,17 @@ struct NotifyPane: View {
                 if !at.isEmpty { Setting("Time") { SavedTime(label: "Time", value: at) { t in if !store.settings.notify.daily.str.isEmpty { store.set(["notify": ["daily": t]]) } } } }
             }
             HStack(spacing: 4) { Text("You can open it at any time:").quiet(); Button("Since yesterday") { store.go(.home, "today") }.buttonStyle(.wordy) }.font(.system(size: 13)).padding(.horizontal, 16)
+        }
+    }
+    /// "sun 18:00": the engine wants the day and the time in one.
+    private var weekly: some View {
+        let days = ["sun", "mon", "tue", "wed", "thu", "fri", "sat"], v = n.weekly.str.split(separator: " ").map(String.init), day = v.first ?? "sun", at = v.last ?? "18:00"
+        return VStack(alignment: .leading, spacing: 9) {
+            Inset("Weekly review") {
+                Setting("Send a review", "What your AIs did this week, and what for") { Switch("Send a weekly review", !v.isEmpty) { store.set(["notify": ["weekly": $0 ? "sun 18:00" : ""]]) } }
+                if !v.isEmpty { Setting("Day and time") { HStack(spacing: 8) { Pop("Day", day, Plan.week.map { (id: days[$0], name: Plan.name($0)) }) { store.set(["notify": ["weekly": "\($0) \(at)"]]) }; SavedTime(label: "Time", value: at) { t in if !store.settings.notify.weekly.str.isEmpty { store.set(["notify": ["weekly": "\(day) \(t)"]]) } } } } }
+            }
+            HStack(spacing: 4) { Text("You can open it at any time:").quiet(); Button("Your week") { store.go(.usage, "week") }.buttonStyle(.wordy) }.font(.system(size: 13)).padding(.horizontal, 16)
         }
     }
     /// “Mon, Wed and Fri, 6:00 PM to 9:00 PM”

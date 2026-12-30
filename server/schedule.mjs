@@ -51,7 +51,7 @@ export function addTask({ text, pick, seats, lead, places, projectId, contextCha
   return id;
 }
 /** Another time for the same work. */
-export function moveTask(id, when) { one(id); const w = whenOf(when); q('UPDATE schedule SET days = ?, time = ?, next_at = ?, paused = 0, missed_at = NULL, waits_from = NULL WHERE id = ?').run(w.days && JSON.stringify(w.days), w.time, w.next, String(id)); emit('schedule'); }
+export function moveTask(id, when) { one(id); const w = whenOf(when); q('UPDATE schedule SET days = ?, time = ?, next_at = ?, paused = 0, missed_at = NULL, waits_from = NULL, error = NULL WHERE id = ?').run(w.days && JSON.stringify(w.days), w.time, w.next, String(id)); emit('schedule'); }
 export function pauseTask(id, on) {
   const r = one(id), days = r.days && JSON.parse(r.days);
   q('UPDATE schedule SET paused = ?, next_at = ? WHERE id = ?').run(on ? 1 : 0, days ? nextTime({ days, time: r.time }) : r.next_at, r.id);
@@ -77,8 +77,9 @@ export function lookAtSchedule(now = Date.now()) {
     if (due) q('UPDATE schedule SET next_at = ? WHERE id = ?').run(days ? nextTime({ days, time: r.time }, now) : null, r.id);
     const link = { id: `task:${r.id}`, to: '#/groups/scheduled' };
     if (now - from > (due ? LATE : WAIT)) {
-      q('UPDATE schedule SET missed_at = ?, waits_from = NULL WHERE id = ?').run(from, r.id);
-      notify('tasks', { ...link, title: 'A scheduled task didn’t start', subtitle: r.title, body: due ? 'This Mac was asleep or off at that time. You can start it now.' : 'It waited 12 hours, and there still wasn’t enough left of your plan. You can start it now.' });
+      const why = due ? null : 'It waited 12 hours, and there still wasn’t enough left of your plan.';
+      q('UPDATE schedule SET missed_at = ?, waits_from = NULL, error = ? WHERE id = ?').run(from, why, r.id);
+      notify('tasks', { ...link, title: 'A scheduled task didn’t start', subtitle: r.title, body: `${why || 'This Mac was asleep or off at that time.'} You can start it now.` });
     } else if (waitFor(JSON.parse(r.setup))) {
       if (r.waits_from === from) continue;
       q('UPDATE schedule SET waits_from = ? WHERE id = ?').run(from, r.id);

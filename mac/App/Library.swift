@@ -15,13 +15,13 @@ struct FileRow: View {
     @State private var over = false
     private var url: URL { URL(filePath: f.path.str) }
     var body: some View {
-        let to = f.room.has ? Route.group(f.room.str) : f.chat.has ? Route.chat(f.chat.str) : nil, who = f.kind.str == "added" ? "Added by you" : "\(FileKind.words(f)) by \(Words.name(f.provider.str))", there = !gone && f.there != .bool(false)
+        let to = f.room.has ? Route.group(f.room["id"].str) : f.chat.has ? Route.chat(f.chat["id"].str) : nil, from = f.room.has ? f.room.title.str : f.chat.title.str, who = f.kind.str == "added" ? "Added by you" : "\(FileKind.words(f)) by \(Words.name(f.provider.str))", there = !gone && f.there != .bool(false)
         HStack(spacing: 12) {
             Image(nsImage: NSWorkspace.shared.icon(for: .init(filenameExtension: url.pathExtension) ?? .data)).resizable().frame(width: 30, height: 30).accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 1) { Text(f.name.str).fontWeight(.medium).lineLimit(1).truncationMode(.middle); Text([who, Words.folder(f.folder.str), there ? "" : "not there any more"].filter { !$0.isEmpty }.joined(separator: ", ")).font(.system(size: 12.5)).quiet().lineLimit(1) }
             Spacer(minLength: 6)
             if over { HStack(spacing: 4) {
-                if let to { Button { store.go(to) } label: { Image(systemName: "bubble.left") }.buttonStyle(Round(size: 28)).help(f.title.has ? "Open “\(f.title.str)”" : "Open the chat").accessibilityLabel("Open the chat") }
+                if let to { Button { store.go(to) } label: { Image(systemName: "bubble.left") }.buttonStyle(Round(size: 28)).help(from.isEmpty ? "Open the chat" : "Open “\(from)”").accessibilityLabel("Open the chat") }
                 if there { Button { NSWorkspace.shared.activateFileViewerSelecting([url]) } label: { Image(systemName: "folder") }.buttonStyle(Round(size: 28)).help("Show in Finder").accessibilityLabel("Show in Finder") }
             } } else { Clock(at: f.at.date) }
         }
@@ -77,6 +77,6 @@ struct LibraryPage: View {
     /// Asked only for the files on this page, because you're looking at them.
     private func check(_ files: [JSON]) async {
         guard !files.isEmpty, let r = try? await API.call("library/check", ["paths": files.map(\.path.str)]) else { return }
-        gone = Set(r.gone.list.map(\.str))
+        gone = Set(r.files.list.filter { $0.there == .bool(false) }.map(\.path.str))
     }
 }

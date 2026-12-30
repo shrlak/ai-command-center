@@ -122,7 +122,7 @@ const put = (c) => q(`INSERT INTO courses (id, kind, name, code, term, note, wor
 
 /** how: “added”, “no” (it doesn't belong there), or null: whatever follows from the projects. */
 export function decide({ id, chat, how }) {
-  const c = one(id), x = String(chat || '');
+  const c = one(id), x = String(chat || '').replace(/^room:/, '');
   if (how !== null && how !== 'added' && how !== 'no') throw new Error('Say whether the chat belongs to this page.');
   if (how && !q('SELECT 1 FROM chats WHERE id = ? UNION ALL SELECT 1 FROM rooms WHERE id = ?').get(x, x)) throw new Error('This chat no longer exists.');
   if (how) q('INSERT INTO course_chats (course, chat, how) VALUES (?, ?, ?) ON CONFLICT(course, chat) DO UPDATE SET how = excluded.how').run(c.id, x, how); else q('DELETE FROM course_chats WHERE course = ? AND chat = ?').run(c.id, x);

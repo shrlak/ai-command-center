@@ -115,7 +115,9 @@ private struct TaskRow: View {
     private var ais: [String] { Setup.ais(t.setup) }
     /// What comes next, or what went wrong.
     private var state: (text: String, warn: Bool) {
-        if let m = t.missedAt.date { return ("Didn’t start \(Plan.next(m)), because this Mac was asleep or off.", true) }
+        if let u = t.waits.until.date { return ("Was due \(Words.stamp(t.waits.since.date ?? .now)). It waits until there’s more left than you keep for yourself, at the latest \(Plan.next(u)).", false) }
+        if let m = t.missedAt.date, !t.error.has { return ("Didn’t start \(Plan.next(m)), because this Mac was asleep or off.", true) }
+        if t.missedAt.has { return ("Didn’t start. \(t.error.str)", true) }
         if t.error.has { return ("Couldn’t start: \(t.error.str)", true) }
         if t.paused.isTrue { return ("Paused", false) }
         if let n = t.nextAt.date { return ("Next \(Plan.next(n))", false) }

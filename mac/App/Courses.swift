@@ -36,9 +36,9 @@ struct CourseRows: View {
     }
     private func row(_ c: JSON) -> some View {
         let on = Courses.id(id) == "\(c["id"].any)", next = c.next
-        let line = next.has ? "\(next.title.str), \(next.at.date.map(Courses.due) ?? "")" : [c.code.str, Words.plural(c.chats.int, "chat")].filter { !$0.isEmpty }.joined(separator: ", ")
+        let line = next.has ? "\(next.title.str), \(next.at.date.map(Courses.due) ?? "")" : [c.code.str, Words.plural(c.counts.chats.int + c.counts.groups.int, "chat")].filter { !$0.isEmpty }.joined(separator: ", ")
         return Button { store.go(Courses.route(c["id"])) } label: {
-            HStack(spacing: 11) { CourseIcon(c: c, size: 38); VStack(alignment: .leading, spacing: 2) { Text(c.name.str).fontWeight(.semibold).lineLimit(1); Text(line).font(.system(size: 12.5)).quiet().lineLimit(1) }; Spacer(minLength: 0); if c.unread.int > 0 { Text("\(c.unread.int)").font(.system(size: 11, weight: .semibold)).monospacedDigit().foregroundStyle(.white).padding(.horizontal, 6).frame(minWidth: 19, minHeight: 19).background(Look.blue, in: Capsule()).accessibilityLabel("\(c.unread.int) new") } }
+            HStack(spacing: 11) { CourseIcon(c: c, size: 38); VStack(alignment: .leading, spacing: 2) { Text(c.name.str).fontWeight(.semibold).lineLimit(1); Text(line).font(.system(size: 12.5)).quiet().lineLimit(1) }; Spacer(minLength: 0); if c.counts.unread.int > 0 { Text("\(c.counts.unread.int)").font(.system(size: 11, weight: .semibold)).monospacedDigit().foregroundStyle(.white).padding(.horizontal, 6).frame(minWidth: 19, minHeight: 19).background(Look.blue, in: Capsule()).accessibilityLabel("\(c.counts.unread.int) new") } }
                 .opacity(c.archived.isTrue ? 0.6 : 1).padding(.horizontal, 12).padding(.vertical, 7).frame(maxWidth: .infinity, alignment: .leading)
         }.buttonStyle(RowStyle(chosen: on)).accessibilityAddTraits(on ? .isSelected : [])
     }
@@ -60,13 +60,13 @@ struct CourseView: View {
             else if let e = feed.error { Empty(icon: "exclamationmark.triangle", title: "This page can’t be shown", text: e) { Button("Try again") { Task { await feed.load() } }.buttonStyle(.pill) } }
             else { Waiting(rows: 4).padding(26).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading) }
         }
-        .task { await feed.follow(API.path("course", ["id": id])) }.task { await files.follow(API.path("library", ["course": id, "limit": "6"])) }
-        .task(id: feed.data?.words.str ?? "" + (feed.data?.calendars.list.map(\.str).joined() ?? "")) { look() }
+        .task { await feed.follow(API.path("course", ["id": id, "limit": "1000"])) }.task { await files.follow(API.path("library", ["course": id, "limit": "6"])) }
+        .task(id: [feed.data?.name ?? .null, feed.data?.code ?? .null, feed.data?.words ?? .null, feed.data?.calendars ?? .null]) { look() }
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in look() }
         .sheet(isPresented: $editing) { EditCourse(course: feed.data ?? .null) { _ in Task { await feed.load() } } }
         .sheet(isPresented: $picking) { PickChat(taken: (feed.data?.chats.list ?? []).map(\.id)) { c in chat(c["id"].str, "added") } }
     }
-    private func look() { guard let d = feed.data else { return }; events = Agenda.shared.find(words: [d.code.str, d.name.str] + d.words.str.split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces) }, in: d.calendars.list.map(\.str)) }
+    private func look() { guard let d = feed.data else { return }; events = Agenda.shared.find(words: [d.code.str, d.name.str] + d.words.list.map(\.str), in: d.calendars.list.map(\.str)) }
     private func chat(_ c: String, _ how: Any) { store.call("courses/chat", ["id": Courses.number(id), "chat": c, "how": how]) }
 
     private func page(_ d: JSON) -> some View {
@@ -115,18 +115,19 @@ struct CourseView: View {
     }
     private func suggested(_ list: [JSON]) -> some View {
         Inset("Do these belong here?") { ForEach(list.prefix(6)) { c in
-            let key = c["id"].str
+            let group = c.kind.str == "group", key = c["id"].str
             HStack(spacing: 10) {
-                Avatar(ai: Words.face(c), size: 24); Text(c.title.str).lineLimit(1); Spacer(minLength: 6)
+                if group { GroupAvatar(ais: Rooms.ais(c), size: 24) } else { Avatar(ai: Words.face(c), size: 24) }
+                VStack(alignment: .leading, spacing: 1) { Text(c.title.str).lineLimit(1); if c.why.has { Text(c.why.str).font(.system(size: 12)).quiet().lineLimit(1) } }; Spacer(minLength: 6)
                 Button("Add") { chat(key, "added") }.buttonStyle(.pill); Button { chat(key, "no") } label: { Image(systemName: "xmark") }.buttonStyle(Round(size: 28)).help("Doesn’t belong here").accessibilityLabel("Doesn’t belong here")
             }.padding(.horizontal, 16).frame(minHeight: 44)
         } }
     }
     private func linked(_ d: JSON) -> some View {
-        let p = store.s.projects.list.filter { x in d.projects.list.contains(x["id"]) }, places = d.places.list
+        let p = d.projects.list, places = d.places.list
         return Inset("Belongs to this page", foot: "New chats from here can open these, and chats in them stand on this page by themselves.") {
             if p.isEmpty, places.isEmpty { HStack { Text("No project, folder or repository yet.").quiet(); Spacer(); Button("Choose") { editing = true }.buttonStyle(.pill) }.padding(.horizontal, 16).frame(minHeight: 46) }
-            else { Wrap(gap: 6) { ForEach(p) { x in Button { store.go(.projects, x["id"].str) } label: { Label(x.name.str, systemImage: "folder").labelStyle(Tight()) }.buttonStyle(.pill) }; ForEach(places, id: \.name.str) { x in Text(x.name.str).font(.system(size: 13)).padding(.horizontal, 12).frame(height: 30).background(Look.fill, in: Capsule()) } }.padding(14) }
+            else { Wrap(gap: 6) { ForEach(p) { x in Button { store.go(.projects, x["id"].str) } label: { Label(x.name.str, systemImage: "folder").labelStyle(Tight()) }.buttonStyle(.pill) }; ForEach(places, id: \.self) { x in HStack(spacing: 6) { PlaceIcon(x, size: 16); Text(x.name.str) }.font(.system(size: 13)).padding(.horizontal, 12).frame(height: 30).background(Look.fill, in: Capsule()).opacity(x.there == .bool(false) ? 0.5 : 1).help(x.there == .bool(false) ? "This folder isn’t there any more" : x.path.string ?? x.name.str) } }.padding(14) }
         }
     }
 }
@@ -208,7 +209,7 @@ struct EditCourse: View {
             if let error { ErrorText(error) }
         } foot: { Buttons(action: "Save") { await save() } }
         .sheet(isPresented: $opening) { PlacesSheet(places: places) { places = $0 } }
-        .onAppear { guard course.has else { return }; kind = course.kind.str; name = course.name.str; code = course.code.str; term = course.term.str; words = course.words.str; color = course.color.string ?? "blue"; projects = course.projects.list; places = course.places.list; calendars = Set(course.calendars.list.map(\.str)) }
+        .onAppear { guard course.has else { return }; kind = course.kind.str; name = course.name.str; code = course.code.str; term = course.term.str; words = course.words.list.map(\.str).joined(separator: ", "); color = course.color.string ?? "blue"; projects = course.projects.list.map { $0["id"] }; places = course.places.list; calendars = Set(course.calendars.list.map(\.str)) }
     }
     private func save() async {
         let n = name.trimmingCharacters(in: .whitespaces); guard !n.isEmpty else { error = "Give the page a name."; return }
