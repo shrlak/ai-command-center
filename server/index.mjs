@@ -280,7 +280,7 @@ const routes = {
   'POST /api/courses/archive': ({ body }) => courses.archive(body.id, body.on === true),
   'POST /api/courses/delete': ({ body }) => courses.deleteCourse(body.id),
   'POST /api/courses/restore': ({ body }) => courses.restoreCourse(body),
-  'GET /api/library': ({ query: s }) => library.library({ search: s.search, provider: s.provider, kind: s.kind, project: s.project, course: s.course, type: s.type, limit: Math.min(1000, +s.limit || 60), offset: +s.offset || 0 }),
+  'GET /api/library': ({ query: s }) => library.library({ search: s.search, provider: s.provider, kind: s.kind, project: s.project, course: s.course, type: s.type, limit: Math.min(5000, +s.limit || 60), offset: +s.offset || 0 }),
   'POST /api/library/check': ({ body }) => library.check(body.paths),
   'GET /api/week': ({ query }) => week(query.start === undefined ? undefined : +query.start),
   'GET /api/week/text': ({ query }) => weekText(query.start === undefined ? undefined : +query.start),

@@ -158,7 +158,7 @@ private struct NewDraft: View {
     private var project: JSON { guard let id = query["project"], !id.isEmpty else { return .null }; return store.s.projects.list.first { $0["id"].str == id } ?? .null }
     /// The page of a class or a lab it was started from.
     @State private var course: JSON?
-    private var places: [JSON] { chosen ?? (course.map { c in c.places.list + store.s.projects.list.filter { c.projects.list.contains($0["id"]) }.flatMap(Places.of) } ?? Places.of(project)) }
+    private var places: [JSON] { chosen ?? (course.map { c in c.places.list + store.s.projects.list.filter { p in c.projects.list.contains { $0["id"] == p["id"] } }.flatMap(Places.of) } ?? Places.of(project)) }
     private var everything: Bool { store.settings.may.str == "all" }
     private var skilled: Bool { store.settings.extras.isTrue && everything }
     private var wide: Bool { width >= 560 }
@@ -282,6 +282,8 @@ private struct NewDraft: View {
     }
     private func send(_ text: String, _ files: [String]) async throws {
         if start == "save" {
+            // It would come back without them. The box puts your words and files back.
+            if !files.isEmpty { throw Trouble("A saved task can’t keep files. Take them out first.") }
             var setup: [String: Any] = ["places": places.map { $0.any }]
             if open { setup["pick"] = "most" } else { setup["seats"] = seats.map { $0.body }; setup["lead"] = lead; if compare { setup["mode"] = "compare" } }
             try await API.call("saved", ["title": String((text.split(whereSeparator: \.isNewline).first.map(String.init) ?? text).prefix(80)), "text": text, "setup": setup]); store.toast("Task saved."); if here { store.go(.groups, "saved") }; return

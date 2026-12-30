@@ -99,6 +99,7 @@ private struct QueuePlan: View {
         case "paused": return "Paused. Nothing starts until you go on."
         case "early": return "Starts \(at ?? "later")."
         case "limit": return "Nobody has enough left right now." + (at.map { " It goes on \($0)." } ?? "")
+        case "working" where d.plan.paused.isTrue && left > 1: return "Working. It pauses after this one."
         case "working": return left > 1 ? "Working. \(Words.plural(left - 1, "task")) to go after this one." : "Working on the last one."
         default: return left > 0 ? "Starts in a moment." : "Everything is done."
         }
@@ -109,7 +110,7 @@ private struct QueuePlan: View {
             HStack(spacing: 12) {
                 Image(systemName: state == "working" ? "play.fill" : state == "paused" ? "pause.fill" : state == "limit" ? "hourglass" : "moon.fill").font(.system(size: 16)).foregroundStyle(state == "working" ? Look.blue : Look.ink2).frame(width: 26).accessibilityHidden(true)
                 Text(line).fontWeight(.medium).monospacedDigit().fixedSize(horizontal: false, vertical: true).frame(maxWidth: .infinity, alignment: .leading)
-                if state == "paused" { Button("Go on") { plan(paused: false) }.buttonStyle(.primary) }
+                if state == "paused" || d.plan.paused.isTrue && left > 0 { Button("Go on") { plan(paused: false) }.buttonStyle(.primary) }
                 else if left > 0 { if state == "early" { Button("Start now") { store.call("queue/now") }.buttonStyle(.pill) }; Button("Pause") { plan(paused: true) }.buttonStyle(.pill) }
             }
             Divider()
@@ -302,10 +303,12 @@ private struct SavedEdit: View {
         guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { error = "Write what there is to do."; return }
         var setup: [String: Any] = ["places": places.map(\.any), "projectId": t.setup.projectId.any, "contextChats": t.setup.contextChats.any]
         if most { setup["pick"] = "most" } else { setup["seats"] = seats.map(\.body); setup["lead"] = Seat.able(seats).contains { $0.provider == t.setup.lead.str } ? t.setup.lead.str : Seat.able(seats).first?.provider ?? ""; if t.setup.mode.str == "compare", seats.count > 1 { setup["mode"] = "compare" } }
+        // While it still watches a folder, the engine refuses words that don’t go with that. So that ends first.
+        let ends = t.watch.has && (folder.isEmpty || t.watch.on.isTrue && !watching)
         do {
+            if ends { try await API.call("saved/watch", ["id": t["id"].any, "folder": folder.isEmpty ? NSNull() : folder as Any, "pattern": pattern, "on": false]) }
             try await API.call("saved", ["id": t["id"].any, "title": title, "text": text, "setup": setup, "next": all.first { $0.id == next }?["id"].any ?? NSNull()])
-            if folder.isEmpty { if t.watch.has { try await API.call("saved/watch", ["id": t["id"].any, "folder": NSNull()]) } }
-            else if folder != t.watch.folder.str || pattern != t.watch.pattern.str || watching != t.watch.on.isTrue { try await API.call("saved/watch", ["id": t["id"].any, "folder": folder, "pattern": pattern, "on": watching]) }
+            if !ends, !folder.isEmpty, folder != t.watch.folder.str || pattern != t.watch.pattern.str || watching != t.watch.on.isTrue { try await API.call("saved/watch", ["id": t["id"].any, "folder": folder, "pattern": pattern, "on": watching]) }
             dismiss()
         } catch { self.error = error.localizedDescription }
     }

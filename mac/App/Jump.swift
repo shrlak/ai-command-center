@@ -28,11 +28,11 @@ private struct JumpView: View {
     private var pages: [Goal] {
         let all: [(String, String, String, Route)] = Section.allCases.map { ($0.title, "", $0.symbol, Route($0)) } + [
             ("New group", "Groups", "square.and.pencil", Route(.groups, "new")), ("Queue", "Tasks", "moon", Route(.groups, "queue")), ("Scheduled tasks", "Tasks", "clock", Route(.groups, "scheduled")), ("Saved tasks", "Tasks", "tray.full", Route(.groups, "saved")),
-            ("Starred answers", "Chats", "star", Route(.chats, "starred")), ("Flashcards", "Chats", "rectangle.on.rectangle.angled", Route(.chats, "cards")), ("Files", "Projects", "doc.on.doc", Route(.projects, "files")), ("Your week", "Usage", "calendar", Route(.usage, "week")),
-            ("Backup", "Settings", "externaldrive", Route(.settings, "backup")), ("iPhone", "Settings", "iphone", Route(.settings, "iphone")), ("Sync", "Settings", "arrow.triangle.2.circlepath", Route(.settings, "sync")), ("Updates", "Settings", "arrow.down.circle", Route(.settings, "updates")),
+            ("Since yesterday", "Home", "sun.horizon", Route(.home, "today")), ("Reminders", "Home", "bell", Route(.home, "today")), ("Starred answers", "Chats", "star", Route(.chats, "starred")), ("Flashcards", "Chats", "rectangle.on.rectangle.angled", Route(.chats, "cards")), ("Files", "Projects", "doc.on.doc", Route(.projects, "files")), ("Your week", "Usage", "calendar", Route(.usage, "week")),
+            ("Snippets", "Settings", "text.quote", Route(.settings, "snippets")), ("Labels", "Settings", "tag", Route(.settings, "snippets")), ("Backup", "Settings", "externaldrive", Route(.settings, "backup")), ("iPhone", "Settings", "iphone", Route(.settings, "iphone")), ("Sync", "Settings", "arrow.triangle.2.circlepath", Route(.settings, "sync")), ("Updates", "Settings", "arrow.down.circle", Route(.settings, "updates")),
         ]
         let w = text.trimmingCharacters(in: .whitespaces).lowercased(); guard !w.isEmpty else { return [] }
-        return all.filter { p in p.0.lowercased().split(separator: " ").contains { $0.hasPrefix(w) } || p.0.lowercased().hasPrefix(w) }.map { p in Goal(id: "p" + p.3.hash, title: p.0, sub: p.1.isEmpty ? "Page" : p.1, icon: p.2, ai: nil) { store.go(p.3) } }
+        return all.filter { p in p.0.lowercased().split(separator: " ").contains { $0.hasPrefix(w) } || p.0.lowercased().hasPrefix(w) }.map { p in Goal(id: "p" + p.0, title: p.0, sub: p.1.isEmpty ? "Page" : p.1, icon: p.2, ai: nil) { store.go(p.3) } }
     }
     private var goals: [Goal] {
         pages + found.filter { $0.kind.str != "page" }.map { f in

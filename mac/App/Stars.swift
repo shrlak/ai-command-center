@@ -14,7 +14,7 @@ struct StarsPage: View {
             ThreadHead(back: back, backName: "All chats") { Text("Starred answers").font(.system(size: 15.5, weight: .semibold)).accessibilityAddTraits(.isHeader) } tools: { SearchField(placeholder: "Search", text: $search).frame(maxWidth: 220) }
             if let d = feed.data {
                 if d.list.isEmpty { Empty(icon: "star", title: find.isEmpty ? "Keep what’s worth keeping" : "Nothing found", text: find.isEmpty ? "Move the pointer over an answer, open its menu and choose “Star”. It then stands here, too." : "No starred answer contains “\(find)”.") { EmptyView() } }
-                else { ScrollView { LazyVStack(spacing: 12) { ForEach(d.list) { s in StarRow(s: s) } }.padding(20).frame(maxWidth: 780).frame(maxWidth: .infinity) } }
+                else { ScrollView { LazyVStack(spacing: 12) { ForEach(d.list, id: \.sid.str) { s in StarRow(s: s) } }.padding(20).frame(maxWidth: 780).frame(maxWidth: .infinity) } }
             } else { Group { if let e = feed.error { Failed(error: e, retry: feed.load) } else { Waiting(rows: 4) } }.padding(20).frame(maxWidth: 760, maxHeight: .infinity, alignment: .topLeading).frame(maxWidth: .infinity) }
         }
         .task(id: path) { await feed.follow(path) }
@@ -46,9 +46,9 @@ private struct StarRow: View {
 
 // ---- Snippets ----
 enum Blanks {
-    /// The next blank after a place in the text, such as {topic}. At the end it starts again at the top.
+    /// The next blank after a place in the text, such as {topic}. At the end it starts again at the top. Braces of code and formulas, like \frac{a}{b}, aren’t blanks: the engine sees it the same way.
     static func next(_ s: String, after: Int) -> NSRange? {
-        let t = s as NSString, re = try? NSRegularExpression(pattern: "\\{[^{}\\n]{1,40}\\}"), from = min(max(after, 0), t.length)
+        let t = s as NSString, re = try? NSRegularExpression(pattern: #"(?<![\\\p{L}\p{N}_^}$])\{[\p{L}\p{N}][\p{L}\p{N} _-]{0,39}\}"#), from = min(max(after, 0), t.length)
         return re?.firstMatch(in: s, range: NSRange(location: from, length: t.length - from))?.range ?? re?.firstMatch(in: s, range: NSRange(location: 0, length: t.length))?.range
     }
 }

@@ -19,7 +19,7 @@ struct CardsMaker: View {
             Named("About how many") { Segments("About how many", count, CardsMaker.sizes.map { Choice($0, "\($0)") }) { count = $0 } }
             if let error { ErrorText(error) }
         } foot: { Buttons(action: busy ? "Starting" : "Make cards", busy: busy || ready.isEmpty) { await make() } }
-        .onAppear { ai = Words.roomiest(store.s.limits).map(\.ai).flatMap { ready.contains($0) ? $0 : nil } ?? ready.first ?? "" }
+        .onAppear { ai = Words.roomiest(store.l.limits).map(\.ai).flatMap { ready.contains($0) ? $0 : nil } ?? ready.first ?? "" }
     }
     private func make() async {
         busy = true; error = nil; var b: [String: Any] = ["id": spot.key, "provider": ai, "count": count]; if let message { b["message"] = message }
@@ -82,8 +82,12 @@ private struct Learn: View {
     @Environment(\.accessibilityReduceMotion) private var still
     @State private var line: [JSON]?
     @State private var turned = false
+    /// Cards you went through, without those that come again right away.
     @State private var known = 0
     @State private var total = 0
+    @State private var step = 0
+    /// Those start from the beginning, so the times that came along with them no longer hold.
+    @State private var again: Set<String> = []
     @State private var error: String?
     @FocusState private var on: Bool
     private static let ways: [(how: String, name: String)] = [("again", "Again"), ("hard", "Hard"), ("good", "Good"), ("easy", "Easy")]
@@ -107,9 +111,9 @@ private struct Learn: View {
                     side(c.back.str, "Answer").opacity(turned ? 1 : 0).rotation3DEffect(.degrees(turned || still ? 0 : -180), axis: (0, 1, 0), perspective: 0.4)
                 }
             }.buttonStyle(.plain).frame(maxWidth: 620, maxHeight: 380).accessibilityLabel(turned ? "Answer: \(Mark.plain(c.back.str))" : "Question: \(Mark.plain(c.front.str))").accessibilityHint("Turns the card over")
-            if turned { HStack(spacing: 8) { ForEach(Array(Learn.ways.enumerated()), id: \.offset) { i, w in Button { rate(c, w.how) } label: { HStack(spacing: 7) { Text(w.name); Text(Learn.wait(c.next[w.how].double)).font(.system(size: 11.5)).monospacedDigit().quiet() } }.buttonStyle(.pill).help("Comes back in \(Learn.wait(c.next[w.how].double)). Key \(i + 1)") } }.transition(.opacity) }
+            if turned { HStack(spacing: 8) { ForEach(Array(Learn.ways.enumerated()), id: \.offset) { i, w in Button { rate(c, w.how) } label: { HStack(spacing: 7) { Text(w.name); if !again.contains(c.id) { Text(Learn.wait(c.next[w.how].double)).font(.system(size: 11.5)).monospacedDigit().quiet() } } }.buttonStyle(.pill).help(again.contains(c.id) ? "Key \(i + 1)" : "Comes back in \(Learn.wait(c.next[w.how].double)). Key \(i + 1)") } }.transition(.opacity) }
             else { Button("Show answer", action: turn).buttonStyle(.primary) }
-        }.padding(24).frame(maxWidth: .infinity, maxHeight: .infinity).id("\(c["id"].any) \(known)").transition(.asymmetric(insertion: .move(edge: .trailing).combined(with: .opacity), removal: .move(edge: .leading).combined(with: .opacity)))
+        }.padding(24).frame(maxWidth: .infinity, maxHeight: .infinity).id("\(c.id) \(step)").transition(.asymmetric(insertion: .move(edge: .trailing).combined(with: .opacity), removal: .move(edge: .leading).combined(with: .opacity)))
     }
     /// "10 min", "6 h", "4 days"
     private static func wait(_ ms: Double?) -> String { guard let ms else { return "" }; let m = ms / 60_000; return m < 60 ? "\(max(1, Int(m.rounded()))) min" : m < 1440 ? "\(Int((m / 60).rounded())) h" : m < 43_200 ? Words.plural(Int((m / 1440).rounded()), "day") : Words.plural(Int((m / 43_200).rounded()), "month") }
@@ -125,7 +129,7 @@ private struct Learn: View {
     }
     private func rate(_ c: JSON, _ how: String) {
         Task { await store.attempt { try await API.call("cards/rate", ["id": c["id"].any, "how": how]) } }
-        withAnimation(.smooth(duration: 0.3)) { turned = false; line?.removeFirst(); if how == "again" { line?.append(c); total += 1 }; known += 1 }
+        withAnimation(.smooth(duration: 0.3)) { turned = false; line?.removeFirst(); step += 1; if how == "again" { line?.append(c); again.insert(c.id) } else { known += 1 } }
     }
 }
 

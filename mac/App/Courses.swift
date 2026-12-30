@@ -10,7 +10,11 @@ enum Courses {
     static func id(_ route: String?) -> String? { route.flatMap { $0.hasPrefix("course:") ? String($0.dropFirst(7)) : nil } }
     /// The engine counts them, so they go there as numbers.
     static func number(_ id: String) -> Any { Int(id) ?? id }
-    static func due(_ t: Date) -> String { let d = Calendar.current.dateComponents([.day], from: Calendar.current.startOfDay(for: .now), to: Calendar.current.startOfDay(for: t)).day ?? 0; return d < 0 ? "Was \(Words.stamp(t))" : d == 0 ? "Today at \(Words.clock(t))" : d == 1 ? "Tomorrow at \(Words.clock(t))" : d < 14 ? "In \(d) days, \(Words.stampDay(t))" : Words.stampDay(t) }
+    static func due(_ t: Date) -> String { let d = Calendar.current.dateComponents([.day], from: Calendar.current.startOfDay(for: .now), to: Calendar.current.startOfDay(for: t)).day ?? 0; return d < 0 ? "Was \(d == -1 ? "yesterday, \(Words.clock(t))" : Words.stamp(t))" : d == 0 ? "Today at \(Words.clock(t))" : d == 1 ? "Tomorrow at \(Words.clock(t))" : d < 14 ? "In \(d) days, \(Words.stampDay(t))" : Words.stampDay(t) }
+}
+extension Courses {
+    /// The same in the middle of a line. The name of a day keeps its capital.
+    static func dueInside(_ t: Date) -> String { let d = due(t); return ["Was ", "In ", "Today ", "Tomorrow "].contains(where: d.hasPrefix) ? d.prefix(1).lowercased() + d.dropFirst() : d }
 }
 extension Words { static func stampDay(_ t: Date) -> String { t.formatted(.dateTime.weekday(.abbreviated).month(.abbreviated).day()) } }
 struct CourseIcon: View {
@@ -36,7 +40,7 @@ struct CourseRows: View {
     }
     private func row(_ c: JSON) -> some View {
         let on = Courses.id(id) == "\(c["id"].any)", next = c.next
-        let line = next.has ? "\(next.title.str), \(next.at.date.map { let d = Courses.due($0); return d.prefix(1).lowercased() + d.dropFirst() } ?? "")" : [c.code.str, Words.plural(c.counts.chats.int + c.counts.groups.int, "chat")].filter { !$0.isEmpty }.joined(separator: ", ")
+        let line = next.has ? "\(next.title.str), \(next.at.date.map(Courses.dueInside) ?? "")" : [c.code.str, Words.plural(c.counts.chats.int + c.counts.groups.int, "chat")].filter { !$0.isEmpty }.joined(separator: ", ")
         return Button { store.go(Courses.route(c["id"])) } label: {
             HStack(spacing: 11) { CourseIcon(c: c, size: 38); VStack(alignment: .leading, spacing: 2) { Text(c.name.str).fontWeight(.semibold).lineLimit(1); Text(line).font(.system(size: 12.5)).quiet().lineLimit(1) }; Spacer(minLength: 0); if c.counts.unread.int > 0 { Text("\(c.counts.unread.int)").font(.system(size: 11, weight: .semibold)).monospacedDigit().foregroundStyle(.white).padding(.horizontal, 6).frame(minWidth: 19, minHeight: 19).background(Look.blue, in: Capsule()).accessibilityLabel("\(c.counts.unread.int) new") } }
                 .opacity(c.archived.isTrue ? 0.6 : 1).padding(.horizontal, 12).padding(.vertical, 7).frame(maxWidth: .infinity, alignment: .leading)
@@ -146,7 +150,8 @@ private struct CourseDates: View {
         let next = all.filter { $0.own.map { !$0.done.isTrue } ?? (($0.end ?? $0.at) > .now) }, done = all.filter { $0.own?.done.isTrue == true }
         Inset {
             if next.isEmpty { Text(done.isEmpty ? "No deadlines or exams yet." : "Nothing ahead.").quiet().padding(.horizontal, 16).frame(minHeight: 42) }
-            ForEach(next.prefix(12)) { d in row(d) }
+            // Your calendar could fill the page. Your own dates are always all there.
+            ForEach(next.enumerated().filter { $0.offset < 12 || $0.element.own != nil }.map(\.element)) { d in row(d) }
             if past { ForEach(done) { d in row(d) } }
             HStack(spacing: 14) {
                 if adding {

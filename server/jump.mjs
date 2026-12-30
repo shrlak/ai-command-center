@@ -3,7 +3,7 @@ import { GUESTS, MEMBERS } from './config.mjs';
 import { q } from './db.mjs';
 import { listLabels } from './marks.mjs';
 import { folderName } from './store.mjs';
-import { aiOf, linkOf } from './things.mjs';
+import { aiOf, linkOf, thing } from './things.mjs';
 
 /** The pages of the app. also: other words for what's there. */
 export const PAGES = [
@@ -49,6 +49,6 @@ export function jump(text) {
   for (const l of listLabels()) put(fit(l.name, null, whole, words), first, () => ({ kind: 'label', id: l.id, title: l.name, sub: some(l.count, 'chat', 'chats'), provider: null, color: l.color, hash: `#/chats?label=${l.id}` }));
   for (const s of q('SELECT id, name, text FROM snippets').all()) put(fit(s.name, s.text, whole, words), first, () => ({ kind: 'snippet', id: s.id, title: s.name, sub: plain(s.text), provider: null, hash: `#/settings/snippets?snippet=${s.id}` }));
   for (const d of q('SELECT id, title, created_at AS at FROM decks').all()) put(fit(d.title, null, whole, words), d.at, () => ({ kind: 'deck', id: d.id, title: d.title, sub: 'Flashcards', provider: null, hash: `#/chats/cards?deck=${d.id}` }));
-  for (const s of q('SELECT id, chat, message, author, title, note, text, created_at AS at FROM stars').all()) put(fit(plain(s.text), `${s.note} ${s.title} ${s.text}`, whole, words), s.at, () => ({ kind: 'star', id: s.id, title: plain(s.text), sub: s.note || s.title, provider: MEMBERS[s.author] ? s.author : null, hash: `#/home/starred?star=${s.id}` }));
+  for (const s of q('SELECT id, chat, message, author, title, note, text, created_at AS at FROM stars').all()) put(fit(plain(s.text), `${s.note} ${s.title} ${s.text}`, whole, words), s.at, () => ({ kind: 'star', id: s.id, title: plain(s.text), sub: s.note || s.title, provider: MEMBERS[s.author] ? s.author : null, hash: thing(s.chat) ? linkOf(s.chat, s.message) : '#/chats/starred' }));
   return out.sort((a, b) => a.rank - b.rank || (b.at === a.at ? 0 : b.at - a.at)).slice(0, MOST).map((x) => x.row());
 }

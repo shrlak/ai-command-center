@@ -45,6 +45,8 @@ private struct PairSheet: View {
     @Environment(\.dismiss) private var dismiss
     /// How many there were when the sheet opened. One more, and it's done.
     @State private var before: Set<String>?
+    /// There was a code already. Without one that means it has run out, and not that the first one is still on its way.
+    @State private var had = false
     var body: some View {
         let link = d.pairing.link.str, until = d.pairing.until.date, new = before.flatMap { b in d.phones.list.first { !b.contains($0.id) } }
         Paper(title: new == nil ? "Add your iPhone" : "Your iPhone is in") {
@@ -52,7 +54,7 @@ private struct PairSheet: View {
             else {
                 Text("Scan this code with the AI Command Center app on your iPhone.").fixedSize(horizontal: false, vertical: true)
                 TimelineView(.periodic(from: .now, by: 1)) { t in
-                    let over = until.map { $0 <= t.date } ?? link.isEmpty
+                    let over = until.map { $0 <= t.date } ?? had
                     VStack(spacing: 14) {
                         ZStack {
                             RoundedRectangle(cornerRadius: 22, style: .continuous).fill(.white)
@@ -67,7 +69,7 @@ private struct PairSheet: View {
             if new == nil, !link.isEmpty { Button("Copy link") { Store.shared.copy(link, "Link copied. It works once.") }.buttonStyle(.pill).help("If the camera doesn’t work: open the link on your iPhone") }
             Button(new == nil ? "Cancel" : "Done") { dismiss() }.buttonStyle(.pill).keyboardShortcut(new == nil ? .cancelAction : .defaultAction)
         }
-        .onAppear { before = Set(d.phones.list.map(\.id)) }
+        .onAppear { before = Set(d.phones.list.map(\.id)) }.onChange(of: link.isEmpty, initial: true) { if !link.isEmpty { had = true } }
     }
     private static func code(_ link: String) -> NSImage? {
         guard !link.isEmpty else { return nil }

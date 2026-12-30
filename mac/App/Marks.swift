@@ -254,9 +254,12 @@ struct SourcesView: View {
     private func bib() async {
         busy = true; defer { busy = false }
         await Store.shared.attempt {
-            let r = try await API.call("sources/bib", ["dois": papers.map(\.doi.str)]), missing = r.failed.list.count
-            guard r.bib.has else { Store.shared.toast("doi.org doesn’t know these papers."); return }
-            Save.text(Save.name(title, "bib"), r.bib.str); if missing > 0 { Store.shared.toast("\(Words.plural(missing, "paper")) couldn’t be found at doi.org.") }
+            // The engine takes 50 at a time.
+            let all = papers.map(\.doi.str); var parts: [String] = [], failed: [JSON] = []
+            for n in stride(from: 0, to: all.count, by: 50) { let r = try await API.call("sources/bib", ["dois": Array(all[n..<min(n + 50, all.count)])]); if r.bib.has { parts.append(r.bib.str.trimmingCharacters(in: .whitespacesAndNewlines)) }; failed += r.failed.list }
+            let missing = failed.count
+            guard !parts.isEmpty else { throw Trouble(failed.first?.error.string ?? "doi.org doesn’t know these papers.") }
+            Save.text(Save.name(title, "bib"), parts.joined(separator: "\n\n") + "\n"); if missing > 0 { Store.shared.toast("\(Words.plural(missing, "paper")) couldn’t be found at doi.org.") }
         }
     }
 }

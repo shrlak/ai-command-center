@@ -109,7 +109,7 @@ private struct TidyUp: View {
     private static let days: [(id: String, name: String)] = [(id: "0", name: "Off"), (id: "14", name: "After 2 weeks"), (id: "30", name: "After 30 days"), (id: "90", name: "After 90 days")]
     var body: some View {
         let now = store.settings.tidy.int, last = feed.data?.last ?? .null, n = last["count"].int
-        Setting("Tidy up quiet chats", now == 0 ? "Moves chats where nothing happens any more to Done. Pinned, labeled, starred and unread ones stay" : last.has && n > 0 ? "\(Words.plural(n, "chat")) moved to Done \(last.at.date.map { Words.ago($0) } ?? "")" : "Pinned, labeled, starred and unread chats stay where they are") {
+        Setting("Tidy up quiet chats", now == 0 ? "Moves chats where nothing happens any more to Done. Pinned, labeled, starred and unread ones stay" : last.has && n > 0 ? "\(Words.plural(n, "chat")) moved to Done \(Words.since(last.at.date))" : "Pinned, labeled, starred and unread chats stay where they are") {
             HStack(spacing: 10) {
                 if last.has, n > 0 { Button("Undo") { store.call("tidy/undo", ["at": last.at.any]) }.buttonStyle(.wordy) }
                 Pop("Tidy up quiet chats", "\(now)", TidyUp.days) { store.set(["tidy": Int($0) ?? 0]) }

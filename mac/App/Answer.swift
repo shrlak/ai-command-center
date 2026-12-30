@@ -171,7 +171,7 @@ struct QuoteView: View {
                     HStack(alignment: .top, spacing: 11) { Image(systemName: on ? "checkmark.circle.fill" : "circle").font(.system(size: 16)).foregroundStyle(on ? Look.blue : Look.ink3).padding(.top, 1); Text(Mark.plain(p)).lineLimit(6).multilineTextAlignment(.leading).frame(maxWidth: .infinity, alignment: .leading) }.padding(.horizontal, 10).padding(.vertical, 8)
                 }.buttonStyle(RowStyle(chosen: on, radius: 12)).accessibilityAddTraits(on ? .isSelected : [])
             } }.padding(.horizontal, -10)
-        } foot: { Buttons(action: "Quote", busy: false) { done(parts) } }
+        } foot: { Buttons(action: "Quote", busy: picked.isEmpty) { done(parts) } }
         .onAppear { if parts.count == 1 { picked = [0] } }
     }
     private func done(_ parts: [String]) { guard !picked.isEmpty else { return }; Write.into(box, picked.sorted().map { Write.quoted(parts[$0]) }.joined(), before: false); dismiss() }

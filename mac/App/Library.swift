@@ -47,11 +47,14 @@ struct LibraryPage: View {
     @State private var type = ""
     @State private var course = ""
     @State private var limit = 100
+    /// What stood here last. It stays until the next answer is there, so the list doesn’t jump to its top.
+    @State private var kept: JSON?
+    @State private var asked: Set<String> = []
     /// Files that were there once and aren't any more.
     @State private var gone: Set<String> = []
     private var path: String { func given(_ s: String) -> String? { s.isEmpty ? nil : s }; return API.path("library", ["search": given(find), "provider": given(ai), "type": given(type), "course": given(course), "limit": String(limit)]) }
     var body: some View {
-        let d = feed.data, files = d?.files.list ?? [], total = d?.total.int ?? 0, filling = d?.filling ?? .null
+        let d = feed.data ?? (feed.error == nil ? kept : nil), files = d?.files.list ?? [], total = d?.total.int ?? 0, filling = d?.filling ?? .null
         VStack(spacing: 0) {
             ThreadHead(back: narrow ? { store.go(Route(.projects)) } : nil, backName: "All projects") { HStack(spacing: 9) { Text("Files").font(.system(size: 15.5, weight: .semibold)).accessibilityAddTraits(.isHeader); if total > 0 { Text("\(total)").monospacedDigit().quiet() } } } tools: { SearchField(placeholder: "Search by name", text: $search).frame(maxWidth: 230) }
             Wrap(gap: 8) {
@@ -65,18 +68,25 @@ struct LibraryPage: View {
             else {
                 ScrollView { LazyVStack(spacing: 0) {
                     ForEach(files, id: \.path.str) { f in FileRow(f: f, gone: gone.contains(f.path.str)); Divider().padding(.leading, 58) }
-                    if total > files.count { Button("Show more (\(files.count) of \(total))") { limit += 200 }.buttonStyle(.wordy).padding(.vertical, 14).onAppear { limit += 200 } }
+                    if total > files.count { if files.count < LibraryPage.most { Button("Show more (\(files.count) of \(total))", action: more).buttonStyle(.wordy).padding(.vertical, 14).onAppear(perform: more) } else { Text("These are the newest \(files.count). Search for the others.").quiet().padding(.vertical, 14) } }
                 }.plate(20).padding(20).padding(.top, -10) }
             }
         }
-        .task(id: path) { await feed.follow(path) }.task { await courses.follow("courses") }
+        .task(id: path) { await feed.follow(path) }.onChange(of: feed.data) { if let n = feed.data { kept = n } }.task { await courses.follow("courses") }
         .task(id: search) { let w = search.trimmingCharacters(in: .whitespacesAndNewlines); if !w.isEmpty { try? await Task.sleep(for: .milliseconds(180)) }; if !Task.isCancelled { find = w; limit = 100 } }
         .task(id: files.map(\.path.str)) { await check(files) }
         .onChange(of: store.route.query["course"], initial: true) { if store.route.section == .projects, let c = store.route.query["course"] { course = c; store.route.query["course"] = nil } }
     }
+    private static let most = 5000
+    /// Only once the last answer is there. Otherwise it would count on while it still loads.
+    private func more() { if let n = feed.data?.files.list.count, n >= limit { limit = min(LibraryPage.most, limit + 200) } }
     /// Asked only for the files on this page, because you're looking at them.
     private func check(_ files: [JSON]) async {
-        guard !files.isEmpty, let r = try? await API.call("library/check", ["paths": files.map(\.path.str)]) else { return }
-        gone = Set(r.files.list.filter { $0.there == .bool(false) }.map(\.path.str))
+        let new = files.map(\.path.str).filter { !asked.contains($0) }
+        for n in stride(from: 0, to: new.count, by: 500) {
+            let some = Array(new[n..<min(n + 500, new.count)])
+            guard let r = try? await API.call("library/check", ["paths": some]) else { return }
+            asked.formUnion(some); gone.formUnion(r.files.list.filter { $0.there == .bool(false) }.map(\.path.str))
+        }
     }
 }

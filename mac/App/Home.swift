@@ -198,10 +198,11 @@ struct TodayPage: View {
     @State private var feed = Feed("chats", "rooms", "room", "schedule", "queue", "reminders", "limits")
     var body: some View {
         let d = feed.data, done = (d?.done.list.count ?? 0) + (d?.groups.list.count ?? 0), n = d?.waiting.list.count ?? 0, w = d?.working.int ?? 0, b = d?.builds.list.count ?? 0
+        let quiet = d.map { $0.tasks.list.isEmpty && $0.reminders.list.isEmpty && $0.queue.items.list.isEmpty } ?? true
         let parts = [n > 0 ? "\(Words.plural(n, "chat")) \(n == 1 ? "waits" : "wait") for you" : nil, done > 0 ? "\(done) got an answer" : nil, w > 0 ? "\(w) \(w == 1 ? "is" : "are") still at work" : nil, b > 0 ? "\(Words.plural(b, "build")) failed" : nil].compactMap(\.self), all = Words.list(parts)
-        Page(title: "Since yesterday", text: d == nil ? "" : parts.isEmpty ? "Nothing has happened yet." : all.prefix(1).uppercased() + all.dropFirst() + ".", up: ("Home", Route(.home))) {
+        Page(title: "Since yesterday", text: d == nil ? "" : parts.isEmpty ? quiet ? "Nothing has happened yet." : "No news from your chats." : all.prefix(1).uppercased() + all.dropFirst() + ".", up: ("Home", Route(.home))) {
             if let e = feed.error { Failed(error: e, retry: feed.load) } else if let d {
-                if parts.isEmpty && d.tasks.list.isEmpty { Empty(icon: "checkmark", title: "A quiet day", text: "As soon as an AI answers or a group finishes, it shows up here.") { Button("New group") { store.go(.groups, "new") }.buttonStyle(.pill) } }
+                if parts.isEmpty && quiet { Empty(icon: "checkmark", title: "A quiet day", text: "As soon as an AI answers or a group finishes, it shows up here.") { Button("New group") { store.go(.groups, "new") }.buttonStyle(.pill) } }
                 else if room > 900 { HStack(alignment: .top, spacing: 20) { left(d); right(d).frame(width: max(330, (min(1180, room) - 80) * 0.4)) } } else { VStack(spacing: 20) { left(d); right(d) } }
             } else { Waiting(rows: 6) }
         }.task { await feed.follow("today") }
