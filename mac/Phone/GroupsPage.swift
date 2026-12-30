@@ -106,7 +106,8 @@ struct GroupPage: View {
     @State private var sent = 0
 
     var body: some View {
-        Group {
+        // Not a Group: with one, following and marking as read would start over once the messages are there.
+        ZStack {
             if let d = talk.d { page(d) }
             else if talk.missing { ContentUnavailableView("This group can’t be shown", systemImage: "person.2", description: Text(talk.error ?? "")) }
             else if let e = talk.error, store.reach != .looking { Failed(text: e) { store.tryAgain() } }

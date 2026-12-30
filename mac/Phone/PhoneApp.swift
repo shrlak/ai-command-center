@@ -15,7 +15,8 @@ struct Root: View {
 
     var body: some View {
         @Bindable var store = store
-        Group {
+        // Not a Group: that hands what's below to the page inside, and all of it would start over when Welcome makes way for Home.
+        ZStack {
             if store.mac == nil { Welcome() } else { Home() }
         }
         .task(id: Line(on: store.mac != nil && phase != .background, round: store.round)) {
