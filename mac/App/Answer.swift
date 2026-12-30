@@ -25,7 +25,7 @@ enum Write {
         guard let w = NSApp.keyWindow, let from = w.firstResponder?.validRequestor(forSendType: .string, returnType: nil) as? NSServicesMenuRequestor else { return nil }
         let b = NSPasteboard(name: NSPasteboard.Name("acc-marked-\(UUID().uuidString)")); defer { b.releaseGlobally() }
         b.clearContents(); b.declareTypes([.string], owner: nil)
-        guard from.writeSelection(to: b, types: [.string]), let s = b.string(forType: .string)?.trimmingCharacters(in: .whitespacesAndNewlines), !s.isEmpty else { return nil }
+        guard from.writeSelection?(to: b, types: [.string]) == true, let s = b.string(forType: .string)?.trimmingCharacters(in: .whitespacesAndNewlines), !s.isEmpty else { return nil }
         return s
     }
 }
@@ -66,7 +66,7 @@ struct Handled<Content: View>: View {
 }
 extension JSON {
     /// The number of a message: in a chat its place, in a group its own.
-    var rowKey: Any? { seq.has ? seq.any : self["id"].has ? self["id"].any : nil }
+    var rowKey: Any? { self["seq"].has ? self["seq"].any : self["id"].has ? self["id"].any : nil }
 }
 /// On the corner of a bubble, like a tapback in Messages.
 struct Star: View { var body: some View { Image(systemName: "star.fill").font(.system(size: 12, weight: .bold)).foregroundStyle(.white).frame(width: 27, height: 27).background(Color(0xf0a30a), in: Circle()).background { Circle().fill(Look.pane).padding(-2.5) }.accessibilityLabel("Starred") } }
