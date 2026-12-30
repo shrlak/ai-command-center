@@ -57,7 +57,7 @@ async function git(cwd, args, env, timeout = 60_000, signal) {
 const fresh = new Map(), FRESH = 5 * 60_000; // what was brought up to date when
 /** The folder you already have it in, or else a copy of the app's own. */
 export const folderOf = (name) => q('SELECT path FROM projects WHERE lower(repo) = ? AND path IS NOT NULL AND hidden IS NULL ORDER BY id').all(name.toLowerCase()).map((r) => r.path).find(isDir) || null;
-const copyOf = (name) => path.join(COPIES, ...name.toLowerCase().split('/'));
+export const copyOf = (name) => path.join(COPIES, ...name.toLowerCase().split('/'));
 async function repo({ name }, signal) {
   const mine = folderOf(name);
   if (mine) return { path: mine, copy: false };

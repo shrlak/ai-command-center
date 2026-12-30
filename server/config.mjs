@@ -45,8 +45,9 @@ const DEFAULTS = {
   extras: true, // the AIs use their own skills and connectors here, too
   autoContinue: true, // what stopped at a plan's limit goes on by itself when the limit resets
   // What the Mac tells you about. text: with the words themselves, not just who wrote. quiet: [{ days: [0-6], from: '18:00', to: '21:30' }]
-  notify: { on: true, replies: true, questions: true, limits: true, github: true, tasks: true, text: true, daily: '', quiet: [] },
+  notify: { on: true, replies: true, questions: true, limits: true, github: true, tasks: true, text: true, daily: '', weekly: '', quiet: [] }, // weekly: like 'sun 18:00'
   updates: { auto: true }, // new versions of this app and of the AIs' tools, by themselves
+  backup: { folder: '', every: 0 }, // a backup by itself into a folder you picked: never, every day (1) or every week (7)
   binPaths: { claude: '', chatgpt: '', gemini: '', grok: '' },
   plans: {
     claude: { name: PROVIDERS.claude.plan, price: null, renewsOn: null },
@@ -56,11 +57,13 @@ const DEFAULTS = {
   },
 };
 
-const GROUPS = ['ui', 'updates', 'notify', 'binPaths', 'plans']; // a change to one of these keeps the rest of it
+const GROUPS = ['ui', 'updates', 'notify', 'backup', 'binPaths', 'plans']; // a change to one of these keeps the rest of it
 
 /** Someone who opens the app for the first time decides later how much the AIs may do alone. Until then they stay in the chat's folder. */
 const FIRST = !fs.existsSync(FILE) && !fs.existsSync(path.join(DATA_DIR, 'data.db'));
 
+/** The settings as they are before anyone changes one. */
+export const defaults = () => structuredClone(DEFAULTS);
 let cache;
 export function settings() {
   if (cache) return cache;

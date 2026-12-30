@@ -141,6 +141,19 @@ function daily(now = new Date()) {
   emit('notice', { id: 'daily', title: 'Since yesterday', body: summary(), to: '#/home/today' });
 }
 
+/** One notice a week, like 'sun 18:00'. week.mjs says what's in it. */
+let review = null;
+export const weekSummed = (fn) => { review = fn; };
+export const WEEKDAYS = ['sun', 'mon', 'tue', 'wed', 'thu', 'fri', 'sat'];
+export function weekly(now = new Date()) {
+  const { on, weekly: at, text } = settings().notify, [day, time] = String(at || '').split(' ');
+  if (!on || !time || !review || now.getDay() !== WEEKDAYS.indexOf(day) || kvGet('notices:weekly') === now.toDateString()) return;
+  const late = now.getHours() * 60 + now.getMinutes() - minutes(time);
+  if (late < 0 || late > 180 || hushed(now)) return;
+  kvSet('notices:weekly', now.toDateString());
+  emit('notice', { id: 'weekly', title: 'Your week', body: review(+now, text), to: '#/home/week' });
+}
+
 /** Once each: what's there at the start is no news. */
 export function startNotices() {
   for (const c of unread()) known.set(c.id, ready(c));
@@ -151,7 +164,7 @@ export function startNotices() {
     if (type === 'limits') lookAtLimits();
   });
   const every = (ms, fn) => setInterval(() => { try { fn()?.catch?.((e) => console.error(e)); } catch (e) { console.error(e); } }, ms * PACE).unref();
-  every(20_000, () => { afterQuiet(); lookAtLimits(); daily(); });
+  every(20_000, () => { afterQuiet(); lookAtLimits(); daily(); weekly(); });
   every(3 * MIN, () => lookAtBuilds().catch(() => {}));
   setTimeout(() => lookAtBuilds().catch(() => {}), 15_000 * PACE).unref();
 }
