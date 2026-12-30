@@ -20,7 +20,7 @@ struct Welcome: View {
                 }
                 VStack(alignment: .leading, spacing: 16) {
                     step(1, "Open AI Command Center on your Mac.")
-                    step(2, "Go to Settings, iPhone, and choose “Add an iPhone”.")
+                    step(2, "In Settings, iPhone, turn on “Let your iPhone in” and press “Add your iPhone”.")
                     step(3, "Scan the code that appears there.")
                 }
                 if let words = trouble ?? store.note { Label(words, systemImage: "exclamationmark.circle").foregroundStyle(trouble == nil ? Color.primary : Look.red).fixedSize(horizontal: false, vertical: true) }
