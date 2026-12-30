@@ -30,7 +30,7 @@ private struct StarRow: View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 11) {
                 Avatar(ai: s.author.string ?? s.provider.str, size: 32).accessibilityHidden(true)
-                VStack(alignment: .leading, spacing: 1) { Text(s.chatTitle.has ? s.chatTitle.str : s.title.str).fontWeight(.semibold).lineLimit(1); Text(Words.name(s.author.string ?? s.provider.str) + (s.createdAt.date.map { ", \(Words.stamp($0))" } ?? "")).font(.system(size: 12)).quiet() }.accessibilityElement(children: .combine)
+                VStack(alignment: .leading, spacing: 1) { Text(s.title.str).fontWeight(.semibold).lineLimit(1); Text(Words.name(s.author.string ?? s.provider.str) + (s.at.date.map { ", \(Words.stamp($0))" } ?? "") + (s.gone.isTrue ? ", the chat is gone" : "")).font(.system(size: 12)).quiet() }.accessibilityElement(children: .combine)
                 Spacer(minLength: 0)
                 if let r = Route(s["hash"].str) { Button { store.go(r) } label: { Image(systemName: "arrow.up.right") }.buttonStyle(Round(size: 28)).help("Open the chat").accessibilityLabel("Open the chat") }
                 Button { store.copy(text, "Answer copied.") } label: { Image(systemName: "doc.on.doc") }.buttonStyle(Round(size: 28)).help("Copy").accessibilityLabel("Copy")
@@ -41,7 +41,7 @@ private struct StarRow: View {
             Saved("Note", s.note.str) { t in store.call("star/note", ["sid": s.sid.has ? s.sid.any : s["id"].any, "note": t]) }
         }.padding(.horizontal, 18).padding(.vertical, 15).plate(22).accessibilityElement(children: .contain)
     }
-    private func remove() { Task { await store.attempt { let r = try await API.call("star/off", ["sid": s.sid.has ? s.sid.any : s["id"].any]); store.toast("Star removed.", action: "Undo") { store.call("star/restore", r.any as? [String: Any] ?? [:]) } } } }
+    private func remove() { Task { await store.attempt { let r = try await API.call("star/off", ["sid": s.sid.has ? s.sid.any : s["id"].any]); store.toast("Star removed.", action: "Undo") { store.call("star/restore", ["row": r.any]) } } } }
 }
 
 // ---- Snippets ----
@@ -92,7 +92,7 @@ struct SnippetList: View {
             Setting(feed.data?.list.isEmpty == false ? "Another one" : "No snippets yet", "") { Button("New snippet") { editing = Edit(id: "new", s: .null) }.buttonStyle(.pill) }
         }.sheet(item: $editing) { SnippetEditor(snippet: $0.s) }
     }
-    private func remove(_ s: JSON) { Task { await Store.shared.attempt { let r = try await API.call("snippets/delete", ["id": s["id"].any]); Store.shared.toast("Snippet deleted.", action: "Undo") { Store.shared.call("snippets/restore", r.any as? [String: Any] ?? [:]) } } } }
+    private func remove(_ s: JSON) { Task { await Store.shared.attempt { let r = try await API.call("snippets/delete", ["id": s["id"].any]); Store.shared.toast("Snippet deleted.", action: "Undo") { Store.shared.call("snippets/restore", ["row": r.any]) } } } }
 }
 /// All labels, for Settings.
 struct LabelList: View {

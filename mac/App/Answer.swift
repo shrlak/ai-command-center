@@ -42,7 +42,10 @@ struct Handled<Content: View>: View {
     @State private var translating = false
     private var you: Bool { ai == nil }
     var body: some View {
+        let key = message.rowKey.map { "\($0)" }, lit = key != nil && Pointed.shared.key == key
         content
+            .background { RoundedRectangle(cornerRadius: 24, style: .continuous).fill(Look.blue.opacity(lit ? 0.28 : 0)).padding(-6).animation(.easeInOut(duration: 0.5), value: lit) }
+            .background(alignment: .top) { if let key { Color.clear.frame(height: 1).id(Pointed.id(key)) } }
             .overlay(alignment: .topTrailing) { if message.star.has { Star().alignmentGuide(.trailing) { $0[.leading] + 17 - shift }.alignmentGuide(.top) { $0[.top] + 14 }.transition(.scale(scale: 0.1).combined(with: .opacity)) } }
             .animation(.spring(duration: 0.5, bounce: 0.4), value: message.star.has)
             .translationPresentation(isPresented: $translating, text: String(text.prefix(12_000)))
@@ -65,8 +68,21 @@ struct Handled<Content: View>: View {
     }
 }
 extension JSON {
-    /// The number of a message: in a chat its place, in a group its own.
-    var rowKey: Any? { self["seq"].has ? self["seq"].any : self["id"].has ? self["id"].any : nil }
+    /// What the engine calls a message: in a chat by its mark, in a group by its number.
+    var rowKey: Any? { self["mid"].has ? self["mid"].any : self["id"].has ? self["id"].any : nil }
+}
+/// The message a link points to. It's lit for a moment once it's in view.
+@Observable final class Pointed {
+    static let shared = Pointed()
+    private(set) var key: String?
+    /// Which message a view shows, for the page to scroll to.
+    static func id(_ key: String) -> String { "message-\(key)" }
+    /// part: the piece of the talk it's in. Far away pieces aren't drawn, so that one comes into view first.
+    func show(_ key: String, _ part: Int?, _ page: ScrollViewProxy) async {
+        if let part { page.scrollTo(part, anchor: .top) }
+        for _ in 0..<5 { try? await Task.sleep(for: .milliseconds(110)); page.scrollTo(Pointed.id(key), anchor: .center) }
+        self.key = key; try? await Task.sleep(for: .seconds(2.2)); if self.key == key { self.key = nil }
+    }
 }
 /// On the corner of a bubble, like a tapback in Messages.
 struct Star: View { var body: some View { Image(systemName: "star.fill").font(.system(size: 12, weight: .bold)).foregroundStyle(.white).frame(width: 27, height: 27).background(Color(0xf0a30a), in: Circle()).background { Circle().fill(Look.pane).padding(-2.5) }.accessibilityLabel("Starred") } }

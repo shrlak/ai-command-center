@@ -117,8 +117,10 @@ const view = (d, now) => {
 };
 /** due: what you could go through right now, with the new ones. */
 export function listDecks(now = Date.now()) { const decks = q('SELECT * FROM decks ORDER BY created_at DESC').all().map((d) => view(d, now)); return { decks, due: decks.reduce((n, d) => n + d.due, 0) }; }
+/** "due" is everything you could go through right now, from every deck: what waits longest first, and new cards after that. */
 export function getDeck(id, now = Date.now()) {
-  return { ...view(deckRow(id), now), cards: q('SELECT * FROM cards WHERE deck = ? ORDER BY n, rowid').all(String(id)).map((c) => ({ id: c.id, front: c.front, back: c.back, dueAt: c.due_at, due: !c.seen || c.due_at <= now, new: !c.seen, days: c.days, ease: c.ease, seen: c.seen, lapses: c.lapses, next: Object.fromEntries(HOW.map((how) => [how, rated(c, how, now).wait])) })) };
+  const due = id === 'due', rows = due ? q('SELECT * FROM cards WHERE seen = 0 OR due_at <= ? ORDER BY seen = 0, due_at, deck, n, rowid').all(now) : null;
+  return { ...(due ? { id, title: 'Everything due', count: rows.length, due: rows.length } : view(deckRow(id), now)), cards: (rows || q('SELECT * FROM cards WHERE deck = ? ORDER BY n, rowid').all(String(id))).map((c) => ({ id: c.id, front: c.front, back: c.back, dueAt: c.due_at, due: !c.seen || c.due_at <= now, new: !c.seen, days: c.days, ease: c.ease, seen: c.seen, lapses: c.lapses, next: Object.fromEntries(HOW.map((how) => [how, rated(c, how, now).wait])) })) };
 }
 export function renameDeck(id, title) { const d = deckRow(id), t = line(title, 120); if (!t) throw new Error('Give the deck a name.'); q('UPDATE decks SET title = ? WHERE id = ?').run(t, d.id); news(); }
 /** Returns what restoreDeck needs. */

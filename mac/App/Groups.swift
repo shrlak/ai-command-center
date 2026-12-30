@@ -248,8 +248,11 @@ struct GroupView: View {
                 if !running, room.again.has { Again(kind: "room", id: id, note: room.again) }
                 Color.clear.frame(height: 1).id("end")
             }.onChange(of: feed.sent) { withAnimation(.smooth(duration: 0.35)) { scroll.scrollTo("end", anchor: .bottom) } }
+                .onChange(of: wanted, initial: true) { if let w = wanted { store.route.query["message"] = nil; let at = compare ? nil : Rooms.lay(all).firstIndex { !$0.stamp && $0.m.id == w }; Task { await Pointed.shared.show(w, at.map { $0 / 20 * 20 }, scroll) } } }
         }
     }
+    /// A link to one message in this group.
+    private var wanted: String? { store.route.section == .groups && store.route.id == id ? store.route.query["message"] : nil }
     private func details(_ room: JSON, sheet: Bool) -> some View { RoomDetails(room: room.put(["messages": .null]), count: room.messages.list.count, side: side, sheet: sheet, onClose: close) }
 }
 

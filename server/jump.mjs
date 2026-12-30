@@ -9,7 +9,7 @@ import { aiOf, linkOf } from './things.mjs';
 export const PAGES = [
   ['Home', '#/home', 'start overview'], ['Since yesterday', '#/home/today', 'today summary news'], ['Groups', '#/groups', 'group chats'], ['Chats', '#/chats', 'conversations'], ['Usage', '#/usage', 'limits plans tokens'],
   ['Projects', '#/projects', 'repositories folders'], ['Settings', '#/settings', 'preferences options'], ['Scheduled tasks', '#/groups/scheduled', 'schedule plan later'],
-  ['Starred answers', '#/home/starred', 'stars favorites'], ['Reminders', '#/home/reminders', 'later'], ['Snippets', '#/home/snippets', 'text templates'], ['Flashcards', '#/home/cards', 'cards decks study learn'],
+  ['Starred answers', '#/chats/starred', 'stars favorites'], ['Reminders', '#/home/today', 'later'], ['Snippets', '#/settings/snippets', 'text templates labels'], ['Flashcards', '#/chats/cards', 'cards decks study learn'],
 ];
 const MOST = 30, FEW = 8;
 /** Small letters without their accents, so “uber” finds “Über”. Korean stays as it's written. */
@@ -45,8 +45,8 @@ export function jump(text) {
   for (const [title, hash, also] of PAGES) put(fit(title, also, whole, words), first, () => ({ kind: 'page', id: hash, title, sub: '', provider: null, hash }));
   for (const p of q("SELECT id, name, repo, path, key FROM projects WHERE hidden IS NULL AND name != ''").all()) { const ai = MEMBERS[p.key?.split(':')[0]]; put(fit(p.name, p.repo, whole, words), first, () => ({ kind: 'project', id: p.id, title: p.name, sub: ai?.name || p.repo || folderName(p.path), provider: ai?.id || null, hash: `#/projects/${p.id}` })); }
   for (const l of listLabels()) put(fit(l.name, null, whole, words), first, () => ({ kind: 'label', id: l.id, title: l.name, sub: some(l.count, 'chat', 'chats'), provider: null, color: l.color, hash: `#/chats?label=${l.id}` }));
-  for (const s of q('SELECT id, name, text FROM snippets').all()) put(fit(s.name, s.text, whole, words), first, () => ({ kind: 'snippet', id: s.id, title: s.name, sub: plain(s.text), provider: null, hash: `#/home/snippets?snippet=${s.id}` }));
-  for (const d of q('SELECT id, title, created_at AS at FROM decks').all()) put(fit(d.title, null, whole, words), d.at, () => ({ kind: 'deck', id: d.id, title: d.title, sub: 'Flashcards', provider: null, hash: `#/home/cards?deck=${d.id}` }));
+  for (const s of q('SELECT id, name, text FROM snippets').all()) put(fit(s.name, s.text, whole, words), first, () => ({ kind: 'snippet', id: s.id, title: s.name, sub: plain(s.text), provider: null, hash: `#/settings/snippets?snippet=${s.id}` }));
+  for (const d of q('SELECT id, title, created_at AS at FROM decks').all()) put(fit(d.title, null, whole, words), d.at, () => ({ kind: 'deck', id: d.id, title: d.title, sub: 'Flashcards', provider: null, hash: `#/chats/cards?deck=${d.id}` }));
   for (const s of q('SELECT id, chat, message, author, title, note, text, created_at AS at FROM stars').all()) put(fit(plain(s.text), `${s.note} ${s.title} ${s.text}`, whole, words), s.at, () => ({ kind: 'star', id: s.id, title: plain(s.text), sub: s.note || s.title, provider: MEMBERS[s.author] ? s.author : null, hash: `#/home/starred?star=${s.id}` }));
   return out.sort((a, b) => a.rank - b.rank || (b.at === a.at ? 0 : b.at - a.at)).slice(0, MOST).map((x) => x.row());
 }

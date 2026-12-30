@@ -141,7 +141,7 @@ struct ChatView: View {
                 if c.tasks.has { tasks }
                 TalkScroll(held: held) { if let d = talk.d { said(d) } else { Waiting(rows: 5, bubbles: true).padding(.bottom, 10) } }
                 if let d = talk.d { foot(d, reader) }
-            }
+            }.onChange(of: wanted, initial: true) { if let w = wanted { store.route.query["message"] = nil; Task { await find(w, reader) } } }
         }
     }
 
@@ -342,6 +342,15 @@ struct ChatView: View {
     }
     /// held stays on until the older messages have their place, so what you're reading doesn't move.
     private func older() { held = true; Task { await store.attempt { try await talk.older(id) }; try? await Task.sleep(for: .milliseconds(150)); held = false } }
+    /// A link to one message in this chat.
+    private var wanted: String? { talk.d != nil && store.route.section == .chats && store.route.id == id ? store.route.query["message"] : nil }
+    private func find(_ m: String, _ reader: ScrollViewProxy) async {
+        held = true; defer { held = false }
+        for _ in 0..<80 where talk.more == true && !talk.messages.contains(where: { $0.mid.str == m }) { guard (try? await talk.older(id)) != nil else { break } }
+        guard let at = talk.messages.first(where: { $0.mid.str == m })?.seq.int else { store.toast("This message isn’t in the chat any more."); return }
+        try? await Task.sleep(for: .milliseconds(80)); held = false
+        await Pointed.shared.show(m, talk.marks.last { $0 <= at }, reader)
+    }
     private func mark(_ done: Bool) {
         Task {
             guard await store.attempt({ try await API.call("chat/mark", ["id": id, "done": done]) }) else { return }

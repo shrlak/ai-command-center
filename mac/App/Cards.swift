@@ -47,7 +47,8 @@ struct CardsPage: View {
                     else { Group { if let e = feed.error { Failed(error: e, retry: feed.load) } else { Waiting(rows: 3) } }.padding(20).frame(maxWidth: 760, maxHeight: .infinity, alignment: .topLeading).frame(maxWidth: .infinity) }
                 }
             }
-        }.animation(.smooth(duration: 0.3), value: learning).task { await feed.follow("cards") }.sheet(item: $open) { DeckView(id: $0.id, title: $0.title) }
+        }.animation(.smooth(duration: 0.3), value: learning).task { await feed.follow("cards") }
+        .onChange(of: store.route.query["deck"], initial: true) { if store.route.id == "cards", let d = store.route.query["deck"] { learning = d; store.route.query["deck"] = nil } }.sheet(item: $open) { DeckView(id: $0.id, title: $0.title) }
     }
     private func decks(_ all: [JSON]) -> some View {
         ScrollView { VStack(spacing: 12) { ForEach(all) { d in row(d) } }.padding(20).frame(maxWidth: 760).frame(maxWidth: .infinity).animation(.spring(duration: 0.4), value: all.map(\.id)) }
@@ -62,7 +63,7 @@ struct CardsPage: View {
                 else { Text(Words.plural(d["count"].int, "card") + (due > 0 ? ", \(due) to learn now" : ", all learned for now")).font(.system(size: 12.5)).monospacedDigit().foregroundStyle(due > 0 ? Look.blueText : Look.ink2) }
                 if d.sourceHash.has, let r = Route(d.sourceHash.str) { Button(d.sourceTitle.has ? "From “\(d.sourceTitle.str)”" : "Open the chat") { store.go(r) }.buttonStyle(.wordy).font(.system(size: 12.5)).lineLimit(1) }
             }.frame(maxWidth: .infinity, alignment: .leading)
-            if failed { Button("Try again") { store.call("cards/make", ["deck": id]) }.buttonStyle(.pill) }
+            if failed { Button("Try again") { store.call("cards/retry", ["id": id]) }.buttonStyle(.pill) }
             else if !making { Button(due > 0 ? "Learn" : "Practice") { learning = "\(id)" }.buttonStyle(.pill) }
             Menu {
                 if !making, !failed { Button("Change the cards…") { open = Deck(id: "\(id)", title: d.title.str) }; Button("Save for Anki…") { export("\(id)") }; Divider() }
@@ -106,17 +107,19 @@ private struct Learn: View {
                     side(c.back.str, "Answer").opacity(turned ? 1 : 0).rotation3DEffect(.degrees(turned || still ? 0 : -180), axis: (0, 1, 0), perspective: 0.4)
                 }
             }.buttonStyle(.plain).frame(maxWidth: 620, maxHeight: 380).accessibilityLabel(turned ? "Answer: \(Mark.plain(c.back.str))" : "Question: \(Mark.plain(c.front.str))").accessibilityHint("Turns the card over")
-            if turned { HStack(spacing: 8) { ForEach(Array(Learn.ways.enumerated()), id: \.offset) { i, w in Button { rate(c, w.how) } label: { HStack(spacing: 7) { Text(w.name); Text("\(i + 1)").font(.system(size: 11)).quiet().accessibilityHidden(true) } }.buttonStyle(.pill) } }.transition(.opacity) }
+            if turned { HStack(spacing: 8) { ForEach(Array(Learn.ways.enumerated()), id: \.offset) { i, w in Button { rate(c, w.how) } label: { HStack(spacing: 7) { Text(w.name); Text(Learn.wait(c.next[w.how].double)).font(.system(size: 11.5)).monospacedDigit().quiet() } }.buttonStyle(.pill).help("Comes back in \(Learn.wait(c.next[w.how].double)). Key \(i + 1)") } }.transition(.opacity) }
             else { Button("Show answer", action: turn).buttonStyle(.primary) }
         }.padding(24).frame(maxWidth: .infinity, maxHeight: .infinity).id("\(c["id"].any) \(known)").transition(.asymmetric(insertion: .move(edge: .trailing).combined(with: .opacity), removal: .move(edge: .leading).combined(with: .opacity)))
     }
+    /// "10 min", "6 h", "4 days"
+    private static func wait(_ ms: Double?) -> String { guard let ms else { return "" }; let m = ms / 60_000; return m < 60 ? "\(max(1, Int(m.rounded()))) min" : m < 1440 ? "\(Int((m / 60).rounded())) h" : m < 43_200 ? Words.plural(Int((m / 1440).rounded()), "day") : Words.plural(Int((m / 43_200).rounded()), "month") }
     private func side(_ text: String, _ name: String) -> some View {
         VStack(spacing: 0) { Text(name).font(.system(size: 12, weight: .medium)).quiet().padding(.top, 18); ScrollView { Markdown(text: text, size: 17).frame(maxWidth: .infinity).padding(.horizontal, 28).padding(.vertical, 16) }.scrollBounceBehavior(.basedOnSize).defaultScrollAnchor(.center, for: .alignment) }.frame(maxWidth: .infinity, maxHeight: .infinity).plate(26).contentShape(Rectangle())
     }
     private func turn() { withAnimation(still ? .easeOut(duration: 0.15) : .spring(duration: 0.45, bounce: 0.12)) { turned.toggle() } }
     private func load() async {
         do {
-            let r = try await API.call(API.path("cards/deck", ["id": deck.isEmpty ? "due" : deck])), all = r.cards.list, due = all.filter { ($0.dueAt.date ?? .distantPast) <= .now }
+            let r = try await API.call(API.path("cards/deck", ["id": deck.isEmpty ? "due" : deck])), all = r.cards.list, due = all.filter(\.due.isTrue)
             line = due.isEmpty && !deck.isEmpty ? all.shuffled() : due; total = line?.count ?? 0; error = nil
         } catch { self.error = error.localizedDescription }
     }
@@ -150,5 +153,5 @@ private struct DeckView: View {
     private var deck: Any { Int(id) ?? id }
     private func save(_ c: JSON, _ f: String, _ b: String) { guard !f.isEmpty, !b.isEmpty else { return }; Store.shared.call("cards/edit", ["id": c["id"].any, "deck": deck, "front": f, "back": b]) }
     private func add() { Store.shared.call("cards/edit", ["deck": deck, "front": front, "back": back]); front = ""; back = "" }
-    private func remove(_ c: JSON) { Task { await Store.shared.attempt { let r = try await API.call("cards/delete", ["id": c["id"].any]); Store.shared.toast("Card deleted.", action: "Undo") { Store.shared.call("cards/restore", r.any as? [String: Any] ?? [:]) } } } }
+    private func remove(_ c: JSON) { Task { await Store.shared.attempt { let r = try await API.call("cards/delete", ["id": c["id"].any]); Store.shared.toast("Card deleted.", action: "Undo") { Store.shared.call("cards/restore", ["row": r.any]) } } } }
 }

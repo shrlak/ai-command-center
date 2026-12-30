@@ -235,7 +235,7 @@ struct SourcesView: View {
             if d != nil, links.isEmpty, papers.isEmpty, files.isEmpty { Text("No links, papers or files come up here.").quiet() }
             if !papers.isEmpty { part("Papers", papers.count) { ForEach(papers, id: \.doi.str) { p in row("doc.text", p.title.has ? p.title.str : p.doi.str, p.title.has ? p.doi.str : "") { Out.open("https://doi.org/\(p.doi.str)") } } } }
             if !links.isEmpty { part("Links", links.count) { ForEach(links, id: \.url.str) { l in row("link", l.title.has ? l.title.str : l.url.str, l.host.str + (l.count.int > 1 ? ", \(l.count.int) times" : "")) { Out.open(l.url.str) } } } }
-            if !files.isEmpty { part("Files", files.count) { ForEach(files, id: \.path.str) { f in row("doc", f.name.has ? f.name.str : f.path.str, f.there.isTrue ? Words.folder((f.path.str as NSString).deletingLastPathComponent) : "Not there any more") { if f.there.isTrue { NSWorkspace.shared.activateFileViewerSelecting([URL(filePath: f.path.str)]) } } } } }
+            if !files.isEmpty { part("Files", files.count) { ForEach(files, id: \.path.str) { f in row("doc", f.name.has ? f.name.str : f.path.str, f.there != .bool(false) ? Words.folder((f.path.str as NSString).deletingLastPathComponent) : "Not there any more") { if f.there != .bool(false) { NSWorkspace.shared.activateFileViewerSelecting([URL(filePath: f.path.str)]) } } } } }
         } foot: {
             if !papers.isEmpty { Button(busy ? "Fetching" : "Save as BibTeX…") { Task { await bib() } }.buttonStyle(.pill).disabled(busy).help("Asks doi.org for the details of each paper") }
             if !links.isEmpty || !papers.isEmpty { Button("Copy list") { copy() }.buttonStyle(.pill) }

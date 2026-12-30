@@ -22,8 +22,8 @@ private struct JumpView: View {
     @State private var found: [JSON] = []
     @State private var at = 0
     @FocusState private var on: Bool
-    private static let kinds = ["chat": "Chat", "group": "Group", "project": "Project", "star": "Starred answer", "snippet": "Snippet", "label": "Label", "course": "Class", "file": "File", "saved": "Saved task", "page": "Page"]
-    private static let icons = ["group": "person.2", "project": "folder", "star": "star", "snippet": "text.quote", "label": "tag", "course": "graduationcap", "file": "doc", "saved": "tray.full", "page": "macwindow"]
+    private static let kinds = ["chat": "Chat", "group": "Group", "project": "Project", "star": "Starred answer", "snippet": "Snippet", "deck": "Flashcards", "label": "Label", "course": "Class", "file": "File", "saved": "Saved task", "page": "Page"]
+    private static let icons = ["group": "person.2", "project": "folder", "star": "star", "snippet": "text.quote", "deck": "rectangle.on.rectangle.angled", "label": "tag", "course": "graduationcap", "file": "doc", "saved": "tray.full", "page": "macwindow"]
     /// The pages of the app itself. They're there without asking the engine.
     private var pages: [Goal] {
         let all: [(String, String, String, Route)] = Section.allCases.map { ($0.title, "", $0.symbol, Route($0)) } + [
@@ -35,13 +35,13 @@ private struct JumpView: View {
         return all.filter { p in p.0.lowercased().split(separator: " ").contains { $0.hasPrefix(w) } || p.0.lowercased().hasPrefix(w) }.map { p in Goal(id: "p" + p.3.hash, title: p.0, sub: p.1.isEmpty ? "Page" : p.1, icon: p.2, ai: nil) { store.go(p.3) } }
     }
     private var goals: [Goal] {
-        pages + found.map { f in
+        pages + found.filter { $0.kind.str != "page" }.map { f in
             let kind = f.kind.str, sub = f.sub.has ? f.sub.str : JumpView.kinds[kind] ?? ""
             return Goal(id: "\(kind) \(f.id)", title: f.title.str, sub: sub, icon: JumpView.icons[kind], ai: kind == "chat" || kind == "star" ? f.provider.string : nil) { go(f) }
         }
     }
     private func go(_ f: JSON) {
-        if f.kind.str == "snippet" { store.copy(f.text.has ? f.text.str : f.title.str, "Snippet copied."); return }
+        if f.kind.str == "snippet" { store.copy(Shelf.shared.snippets.data?.list.first { $0["id"] == f["id"] }?.text.str ?? f.title.str, "Snippet copied."); return }
         if let r = Route(f["hash"].str) { store.go(r) }
     }
     var body: some View {
