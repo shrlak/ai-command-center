@@ -3,11 +3,11 @@ import AppKit
 import SwiftUI
 
 private enum SettingsTab: String, CaseIterable, Identifiable {
-    case general, widget, notifications, ais, skills, snippets, sync, github, cloudflare, backup, updates
+    case general, widget, notifications, ais, skills, snippets, sync, github, cloudflare, iphone, backup, updates
     var id: String { rawValue }
-    var name: String { switch self { case .ais: "AIs"; case .github: "GitHub"; default: rawValue.capitalized } }
+    var name: String { switch self { case .ais: "AIs"; case .github: "GitHub"; case .iphone: "iPhone"; default: rawValue.capitalized } }
     var title: String { self == .skills ? "Skills and connectors" : self == .snippets ? "Snippets and labels" : name }
-    var symbol: String { switch self { case .general: "slider.horizontal.3"; case .widget: "macwindow"; case .notifications: "bell"; case .skills: "sparkles"; case .snippets: "text.quote"; case .backup: "externaldrive"; case .sync: "arrow.triangle.2.circlepath"; default: "arrow.down.circle" } }
+    var symbol: String { switch self { case .general: "slider.horizontal.3"; case .widget: "macwindow"; case .notifications: "bell"; case .skills: "sparkles"; case .snippets: "text.quote"; case .backup: "externaldrive"; case .iphone: "iphone"; case .sync: "arrow.triangle.2.circlepath"; default: "arrow.down.circle" } }
 }
 
 struct SettingsPage: View {
@@ -33,6 +33,7 @@ struct SettingsPage: View {
         case .sync: SyncPane()
         case .github: GithubPane()
         case .cloudflare: CloudflarePane()
+        case .iphone: PhonePane()
         case .backup: BackupPane()
         case .updates: UpdatesPane()
         }
@@ -183,8 +184,10 @@ private struct PlanInset: View {
             SetUp(ai: ai)
             Setting("Price a month") { Saved("US dollars", written(plan.price)) { price($0) }.multilineTextAlignment(.trailing).monospacedDigit().frame(width: 160).accessibilityLabel("Price a month") }
             Setting("Renews on day") { Saved("1 to 31", written(plan.renewsOn)) { day($0) }.multilineTextAlignment(.trailing).monospacedDigit().frame(width: 160).accessibilityLabel("Renews on day") }
+            Setting("Keep for yourself", "Tasks that start by themselves leave this much of every limit alone") { Pop("Keep for yourself", "\(store.settings.keep[ai].int)", PlanInset.shares) { store.set(["keep": [ai: Int($0) ?? 0]]) } }
         } head: { FaceTitle(ai: ai) }
     }
+    private static let shares: [(id: String, name: String)] = [(id: "0", name: "Nothing")] + [10, 20, 30, 50, 70].map { (id: String($0), name: "\($0)%") }
     private func written(_ n: JSON) -> String { n.double.map { $0 == $0.rounded() && abs($0) < 1e12 ? String(Int($0)) : String($0) } ?? "" }
     private func price(_ text: String) {
         // 1,000 is a thousand, and 19,99 is what many write for 19.99.
