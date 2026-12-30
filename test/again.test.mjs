@@ -155,6 +155,12 @@ test('three tries in a row without getting anywhere, then it waits for you', asy
   } finally { delete process.env.ACC_FAKE_FAIL; }
 });
 
+test('gone for longer: the pauses grow up to an hour, and only after about five hours it waits for you', async () => {
+  let tries = 0; again.whenDue('test', async ({ id, out }) => { tries++; again.later({ kind: 'test', id, out: { ...out, claude: { at: Date.now() + 5 * 60_000, busy: true } } }); });
+  again.later({ kind: 'test', id: 'x', out: { claude: { at: Date.now() - 1, busy: true } } }); const pauses = [];
+  for (let i = 0; i < 12 && !again.waitingFor('test', 'x').held; i++) { await again.look(Date.now() + 100 * 60_000); pauses.push(Math.round((again.waitingFor('test', 'x').at - Date.now()) / 60_000)); }
+  assert.equal(tries, 8); assert.deepEqual(pauses, [10, 20, 40, 60, 60, 60, 60, 60]); assert.equal(again.waitingFor('test', 'x').held, true); again.cancel('test', 'x');
+});
 test('other errors never wait, and stopping it yourself ends the wait', async () => {
   process.env.ACC_FAKE_FAIL = 'claude'; world({ claude: { says: 'API Error: 529 Overloaded. This is a server-side issue, usually temporary — try again in a moment.' } });
   try { const r = await group(); assert.equal(r.again, null); assert.ok(r.messages.filter((m) => m.status === 'failed').length > 1); } finally { delete process.env.ACC_FAKE_FAIL; }

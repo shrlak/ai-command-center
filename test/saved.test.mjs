@@ -108,6 +108,7 @@ test('folder tasks: too much at once, a folder that’s gone, and what would go 
 
 test('folder tasks: your share holds them back, and nothing is lost while the app is closed', async () => {
   const dir = dirFor('three'), id = await add('Readings', 'Check them.'); await keep(90); await a.post('saved/watch', { id, folder: dir, on: true }); fs.writeFileSync(path.join(dir, 'a.csv'), '1'); await until(async () => /New files are waiting/.test((await one(id)).watch.error || '')); assert.equal((await one(id)).uses, 0);
+  fs.rmSync(path.join(dir, 'a.csv')); await until(async () => (await one(id)).watch.error === null, 20_000); fs.writeFileSync(path.join(dir, 'a.csv'), '1'); await until(async () => /New files are waiting/.test((await one(id)).watch.error || ''));
   await keep(0); const r = await last(id); assert.deepEqual(attached(r).map((p) => path.basename(p)), ['a.csv']); assert.equal((await one(id)).watch.error, null);
   // Deleted and put back, or the same name again later, is a new file.
   const row = await a.post('saved/delete', { id }); fs.writeFileSync(path.join(dir, 'b.csv'), '1'); await pause(900); assert.equal((await rooms()).filter((x) => x.title === 'Readings' && x.createdAt > r.createdAt).length, 0); await a.post('saved/restore', { row }); assert.equal((await one(id)).watch.on, true); fs.rmSync(path.join(dir, 'a.csv')); await pause(400); fs.writeFileSync(path.join(dir, 'a.csv'), '2'); await until(async () => (await one(id)).uses === 2); assert.deepEqual(attached(await a.idle((await one(id)).lastRoom)).map((p) => path.basename(p)), ['a.csv']);

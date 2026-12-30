@@ -54,7 +54,7 @@ export function addTask({ text, pick, seats, lead, places, projectId, contextCha
 export function moveTask(id, when) { one(id); const w = whenOf(when); q('UPDATE schedule SET days = ?, time = ?, next_at = ?, paused = 0, missed_at = NULL, waits_from = NULL, error = NULL WHERE id = ?').run(w.days && JSON.stringify(w.days), w.time, w.next, String(id)); emit('schedule'); }
 export function pauseTask(id, on) {
   const r = one(id), days = r.days && JSON.parse(r.days);
-  q('UPDATE schedule SET paused = ?, next_at = ? WHERE id = ?').run(on ? 1 : 0, days ? nextTime({ days, time: r.time }) : r.next_at, r.id);
+  q('UPDATE schedule SET paused = ?, next_at = ?, waits_from = NULL WHERE id = ?').run(on ? 1 : 0, days ? nextTime({ days, time: r.time }) : r.next_at, r.id);
   emit('schedule');
 }
 export function removeTask(id) { one(id); q('DELETE FROM schedule WHERE id = ?').run(String(id)); emit('schedule'); }
@@ -62,7 +62,7 @@ export function removeTask(id) { one(id); q('DELETE FROM schedule WHERE id = ?')
 export function runTask(id, { self = false } = {}) {
   const r = one(id);
   let room = null, error = null;
-  try { room = createRoom({ ...seated(JSON.parse(r.setup), { keep: self }), text: r.text, one: true }); } catch (e) { error = e.message; }
+  try { room = createRoom({ ...seated(JSON.parse(r.setup), { keep: self }), text: r.text, one: true, self }); } catch (e) { error = e.message; }
   q('UPDATE schedule SET last_at = ?, last_room = COALESCE(?, last_room), error = ?, missed_at = NULL, waits_from = NULL WHERE id = ?').run(Date.now(), room, error, r.id);
   emit('schedule');
   if (error) throw new Error(error);

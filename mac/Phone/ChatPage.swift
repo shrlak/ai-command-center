@@ -24,6 +24,8 @@ import SwiftUI
         let loader = Task { for await _ in ask.stream { await load(id); try? await Task.sleep(for: .milliseconds(700)); if Task.isCancelled { return } } }
         defer { loader.cancel(); ask.continuation.finish() }
         for await e in ear {
+            // What was new before the line broke may be old by now.
+            if e.type.str == "back" { news = [:] }
             if e.type.str == "chat-delta" { if e["id"].str == id { news[e.turn.id] = e.turn } }
             else if e["id"].isNull || e["id"].str == id { ask.continuation.yield() }
         }
@@ -131,7 +133,13 @@ struct ChatPage: View {
             if let s = item.seq, let list = did[s], !(working && s == talk.messages.last?.seq.int && list.count == 1) { Did(steps: list) }
         }
         if working, talk.mine == nil { Typing(ai: ai, activity: talk.latest) }
-        if d.again.has { Again(kind: "chat", id: id, note: d.again) }
+        if let n = stopped(d) { Again(kind: "chat", id: id, note: n) }
+    }
+    /// What the Mac says about a limit. A chat that stopped in its own tool can go on from here as well.
+    private func stopped(_ d: JSON) -> JSON? {
+        if d.again.has { return d.again }
+        guard d.stopped.has else { return nil }
+        var o = d.stopped.fields; o["providers"] = .array([d.stopped.provider]); o["offer"] = .bool(true); return .object(o)
     }
     @ViewBuilder private func row(_ d: JSON, _ ai: String, _ item: Turns.Item, _ before: Turns.Item?, _ after: Turns.Item?, _ again: JSON) -> some View {
         let t = item.turn

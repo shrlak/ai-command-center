@@ -22,6 +22,7 @@ export function fits(pattern, name) {
 }
 /** Real files only. A link could lead somewhere you didn't pick. */
 const namesIn = (dir) => fs.readdirSync(dir, { withFileTypes: true }).filter((e) => e.isFile() && !PASSING.test(e.name)).map((e) => e.name);
+const WAITS = 'New files are waiting. The task starts once there’s enough left of the plan.';
 const GONE = 'This folder can’t be found. It may have been moved or renamed. Once it’s back, the task goes on.', BARRED = 'macOS doesn’t let the app read this folder. Allow it in System Settings, Privacy & Security, Files and Folders.';
 const why = (e) => (e.code === 'EPERM' || e.code === 'EACCES' ? BARRED : GONE);
 
@@ -78,6 +79,7 @@ function look(id) {
   }
   // An empty one hasn't got its content yet.
   const coming = [...w.files].filter(([, f]) => f.size > 0), whole = coming.filter(([, f]) => now - f.since >= STILL);
+  if (!coming.length && [WAITS, NOBODY].includes(r.error)) say(r, null); // nothing is waiting any more
   if (!coming.length) return again(id, w, w.gone.size ? 6 * SEC : REST);
   const start_ = Math.max(Math.min(...coming.map(([, f]) => f.first)) + TOGETHER, (r.last_at || 0) + REST);
   if (!whole.length || now < start_) return again(id, w, whole.length === coming.length ? Math.max(start_ - now, 5) : Math.min(SEC, STILL));
@@ -103,7 +105,7 @@ async function begin(r, w, whole) {
   const t = find(r.id);
   if (!t || !row(r.id)?.active) return 0;
   const wait = waitFor(JSON.parse(t.setup));
-  if (wait) { if (!wait.unsure) say(r, wait.nobody ? NOBODY : 'New files are waiting. The task starts once there’s enough left of the plan.'); return TOGETHER; }
+  if (wait) { if (!wait.unsure) say(r, wait.nobody ? NOBODY : WAITS); return TOGETHER; }
   try {
     checkWatch(t, r.folder);
     const files = [];

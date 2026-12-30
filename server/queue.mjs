@@ -1,5 +1,5 @@
 // The queue: work you line up, done one after the other, if you like only at certain hours. Each one is a group chat of its own, or a chat with one AI.
-// What stops at a limit goes on after the reset, or right away with another AI if the choice was left to the app, and the next one doesn't wait for it.
+// What stops at a limit goes on after the reset, or right away with another AI if the choice was left to the app, and the next one doesn't wait for it. The same goes for an AI that can't be reached for a while.
 import { randomUUID } from 'node:crypto';
 import path from 'node:path';
 import { spotOf } from './access.mjs';
@@ -53,7 +53,7 @@ const running = () => !!q("SELECT 1 FROM queue WHERE state = 'running'").get();
 const waits = (r) => (r.state === 'limit' && r.room ? waitingFor('room', r.room) : null);
 const view = (r) => ({
   id: r.id, title: r.title, text: r.text, setup: JSON.parse(r.setup), state: r.state, provider: r.provider, room: r.room && q('SELECT 1 FROM rooms WHERE id = ?').get(r.room) ? r.room : null, error: r.error,
-  startedAt: r.started_at, finishedAt: r.finished_at, at: waits(r)?.at || null, files: JSON.parse(r.files).map(about),
+  startedAt: r.started_at, finishedAt: r.finished_at, at: waits(r)?.at || null, busy: !!waits(r)?.busy, files: JSON.parse(r.files).map(about),
 });
 const one = (id) => { const r = q('SELECT * FROM queue WHERE id = ?').get(String(id)); if (!r) throw new Error('This isn’t in the queue any more.'); return r; };
 function set(id, patch) { const keys = Object.keys(patch); q(`UPDATE queue SET ${keys.map((k) => `${k} = ?`).join(', ')} WHERE id = ?`).run(...keys.map((k) => patch[k] ?? null), id); emit('queue'); }
@@ -64,25 +64,40 @@ const changed = () => { emit('queue'); poke(); };
 const clash = (a, b) => { const spots = (list) => (list || []).map(spotOf), inside = (x, y) => x === y || x.startsWith(y + path.sep); return spots(a).some((x) => spots(b).some((y) => inside(x, y) || inside(y, x))); };
 /** What stopped at a limit and goes on by itself, with the folders it's in the middle of. */
 const stuck = () => q("SELECT * FROM queue WHERE state = 'limit'").all().map((r) => ({ places: JSON.parse(r.setup).places, wait: waits(r) })).filter((s) => s.wait?.auto);
+/** Who can't be reached or has run out, as others in the queue have found out: AI → until when. Nobody else has to try that again. */
+function away(now) {
+  const until = new Map(), add = (p, at) => { if (at > now) until.set(p, Math.max(until.get(p) || 0, at)); };
+  for (const r of q("SELECT * FROM queue WHERE state IN ('running', 'limit')").all()) {
+    for (const [p, at] of Object.entries(JSON.parse(r.tried || '{}'))) add(p, at);
+    const w = waits(r);
+    if (w?.busy && w.auto && w.at) for (const p of w.providers) add(p, w.at + MIN); // whoever stopped there goes first
+  }
+  return until;
+}
 /** null if this one can start now. Otherwise { at }: when, as far as anyone knows. */
-function held(r, half) {
+function held(r, half, out) {
   const setup = JSON.parse(r.setup), inWay = half.find((s) => clash(s.places, setup.places));
-  return inWay ? { at: inWay.wait.at } : waitFor(setup);
+  if (inWay) return { at: inWay.wait.at };
+  const low = waitFor(setup);
+  if (low || !out.size) return low;
+  if (setup.pick === 'most') return most({ not: [...out.keys()] }) ? null : { at: Math.min(...out.values()) };
+  const gone = (setup.seats || []).filter((s) => out.has(s?.provider)).map((s) => out.get(s.provider));
+  return gone.length ? { at: Math.max(...gone) } : null;
 }
 function standing(now = Date.now()) {
   const count = Object.fromEntries(q('SELECT state, COUNT(*) n FROM queue GROUP BY state').all().map((r) => [r.state, r.n]));
   if (!Object.keys(count).length) return { state: 'empty', at: null };
   if (count.running) return { state: 'working', at: null };
   if (!count.waiting && !count.limit) return { state: 'done', at: null };
-  const p = plan(), half = stuck(), ats = half.map((s) => s.wait.at);
+  const p = plan(), half = stuck(), out = away(now), ats = half.map((s) => s.wait.at), busy_ = half.some((s) => s.wait.busy);
   if (count.waiting) {
     if (p.paused) return { state: 'paused', at: null };
     const open = p.now ? now : opensAt(p, now);
     if (open > now) return { state: 'early', at: open };
-    for (const r of waiting()) { const h = held(r, half); if (!h || h.unsure) return { state: 'working', at: null }; ats.push(h.at); }
+    for (const r of waiting()) { const h = held(r, half, out); if (!h || h.unsure) return { state: 'working', at: null }; ats.push(h.at); }
   }
   const known = ats.filter(Boolean);
-  return { state: 'limit', at: known.length ? Math.min(...known) : null };
+  return { state: 'limit', at: known.length ? Math.min(...known) : null, busy: busy_ };
 }
 /** What runs, then what waits for a limit, then what's next in its order, then what's over, with the newest first. */
 export function queueNow() {
@@ -189,7 +204,7 @@ function passOn(r, now) {
   for (const p of wait.providers) if (wait.at || !(tried[p] > now)) tried[p] = wait.at || now + 15 * MIN;
   const next = most({ not: [...wait.providers, ...Object.keys(tried).filter((p) => tried[p] > now)] }), note = JSON.stringify(tried);
   if (note !== r.tried) q('UPDATE queue SET tried = ? WHERE id = ?').run(note, r.id);
-  if (!next || !handOn(r.room, next)) return false;
+  if (!next || !handOn(r.room, next, { self: true })) return false;
   set(r.id, { state: 'running', provider: next, error: null });
   return true;
 }
@@ -201,10 +216,10 @@ function settle(now) {
     else if (o.state === 'running') { if (r.state !== 'running') set(r.id, { state: 'running', error: null }); }
     else if (o.state === 'limit') {
       if (passOn(r, now)) continue;
-      const error = waitingFor('room', r.room)?.auto ? null : 'It stopped at a limit and waits for you. Open it to go on.';
+      const w = waitingFor('room', r.room), error = w?.auto ? null : w?.busy ? 'It couldn’t get through and waits for you. Open it to go on.' : 'It stopped at a limit and waits for you. Open it to go on.';
       if (r.state !== 'limit' || r.error !== error) set(r.id, { state: 'limit', error });
     } else if (cut && o.state !== 'done') {
-      if (r.tries < 1 && resume(r.room)) set(r.id, { tries: r.tries + 1 }); else end(r, 'failed', 'The app was closed twice while this was running. Try it again.');
+      if (r.tries < 1 && resume(r.room, { self: true })) set(r.id, { tries: r.tries + 1 }); else end(r, 'failed', 'The app was closed twice while this was running. Try it again.');
     } else end(r, o.state, o.error);
   }
 }
@@ -214,12 +229,12 @@ const following = () => !!q("SELECT 1 FROM saved_runs s WHERE queued = 1 AND NOT
 function startNext(now) {
   const p = plan();
   if (p.paused || (!p.now && opensAt(p, now) > now) || running() || following()) return;
-  const half = stuck();
+  const half = stuck(), out = away(now);
   for (const r of waiting()) {
-    const h = held(r, half);
+    const h = held(r, half, out);
     if (h) { const error = h.nobody ? NOBODY : null; if (r.error !== error) set(r.id, { error }); continue; }
     try {
-      const setup = seated(JSON.parse(r.setup), { keep: true }), room = createRoom({ ...setup, title: r.title, text: withFiles(r.text, JSON.parse(r.files)), one: true });
+      const setup = seated(JSON.parse(r.setup), { keep: true, not: [...out.keys()] }), room = createRoom({ ...setup, title: r.title, text: withFiles(r.text, JSON.parse(r.files)), one: true, self: true });
       set(r.id, { state: 'running', room, provider: setup.lead, error: null, tries: 0, tried: null, started_at: Date.now(), finished_at: null });
       if (r.saved) begun({ saved: r.saved, room, chain: JSON.parse(r.chain || '[]'), queued: true });
       return;

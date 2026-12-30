@@ -53,7 +53,7 @@ private struct JumpView: View {
             }.padding(.horizontal, 20).frame(height: 58)
             if !all.isEmpty {
                 Divider()
-                ScrollViewReader { s in ScrollView { LazyVStack(spacing: 1) { ForEach(Array(all.enumerated()), id: \.element.id) { i, g in row(g, i == at).id(i) } }.padding(8) }.frame(maxHeight: 400).fixedSize(horizontal: false, vertical: true).onChange(of: at) { _, n in s.scrollTo(n) } }
+                ScrollViewReader { s in ScrollView { LazyVStack(spacing: 1) { ForEach(Array(all.enumerated()), id: \.element.id) { i, g in row(g, i == at) } }.padding(8) }.frame(maxHeight: 400).fixedSize(horizontal: false, vertical: true).onChange(of: at) { _, n in if all.indices.contains(n) { s.scrollTo(all[n].id) } } }
             } else if !text.isEmpty { Divider(); Text("Nothing called “\(text)”.").quiet().padding(20).frame(maxWidth: .infinity, alignment: .leading) }
         }
         .frame(width: 600).background { RoundedRectangle(cornerRadius: 22, style: .continuous).fill(Look.face1).shadow(color: .black.opacity(0.3), radius: 34, y: 16) }.overlay { RoundedRectangle(cornerRadius: 22, style: .continuous).strokeBorder(Look.line, lineWidth: 0.75) }

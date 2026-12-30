@@ -215,6 +215,7 @@ function carryOn(c, to = c.provider) {
     q("INSERT INTO steps (chat_id, mid, after, text, detail, ts) SELECT ?, 'e' || n, after, text, detail, ts FROM steps WHERE chat_id = ? ORDER BY n").run(id, c.id);
     summarize(id);
     q('INSERT INTO chat_labels (chat_id, label) SELECT ?, label FROM chat_labels WHERE chat_id = ?').run(id, c.id);
+    q('INSERT INTO course_chats (course, chat, how) SELECT course, ?, how FROM course_chats WHERE chat = ?').run(id, c.id);
     kvSet(`from:${id}`, { id: c.id, source: c.source, seq, at: now, ...((other || voices.length > 1) && { voices }) });
     if (!other) kvSet(`next:${c.id}`, { id, seq });
     if (!other) kvSet(`pick:${id}`, m.model ? choice(c.provider, { model: m.model, level: m.level }) : picked);

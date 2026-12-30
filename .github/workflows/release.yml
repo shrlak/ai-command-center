@@ -166,6 +166,14 @@ jobs:
           CHECKS: ${{ inputs.checks }}
           PART: ${{ matrix.part }}
           SEE: '1'
+          FAILED: failed
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: failure()
+        with:
+          name: failed-${{ strategy.job-index }}
+          path: failed
+          if-no-files-found: ignore
+          retention-days: 3
       - if: always() && matrix.part == '1/3'
         run: APP="$PWD/app/AI Command Center.app/Contents/MacOS/AI Command Center" node --no-warnings mac/check/shots.mjs shots
         timeout-minutes: 8

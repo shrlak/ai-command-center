@@ -81,6 +81,14 @@ test('reminders: one for each chat, told once, and your turn until you’ve answ
   const three = await a.post('remind', { id: c.id, at: soon + DAY }); await a.post('chat/mark', { id: c.id, done: true }); assert.equal((await row()).status, 'done'); assert.equal((await row()).remind.rid, three.rid); lookAtReminders(soon + DAY + 1); assert.equal((await row()).status, 'waiting'); await a.post('remind/delete', { rid: three.rid });
 });
 
+test('reminders: answering a chat from elsewhere, or handing it over, settles it, too', async () => {
+  const { upsertChat, addMessages, summarize } = await import('../server/store.mjs'), { lookAtReminders } = await import('../server/reminders.mjs'), at = Date.now() - 9 * DAY;
+  for (const [n, act] of [['r1', (id) => a.post('chat/say', { id, text: 'I answer now' })], ['r2', (id) => a.post('chat/hand', { id, to: 'gemini', text: 'Your turn' })]]) {
+    const id = `claude-export:${n}`; upsertChat({ id, provider: 'claude', source: 'claude-export', nativeId: n, title: `From elsewhere ${n}`, createdAt: at, updatedAt: at }); addMessages(id, [{ mid: 'a', role: 'user', text: 'hi', ts: at }, { mid: 'b', role: 'assistant', text: 'hello', ts: at }]); summarize(id);
+    const { rid } = await a.post('remind', { id, at: Date.now() + 50 }), waits = async () => (await one(id)).status === 'waiting'; await new Promise((r) => setTimeout(r, 70)); lookAtReminders(); assert.ok(await waits());
+    const to = await act(id); assert.notEqual(to.id, id); await done(to.id); lookAtReminders(); assert.ok(!(await a.get('reminders')).some((x) => x.rid === rid), n); assert.equal(await waits(), false);
+  }
+});
 test('reminders: groups, today, and notices without your words', async () => {
   const { lookAtReminders, dueToday } = await import('../server/reminders.mjs'), news = []; listen((t, d) => { if (t === 'notice') news.push(d); });
   const room = (await a.get('rooms')).find((r) => r.title === 'Name ideas for the club newsletter'), at = Date.now() + 5000, { rid } = await a.post('remind', { id: `room:${room.id}`, at, note: 'Ask the advisor' });
@@ -156,10 +164,11 @@ test('tidy up: only quiet chats without any mark, each round can be taken back, 
 });
 
 test('two copies of a chat become one: what you put on the short one moves along', async () => {
-  const { upsertChat, addMessages, summarize } = await import('../server/store.mjs'), { join } = await import('../server/twins.mjs'), at = Date.now() - DAY, put = (id, source) => { upsertChat({ id, provider: 'claude', source, nativeId: 'n', title: 'Twin', createdAt: at, updatedAt: at }); addMessages(id, [{ mid: 'a', role: 'user', text: 'x', ts: at }, { mid: 'b', role: 'assistant', text: 'y', ts: at }]); summarize(id); return id; };
-  const live = put('claude-live:twin12', 'claude-live'), full = put('claude-export:twin12', 'claude-export'), label = (await a.get('labels'))[0].id;
+  const { upsertChat, addMessages, summarize } = await import('../server/store.mjs'), { join } = await import('../server/twins.mjs'), at = Date.now() - DAY, put = (id, source, mid = '') => { upsertChat({ id, provider: 'claude', source, nativeId: 'n', title: 'Twin', createdAt: at, updatedAt: at }); addMessages(id, [{ mid: `${mid}a`, role: 'user', text: 'x', ts: at }, { mid: `${mid}b`, role: 'assistant', text: 'y', ts: at }]); summarize(id); return id; };
+  const live = put('claude-live:twin12', 'claude-live'), full = put('claude-export:twin12', 'claude-export', 'other-'), label = (await a.get('labels'))[0].id;
   await a.post('chat/mark', { id: live, name: 'My name' }); await a.post('labels/set', { id: live, labels: [label] }); await a.post('star', { id: live, message: 'b' }); const { rid } = await a.post('remind', { id: live, at: Date.now() + DAY });
-  join(live, full); emit('chats'); const c = await one(full); assert.deepEqual([c.title, c.labels, c.remind.rid, (await open(full)).messages.at(-1).star !== null], ['My name', [label], rid, true]); assert.equal(await one(live), undefined); assert.equal(q('SELECT COUNT(*) n FROM chat_labels WHERE chat_id = ?').get(live).n, 0);
+  const { id: page } = await a.post('courses', { name: 'Twins', kind: 'class' }), no = await a.post('courses', { name: 'Not here', kind: 'class', words: ['Twin'] }); await a.post('courses/chat', { id: page, chat: live, how: 'added' }); await a.post('courses/chat', { id: no.id, chat: live, how: 'no' });
+  join(live, full); emit('chats'); const here = await a.get(`course?id=${page}`), not = await a.get(`course?id=${no.id}`); assert.deepEqual(here.chats.map((x) => x.id), [full], 'it stays on its page'); assert.deepEqual(not.suggested, [], 'and what doesn’t belong somewhere still doesn’t'); assert.deepEqual(q('SELECT message FROM stars WHERE chat = ?').all(full).map((s) => s.message), ['other-b'], 'the star is on the same answer'); const c = await one(full); assert.deepEqual([c.title, c.labels, c.remind.rid, !!(await open(full)).messages.at(-1).star], ['My name', [label], rid, true]); assert.equal(await one(live), undefined); assert.equal(q('SELECT COUNT(*) n FROM chat_labels WHERE chat_id = ?').get(live).n, 0);
 });
 
 test('jump anywhere: the right thing first, and quick with thousands of chats', async () => {

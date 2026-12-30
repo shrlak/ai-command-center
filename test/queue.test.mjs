@@ -34,7 +34,7 @@ test('empty, and what can’t be queued', async () => {
 test('one after the other, in its order, with one notice at the end', async () => {
   await quiet(); const n = a.calls().length, ids = [await line('First question about bearings'), await line('Second question about seals', { seats: SEATS, pick: undefined, lead: 'gemini' }), await line('A third one, but first', { first: true })];
   let s = await now(); assert.equal(s.state, 'paused'); assert.deepEqual(s.items.map((x) => x.id), [ids[2], ids[0], ids[1]]);
-  assert.deepEqual(Object.keys(s.items[0]).filter((k) => !['at', 'files'].includes(k)), ['id', 'title', 'text', 'setup', 'state', 'provider', 'room', 'error', 'startedAt', 'finishedAt']);
+  assert.deepEqual(Object.keys(s.items[0]).filter((k) => !['at', 'busy', 'files'].includes(k)), ['id', 'title', 'text', 'setup', 'state', 'provider', 'room', 'error', 'startedAt', 'finishedAt']);
   assert.deepEqual([s.items[0].setup.pick, s.items[0].setup.places, s.items[2].setup.lead, s.items[2].setup.seats.length], ['most', [], 'gemini', 3]);
   await held(async () => {
     await a.post('queue/plan', { paused: false }); const first = await settled(ids[2], 'running'); assert.ok(first.room && first.startedAt); assert.ok(ALL.includes(first.provider));
@@ -129,6 +129,21 @@ test('with “Continue by itself” off, a group at its limit needs you, and the
   await a.post('again/now', { kind: 'room', id: (await item(id)).room }); assert.equal((await settled(id)).error, null);
 });
 
+const CUT = 'API Error: Connection error.', away = (who) => world(Object.fromEntries(who.map((p) => [p, { says: CUT }])));
+test('the network is gone for a while: nothing is used up or lost, and all of it goes on afterwards', async () => {
+  await quiet(); const ids = [await line('One about pumps'), await line('Two about valves'), await line('Three about hoses'), await line('Four, for Claude', { pick: undefined, seats: [SEATS[0]] })]; process.env.ACC_FAKE_FAIL = ALL.join();
+  await away(ALL); const before = a.calls().length; await a.post('queue/plan', { paused: false });
+  await until(async () => { const s = await now(); return s.state === 'limit' && s.busy && s; }); await new Promise((r) => setTimeout(r, 400));
+  const s = await now(), states = s.items.map((x) => x.state); assert.ok(!states.includes('failed') && !states.includes('stopped'), states.join()); assert.ok(states.includes('waiting'), 'nobody runs into it once all of them have'); assert.ok(a.calls().length - before <= 8, `${a.calls().length - before} tries`);
+  const w = s.items.find((x) => x.state === 'limit'); assert.equal(w.busy, true); assert.equal(w.error, null); assert.ok(w.at > Date.now() + 3 * 60_000 && w.at < Date.now() + 6 * 60_000); assert.equal(news.filter((n) => n.id === 'queue').length, 0, 'no notice about something that goes on by itself');
+  // It’s back.
+  delete process.env.ACC_FAKE_FAIL; await world(); await again.look(Date.now() + 7 * 60_000); await queue.look(Date.now() + 7 * 60_000); for (const id of ids) await until(async () => { const x = await item(id); if (x.state !== 'done') { await again.look(Date.now() + 7 * 60_000); await queue.look(Date.now() + 7 * 60_000); } return x.state === 'done'; }, 20_000);
+});
+test('only one AI can’t be reached: the others do the work', async () => {
+  await quiet(); process.env.ACC_FAKE_FAIL = 'claude'; await world({ claude: { says: CUT } });
+  const mine = await line('For Claude alone', { pick: undefined, seats: [SEATS[0]] }), next = await line('For Claude alone, too', { pick: undefined, seats: [SEATS[0]] }), other = await line('For anyone'); await a.post('queue/plan', { paused: false });
+  assert.notEqual((await settled(other)).provider, 'claude'); assert.equal((await item(mine)).state, 'limit'); assert.equal((await item(next)).state, 'waiting', 'it doesn’t try again what has just failed'); delete process.env.ACC_FAKE_FAIL; await world();
+});
 test('failed, once more, stopped, and a group that’s gone', async () => {
   process.env.ACC_FAKE_FAIL = 'claude'; put(process.env.ACC_FAKE_WORLD, { claude: { says: 'API Error: 500 Internal server error.' } }); let id;
   try { id = await line('This goes wrong', { pick: '', seats: [SEATS[0]] }); const x = await settled(id, 'failed'); assert.match(x.error, /500/); } finally { delete process.env.ACC_FAKE_FAIL; }

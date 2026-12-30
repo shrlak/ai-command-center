@@ -98,6 +98,7 @@ private struct QueuePlan: View {
         switch state {
         case "paused": return "Paused. Nothing starts until you go on."
         case "early": return "Starts \(at ?? "later")."
+        case "limit" where d.busy.isTrue: return "The AIs can’t be reached right now." + (at.map { " It tries again \($0)." } ?? "")
         case "limit": return "Nobody has enough left right now." + (at.map { " It goes on \($0)." } ?? "")
         case "working" where d.plan.paused.isTrue && left > 1: return "Working. It pauses after this one."
         case "working": return left > 1 ? "Working. \(Words.plural(left - 1, "task")) to go after this one." : "Working on the last one."
@@ -136,6 +137,7 @@ private struct QueueRow: View {
         let took = t.finishedAt.date.map { ", \(Words.stamp($0))" } ?? ""
         switch state {
         case "running": return "Working on it"
+        case "limit" where t.busy.isTrue && !t.error.has: return "Couldn’t get through. It tries again " + (t["at"].date.map(Words.nextTime) ?? "later")
         case "limit": return t.error.has ? t.error.str : "Out of messages. It goes on " + (t["at"].date.map(Words.nextTime) ?? "after the reset")
         case "done": return "Done" + took
         case "failed": return t.error.has ? "Didn’t work: \(t.error.str)" : "Didn’t work" + took

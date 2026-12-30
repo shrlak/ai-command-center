@@ -23,11 +23,14 @@ struct Root: View {
         }
         .task { await store.begin() }
         .onOpenURL { url in store.open(url.absoluteString) }
+        .overlay(alignment: .top) {
+            if let name = store.joining { HStack(spacing: 10) { ProgressView(); Text("Connecting to “\(name)”") }.font(.subheadline).padding(.horizontal, 18).padding(.vertical, 12).background(.regularMaterial, in: Capsule()).padding(.top, 8) }
+        }
         .alert("That didn’t work", isPresented: $store.hasProblem) { Button("OK") {} } message: { Text(store.problem ?? "") }
-        .confirmationDialog("Connect to “\(store.offered?.name ?? "")” instead?", isPresented: $store.hasOffer, titleVisibility: .visible) {
-            Button("Connect") { store.takeOffer() }
+        .confirmationDialog("Connect to “\(store.offered?.name ?? "")” instead?", isPresented: $store.hasOffer, titleVisibility: .visible, presenting: store.offered) { link in
+            Button("Connect") { store.takeOffer(link) }
             Button("Cancel", role: .cancel) {}
-        } message: { Text("This iPhone is connected to “\(store.mac?.name ?? "")”. It can be connected to one Mac at a time.") }
+        } message: { _ in Text("This iPhone is connected to “\(store.mac?.name ?? "")”. It can be connected to one Mac at a time.") }
     }
 }
 

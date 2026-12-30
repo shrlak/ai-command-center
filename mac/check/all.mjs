@@ -1,13 +1,13 @@
 // Uses the whole app the way a person does, out of sight and with sample data, and compares what it shows with what the engine knows.
 //   node all.mjs [rounds] [words of a check] … every round starts the app anew. The last line counts what passed.
-//   PART=1/3 takes a third of the checks, so three machines can share them. SEE=1 says what stood there when one failed.
+//   PART=1/3 takes a third of the checks, so three machines can share them. SEE=1 says what stood there when one failed, FAILED=folder keeps pictures of it.
 import { execFileSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { appendFile, mkdir, mkdtemp, readFile, readdir, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
-import { App, wait } from './app.mjs';
+import { App, tree, wait } from './app.mjs';
 
 const checks = [];
 const check = (name, run) => checks.push({ name, run });
@@ -520,7 +520,7 @@ check('a reminder: set, seen in the list and removed', async (a) => {
 });
 check('a star keeps an answer, leads back to it, and can be undone', async (a) => {
   const had = (await a.api('stars')).length; await open(a, 'Add retry to the sensor upload'); await ofAnswer(a, 'Star'); await a.until(async () => (await a.api('stars')).length === had + 1, 'the star'); await a.sees({ label: 'Starred' }); const s = (await a.api('stars'))[0];
-  await a.go('#/chats/starred'); await a.sees({ role: 'Heading', label: 'Starred answers' }); await a.press('Remove star'); await a.until(async () => (await a.api('stars')).length === had, 'no star'); await said(a, /Star removed/); await a.press('Undo'); await a.until(async () => (await a.api('stars')).some((x) => x.sid === s.sid), 'the star back');
+  await a.go('#/chats/starred'); await a.sees({ role: 'Heading', label: 'Starred answers' }); const rows = async () => (await a.all({ role: 'Button', label: 'Open the chat' })).length, all = await a.until(rows, 'the stars'); await a.press('Remove star'); await a.until(async () => (await a.api('stars')).length === had, 'no star'); await said(a, /Star removed/); await a.press('Undo'); await a.until(async () => (await a.api('stars')).some((x) => x.sid === s.sid), 'the star back'); await a.until(async () => await rows() === all, 'it on the page again');
   await a.press('Open the chat'); await a.sees({ role: 'Heading', label: /Add retry to the sensor upload/ }); await ofAnswer(a, 'Remove star'); await a.until(async () => (await a.api('stars')).length === had, 'as before');
 });
 check('quote a part of an answer, and write an earlier message again', async (a) => {
@@ -537,7 +537,7 @@ check('flashcards: an AI makes them, you learn them, and they come back later', 
   const had = (await a.api('cards')).decks.length; await open(a, 'Explain the ring buffer'); await more(a, 'Make flashcards…'); await a.press('Make cards'); await said(a, /is making the cards/);
   const d = await a.until(async () => { const { decks } = await a.api('cards'); return decks.length === had + 1 && decks.find((x) => x.state === 'ready' && x.new > 0 && Date.now() - x.createdAt < 60e3); }, 'the deck', 30e3); await a.go(`#/chats/cards?deck=${d.id}`);
   await a.until(async () => (await a.all({ role: 'Button', label: 'Show answer' })).length || (await a.press('Learn', { role: 'Button' }).catch(() => 0), false), 'a card'); await a.press('Show answer'); for (const w of ['Again', 'Hard', 'Good', 'Easy']) await a.sees({ role: 'Button', label: starts(w) }); await a.press((await a.sees({ role: 'Button', label: starts('Good') })).label); await a.until(async () => (await a.api('cards')).decks.find((x) => x.id === d.id).new === d.new - 1, 'one less');
-  await a.press('Back to the decks'); await a.api('decks/delete', { id: d.id });
+  await a.press('All decks'); await a.api('decks/delete', { id: d.id });
 });
 check('snippets: write one, use it with “/”, and Tab goes to the blank', async (a) => {
   await a.go('#/settings/snippets'); await a.press('New snippet'); await a.type('Name', 'ask-units'); await a.type('Text', 'Check the units of {quantity}, please.'); await a.press('Save'); const s = await a.until(async () => (await a.api('snippets')).find((x) => x.name === 'ask-units'), 'the snippet');
@@ -566,7 +566,7 @@ check('classes and labs: make a page, add a date, tick it off, delete and undo',
   const all = () => a.api('courses'), had = (await all()).length; await a.go(`#/projects/course:${(await all())[0].id}`); await a.press('Add a class or a lab'); await a.type('Name', 'Fluid mechanics'); await a.type('Number', 'ME 260'); await a.type('Words in chat titles', 'beam, pressure'); await a.press('Save', { last: true });
   const c = await a.until(async () => (await all()).find((x) => x.name === 'Fluid mechanics'), 'the page'); same([c.code, c.words], ['ME 260', ['beam', 'pressure']], 'what stands in it'); await a.go(`#/projects/course:${c.id}`); await a.sees({ role: 'Heading', label: /Fluid mechanics/ }); await a.sees({ text: /Compare beam cross-sections/ });
   await a.press('Add', { last: true }); await a.until(async () => (await a.api(`course?id=${c.id}`)).chats.length + (await a.api(`course?id=${c.id}`)).groups.length > 0, 'the chat on it'); await a.api('courses/date', { course: c.id, title: 'Quiz 1', at: Date.now() + 864e5 }); await a.sees({ text: /Quiz 1/ }); await quiet(a);
-  await a.pick('More for this page', 'Delete page'); await a.press('Delete page', { last: true }).catch(() => 0); await a.until(async () => (await all()).length === had, 'it gone'); await a.press('Undo'); await a.until(async () => (await all()).length === had + 1, 'it back'); same((await a.api(`course?id=${c.id}`)).dates.length, 1, 'its date'); await a.api('courses/delete', { id: c.id });
+  await a.pick('More for this page', 'Delete page'); await a.until(async () => (await all()).length === had, 'it gone'); await a.press('Undo'); await a.until(async () => (await all()).length === had + 1, 'it back'); same((await a.api(`course?id=${c.id}`)).dates.length, 1, 'its date'); await a.api('courses/delete', { id: c.id });
 });
 check('the file library finds files by name and says where they come from', async (a) => {
   const { files } = await a.until(async () => { const d = await a.api('library'); return !d.filling && d; }, 'the library', 30e3), f = yes(files[0], 'no files'); await a.go('#/projects/files'); await a.sees({ text: new RegExp(esc(f.name)) }); await a.type('Search by name', f.name); await a.until(async () => (await near(a, new RegExp(esc(f.name)))).length > 0, 'the file'); await a.type('Search by name', 'nothing-like-this'); await a.until(async () => !(await near(a, new RegExp(esc(f.name)))).length, 'nothing'); await a.type('Search by name', ''); await quiet(a);
@@ -607,12 +607,19 @@ check('light and dark, wide and narrow', async (a) => {
 // ---- Run them ----
 const [rounds = '1', ...words] = process.argv.slice(2), only = words.join(' '), [part, of] = (process.env.PART || '1/1').split('/').map(Number), list = checks.filter((c) => only.split('|').some((o) => c.name.includes(o))).filter((_, i) => i % of === part - 1), port = Number(process.env.ACC_PORT) || 4873;
 let ok = 0, bad = 0;
+/** What stood on the screen when something failed: a picture of each window, and everything a screen reader would name. FAILED=folder */
+async function kept(a, name, n) {
+  const to = process.env.FAILED; if (!to || a.gone) return;
+  await mkdir(to, { recursive: true }); const base = path.resolve(to, `${n}-${name.replace(/[^\w]+/g, '-').slice(0, 50)}`), { windows } = await a.ask({ do: 'windows' });
+  await writeFile(`${base}.txt`, `${JSON.stringify(windows, null, 1)}\n${tree((await a.look()).seen)}`); await a.shot(`${base}.png`);
+  for (const [i, w] of windows.entries()) await a.shot(`${base}-${i}.png`, w.title || w.kind);
+}
 for (let n = 1; n <= Number(rounds); n++) {
   let a = await new App(port).start(); const from = Date.now();
   for (const c of list) {
     const t = Date.now();
     try { await c.run(a); if (process.env.MODE) { const u = await a.ask({ do: 'use' }); if (u.open || /Tracking/.test(u.mode)) console.log(`     ${u.open} open, ${u.mode}, after ${c.name}`); } ok++; if (rounds === '1') console.log(`ok   ${c.name} (${((Date.now() - t) / 1000).toFixed(1)} s)`); }
-    catch (e) { bad++; console.log(`FAIL ${c.name}, round ${n}: ${e.message.slice(0, 700)}`); if (process.env.SEE && !a.gone) { const { route, seen, toasts } = await a.look(); console.log(`     at ${route} ${toasts} | ${seen.filter((x) => /Button|Text|Heading|Check/.test(x.role) && (x.label || x.value)).slice(7).map((x) => (x.label || x.value).slice(0, 40)).join(' | ').slice(-1100)}`); } if (a.gone) a = await new App(port).start(); }
+    catch (e) { bad++; console.log(`FAIL ${c.name}, round ${n}: ${e.message.slice(0, 700)}`); if (process.env.SEE && !a.gone) { const { route, seen, toasts } = await a.look(); console.log(`     at ${route} ${toasts} | ${seen.filter((x) => /Button|Text|Heading|Check/.test(x.role) && (x.label || x.value)).slice(7).map((x) => (x.label || x.value).slice(0, 40)).join(' | ').slice(-1100)}`); } await kept(a, c.name, n).catch(() => 0); if (a.gone) a = await new App(port).start(); }
   }
   await a.stop(); await wait(300); if (rounds !== '1') console.log(`round ${n}: ${((Date.now() - from) / 1000).toFixed(0)} s, ${ok} ok, ${bad} failed so far`);
 }

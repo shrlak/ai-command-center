@@ -31,7 +31,7 @@ struct NowPage: View {
                 Section {
                     ForEach(rows) { c in NavigationLink(value: Route.chat(c["id"].str)) { ChatRow(c: c) }.modifier(MarkDone(c: c)) }
                 } header: { Text("Waiting for you") } footer: {
-                    let more = d.waiting.int - rows.count
+                    let more = (waiting.data?.counts.waiting.int ?? 0) - rows.count
                     if more > 0 { Text("And \(more) more in Chats.") }
                 }
             }
@@ -107,6 +107,7 @@ private struct QueueSection: View {
         case "paused": return "Paused"
         case "early": return at.map { "Starts \($0)" } ?? "Starts later"
         case "working": return "Working on it"
+        case "limit" where q.busy.isTrue: return at.map { "No connection, tries again \($0)" } ?? "No connection"
         case "limit": return at.map { "Waiting for a limit, goes on \($0)" } ?? "Waiting for a limit"
         case "done": return "All done"
         default: return "Nothing in the queue"
@@ -131,7 +132,7 @@ private struct QueueSection: View {
         let words = ["waiting": "Waiting", "running": "Working", "limit": "Waits for a limit", "done": "Done", "failed": "Didn’t work", "stopped": "Stopped"]
         return VStack(alignment: .leading, spacing: 2) {
             Text(i.title.string ?? i.text.str).lineLimit(2)
-            Text(i.error.has ? i.error.str : words[i.state.str] ?? "").font(.subheadline).foregroundStyle(.secondary).lineLimit(3)
+            Text(i.error.has ? i.error.str : i.state.str == "limit" && i.busy.isTrue ? "Couldn’t get through, tries again" : words[i.state.str] ?? "").font(.subheadline).foregroundStyle(.secondary).lineLimit(3)
         }.accessibilityElement(children: .combine)
     }
 }

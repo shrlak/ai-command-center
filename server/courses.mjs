@@ -25,7 +25,7 @@ const inside = (p, dir) => !!p && (p === dir || p.startsWith(dir.endsWith(path.s
 /** Every chat and group once, for looking at several pages. reach() comes first, because it knows your projects as they are now. */
 function everything() {
   reach([], []);
-  return { chats: q("SELECT id, cwd, updated_at AS at, COALESCE(title, first_text, '') AS title, place_of(repo, cwd, project_key) AS place FROM chats WHERE message_count > 0 OR source = 'claude-cloud' ORDER BY updated_at DESC").all(), rooms: listRooms() };
+  return { chats: q("SELECT id, cwd, updated_at AS at, COALESCE(name, title, first_text, '') AS title, place_of(repo, cwd, project_key) AS place FROM chats WHERE message_count > 0 OR source = 'claude-cloud' ORDER BY updated_at DESC").all(), rooms: listRooms() };
 }
 /** The chats and groups of some projects and places, before anyone added or refused one. */
 function linked({ projects, places }, all) {

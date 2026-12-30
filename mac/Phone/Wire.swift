@@ -20,8 +20,8 @@ nonisolated struct PairLink: Equatable, Sendable {
 
 /// Your Mac, as the phone remembers it. seal: how it's recognized. token: how it recognizes this phone.
 nonisolated struct Mac: Codable, Equatable, Sendable {
-    let id: String, seal: String, token: String, port: Int, since: Date
-    var name: String, hosts: [String]
+    let id: String, seal: String, token: String, since: Date
+    var name: String, hosts: [String], port: Int
     /// The address that worked last.
     var last: String?
     /// That one first.
@@ -91,11 +91,14 @@ private nonisolated final class Gate: NSObject, URLSessionDelegate, Sendable {
 
 final class Wire {
     private var hosts: [String]
-    private let port: Int, token: String?
-    private let session: URLSession
+    /// Where the app on the Mac listens. It takes another place if something else has taken this one.
+    private(set) var port: Int
+    private let token: String?, session: URLSession
     /// The address that works right now.
     private(set) var host: String?
-    private var looking: Task<String, Error>?
+    private var looking: Task<Way, Error>?
+    private nonisolated struct Way: Sendable { let host: String, port: Int }
+    private nonisolated enum Knock: Sendable { case here(Way), other(String), nobody }
 
     init(hosts: [String], port: Int, seal: String, token: String?) {
         self.hosts = hosts; self.port = port; self.token = token
@@ -115,37 +118,51 @@ final class Wire {
     func reach() async throws -> String {
         if closed { throw Trouble.away }
         if let host { return host }
-        if let looking { return try await looking.value }
+        if let looking { return try await looking.value.host }
         let all = hosts, port = port, session = session
         let search = Task { try await Wire.race(all, port, session) }
         looking = search
         defer { looking = nil }
         let found = try await search.value
-        host = found
-        hosts = [found] + hosts.filter { $0 != found }
+        host = found.host; self.port = found.port
+        hosts = [found.host] + hosts.filter { $0 != found.host }
+        return found.host
+    }
+    /// First at the place that's known. If a computer is there, but the app isn't, it may have moved: then the other places it uses are tried, too.
+    private nonisolated static func race(_ hosts: [String], _ port: Int, _ session: URLSession) async throws -> Way {
+        let (known, awake) = try await knock(hosts.map { Way(host: $0, port: port) }, session)
+        if let known { return known }
+        let moved = awake.flatMap { host in (4850...4869).filter { $0 != port }.map { Way(host: host, port: $0) } }
+        guard let found = try await knock(moved, session).here else { throw Trouble.away }
         return found
     }
-    /// All of them at the same time. The first in the list gets a short head start.
-    private nonisolated static func race(_ hosts: [String], _ port: Int, _ session: URLSession) async throws -> String {
-        try await withThrowingTaskGroup(of: String?.self) { group in
-            for (i, host) in hosts.enumerated() {
+    /// All of them at the same time. The first in the list gets a short head start. awake: where something else answered, or said that nobody is there.
+    private nonisolated static func knock(_ ways: [Way], _ session: URLSession) async throws -> (here: Way?, awake: [String]) {
+        try await withThrowingTaskGroup(of: Knock.self) { group in
+            for (i, way) in ways.enumerated() {
                 group.addTask {
                     if i > 0 { try await Task.sleep(for: .milliseconds(200)) }
-                    guard let url = Wire.url(host, port, "about", [:]) else { return nil }
+                    guard let url = Wire.url(way.host, way.port, "about", [:]) else { return .nobody }
                     var look = URLRequest(url: url)
                     look.timeoutInterval = 7
                     // Any answer will do. Only your Mac has the key to give one.
-                    do { _ = try await session.data(for: look); return host } catch let e as URLError where e.code == .networkConnectionLost {
+                    do { _ = try await session.data(for: look); return .here(way) } catch let e as URLError {
                         // An old connection that died while the app was asleep. A new one may work.
-                        let answer = try? await session.data(for: look)
-                        return answer == nil ? nil : host
-                    } catch { return nil }
+                        if e.code == .networkConnectionLost, (try? await session.data(for: look)) != nil { return .here(way) }
+                        let silent: [URLError.Code] = [.timedOut, .cannotFindHost, .dnsLookupFailed, .notConnectedToInternet]
+                        return silent.contains(e.code) ? .nobody : .other(way.host)
+                    } catch { return .nobody }
                 }
             }
-            while let found = try await group.next() {
-                if let found { group.cancelAll(); return found }
+            var awake: [String] = []
+            while let k = try await group.next() {
+                switch k {
+                case .here(let way): group.cancelAll(); return (way, awake)
+                case .other(let host): awake.append(host)
+                case .nobody: break
+                }
             }
-            throw Trouble.away
+            return (nil, awake)
         }
     }
     private nonisolated static func url(_ host: String, _ port: Int, _ path: String, _ query: [String: String]) -> URL? {
@@ -239,6 +256,6 @@ final class Wire {
         let body = try JSONSerialization.data(withJSONObject: ["code": link.code, "name": name])
         let r = try await wire.call("POST", "pair", body: body)
         guard let token = r.token.string, let id = r["id"].string else { throw Trouble.said("Your Mac’s answer can’t be read.") }
-        return Mac(id: id, seal: link.seal, token: token, port: link.port, since: .now, name: r.mac.string ?? link.name, hosts: link.hosts, last: wire.host)
+        return Mac(id: id, seal: link.seal, token: token, since: .now, name: r.mac.string ?? link.name, hosts: link.hosts, port: wire.port, last: wire.host)
     }
 }

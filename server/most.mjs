@@ -37,10 +37,10 @@ export function most({ keep = true, not = [] } = {}) {
 }
 
 export const NOBODY = 'No AI is ready. Settings, AIs shows what’s missing.';
-/** A setup with “the AI with the most left” becomes one with that AI. Any other stays as it is. */
-export function seated(setup, { keep = false } = {}) {
+/** A setup with “the AI with the most left” becomes one with that AI. Any other stays as it is. not: see most(). */
+export function seated(setup, { keep = false, not } = {}) {
   if (setup.pick !== 'most') return setup;
-  const id = most({ keep });
+  const id = most({ keep, not });
   if (!id) throw new Error(able().length ? 'None of your AIs has anything left right now. Try again after the next reset.' : NOBODY);
   return { ...setup, pick: undefined, mode: null, seats: [{ provider: id, role: 'custom', roleName: 'Assistant', instructions: '', model: '', level: '' }], lead: id };
 }

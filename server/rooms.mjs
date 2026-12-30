@@ -17,6 +17,7 @@ import { addUsage, titleFrom, titleOf as chatTitle } from './store.mjs';
 import { aboutOf, toCheck } from './things.mjs';
 
 export const ROLES = {
+  __proto__: null,
   planner: { name: 'Planner', text: 'Break the work into clear steps, define what done looks like, and keep the group moving toward it.' },
   builder: { name: 'Builder', text: 'Propose concrete solutions: real code, real numbers, real wording. Turn ideas into something usable.' },
   critic: { name: 'Critic', text: 'Look for what is wrong, missing or risky. Check facts, assumptions and arithmetic. For every problem, suggest a fix.' },
@@ -85,8 +86,8 @@ export function checkSetup({ pick, seats, lead, projectId, places, contextChats,
 /** The title is what you ask, not the passage you quote above it. */
 export const titleOf = (text) => titleFrom(text.replace(/^(?:>.*\n+)+(?=[^>\s])/, '').replace(/^\/[\w:.-]+\s+(?=\S)/, ''));
 
-/** one: a chat with a single AI. The next group starts with everyone from the last group all the same. about: the answer it's to check, see second.mjs. */
-export function createRoom({ text, title, one, about, ...given }) {
+/** one: a chat with a single AI. The next group starts with everyone from the last group all the same. about: the answer it's to check, see second.mjs. self: it starts by itself, so a short interruption is waited for. */
+export function createRoom({ text, title, one, about, self = false, ...given }) {
   const { seats: clean, lead: last, mode, projectId, places: where, contextChats } = checkSetup(seated(given));
   if (!String(text || '').trim()) throw new Error('Describe the work first.');
   const id = randomUUID();
@@ -97,7 +98,7 @@ export function createRoom({ text, title, one, about, ...given }) {
   if (about) q('UPDATE rooms SET about = ? WHERE id = ?').run(JSON.stringify(about), id);
   if (!one && given.pick !== 'most') kvSet('last-seats', { seats: clean, lead: last });
   emit('rooms');
-  say(id, text);
+  say(id, text, self);
   return id;
 }
 export function lastSetup() {
@@ -144,7 +145,7 @@ export function mentioned(text, seats) {
 }
 
 /** Your message. If the group is already talking, they see it on their next turn. */
-export function say(id, text) {
+export function say(id, text, self = false) {
   const room = getRoom(id);
   if (!room) throw new Error('This group chat no longer exists.');
   const t = String(text || '').trim();
@@ -152,14 +153,14 @@ export function say(id, text) {
   const first = !room.messages.some((m) => m.author === 'you');
   const from = add(id, { author: 'you', kind: 'message', text: t });
   send(id, from);
-  if (!live.has(id)) respond(id, from, t, first);
+  if (!live.has(id)) respond(id, from, t, first, self);
 }
-function respond(id, from, text, first) {
+function respond(id, from, text, first, self = false) {
   const room = getRoom(id), only = mentioned(text, room.seats);
   cancel('room', id); // what was waiting for a limit is part of the conversation your message continues
-  if (only.length) start(id, { type: 'replies', from }, (ctl) => answer(id, only, ctl));
-  else if (room.mode === 'compare') start(id, { type: 'compare', from }, async (ctl) => { await open(id, ctl); stage(id, 'Answering side by side'); await Promise.all(room.seats.map((s) => turn(id, s.provider, 'compare', ctl))); });
-  else { const plan = { type: 'discuss', from, first }; start(id, plan, (ctl) => discuss(id, plan, ctl)); }
+  if (only.length) start(id, { type: 'replies', from }, (ctl) => answer(id, only, ctl), { self });
+  else if (room.mode === 'compare') start(id, { type: 'compare', from }, async (ctl) => { await open(id, ctl); stage(id, 'Answering side by side'); await Promise.all(room.seats.map((s) => turn(id, s.provider, 'compare', ctl))); }, { self });
+  else { const plan = { type: 'discuss', from, first }; start(id, plan, (ctl) => discuss(id, plan, ctl), { self }); }
 }
 /** Enough talk: whoever is writing finishes, then comes the final answer. Also after you stopped a discussion. */
 export function finish(id) {
@@ -215,22 +216,22 @@ function goFrom(item, { self }) {
   }, { out: item.out, self });
 }
 /** The work goes on from your last message, without a new one in your name. For work the app was closed in the middle of. */
-export function resume(id) {
+export function resume(id, { self = false } = {}) {
   const room = getRoom(id), from = room?.messages.findLast((m) => m.author === 'you')?.id;
   if (!from || live.has(id)) return false;
   cancel('room', id);
-  if (room.mode !== 'compare') { goFrom({ id, data: { type: 'discuss', from, first: room.messages[0].id === from }, out: {} }, { self: false }); return true; }
+  if (room.mode !== 'compare') { goFrom({ id, data: { type: 'discuss', from, first: room.messages[0].id === from }, out: {} }, { self }); return true; }
   const answers = room.messages.filter((m) => m.id > from), missing = room.seats.filter((s) => !answers.some((m) => m.author === s.provider && m.status === 'done'));
   for (const m of answers) if (m.status !== 'done') q('DELETE FROM room_messages WHERE id = ?').run(m.id);
-  start(id, { type: 'compare', from }, async (ctl) => { await open(id, ctl); stage(id, 'Answering side by side'); await Promise.all(missing.map((s) => turn(id, s.provider, 'compare', ctl))); });
+  start(id, { type: 'compare', from }, async (ctl) => { await open(id, ctl); stage(id, 'Answering side by side'); await Promise.all(missing.map((s) => turn(id, s.provider, 'compare', ctl))); }, { self });
   return true;
 }
 /** Another AI takes over from the only one in this group, whose plan is used up. */
-export function handOn(id, provider) {
+export function handOn(id, provider, how) {
   const room = getRoom(id);
   if (room?.seats.length !== 1 || live.has(id)) return false;
   q('UPDATE rooms SET seats = ?, lead = ? WHERE id = ?').run(JSON.stringify([withModel({ ...room.seats[0], provider, model: '', level: '' })]), provider, id);
-  return resume(id);
+  return resume(id, how);
 }
 /** How the work on your last message stands, for what starts by itself: { state: 'running' | 'limit' | 'done' | 'failed' | 'stopped', error, answer, at }. null: the group is gone. */
 export function outcome(id) {

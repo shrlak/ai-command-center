@@ -158,7 +158,7 @@ export function envFor(places) {
 /** What isn't committed yet, in all of these folders. With more than one, each file says where it is. */
 export async function changesAcross(ready) {
   const work = ready.filter((r) => r.place.kind !== 'cloudflare');
-  const all = (await Promise.all(work.map(async (r) => (await changesIn(r.path).catch(() => null))?.map((c) => (work.length > 1 ? { ...c, file: `${r.label}/${c.file}` } : c))))).filter(Boolean);
+  const all = (await Promise.all(work.map(async (r) => (await changesIn(r.path).catch(() => null))?.map((c) => (work.length > 1 ? { ...c, file: `${r.label}/${c.file.replace(' -> ', ` -> ${r.label}/`)}` } : c))))).filter(Boolean);
   return all.length ? all.flat() : null;
 }
 /** For the AIs: what there is, and where. here: the one who reads this can open files. */

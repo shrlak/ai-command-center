@@ -11,15 +11,24 @@ export const marksOf = (key) => {
   const r = q('SELECT id, at, note FROM reminders WHERE chat = ? AND done_at IS NULL ORDER BY at LIMIT 1').get(key);
   return { labels: q('SELECT label FROM chat_labels JOIN labels ON labels.id = label WHERE chat_id = ? ORDER BY labels.n').all(key).map((l) => l.label), remind: r ? { rid: r.id, at: r.at, note: r.note } : null };
 };
-/** The same chat has another id from now on, see twins.mjs. */
+/** The same message in the other copy of a chat. The two may number theirs differently, so its words count. */
+function sameMessage(from, to, mid) {
+  const m = q('SELECT role, text, ts FROM messages WHERE chat_id = ? AND mid = ?').get(from, mid);
+  return (m && q('SELECT mid FROM messages WHERE chat_id = ? AND role = ? AND TRIM(text) = TRIM(?) ORDER BY ABS(COALESCE(ts, 0) - ?) LIMIT 1').get(to, m.role, m.text, m.ts || 0)?.mid) || mid;
+}
+/** The same chat has another id from now on, see twins.mjs. Both copies are still there. */
 export function moveMarks(from, to) {
+  for (const s of q('SELECT id, message FROM stars WHERE chat = ?').all(from)) q('UPDATE stars SET message = ? WHERE id = ?').run(sameMessage(from, to, s.message), s.id);
+  for (const d of q('SELECT id, message FROM decks WHERE source = ? AND message IS NOT NULL').all(from)) q('UPDATE decks SET message = ? WHERE id = ?').run(sameMessage(from, to, d.message), d.id);
+  for (const r of q("SELECT id, json_extract(about, '$.message') AS message FROM rooms WHERE about IS NOT NULL AND json_extract(about, '$.id') = ?").all(from)) if (r.message != null) q("UPDATE rooms SET about = json_set(about, '$.message', ?) WHERE id = ?").run(sameMessage(from, to, String(r.message)), r.id);
+  q('UPDATE OR IGNORE course_chats SET chat = ? WHERE chat = ?').run(to, from); q('DELETE FROM course_chats WHERE chat = ?').run(from);
   q('UPDATE chats SET name = COALESCE(name, (SELECT name FROM chats WHERE id = ?)) WHERE id = ?').run(from, to);
   q('UPDATE OR IGNORE chat_labels SET chat_id = ? WHERE chat_id = ?').run(to, from); q('DELETE FROM chat_labels WHERE chat_id = ?').run(from);
   q('UPDATE reminders SET chat = ? WHERE chat = ?').run(to, from); q('UPDATE stars SET chat = ? WHERE chat = ?').run(to, from); q('UPDATE decks SET source = ? WHERE source = ?').run(to, from);
   q("UPDATE rooms SET about = json_set(about, '$.id', ?) WHERE about IS NOT NULL AND json_extract(about, '$.id') = ?").run(to, from);
 }
 /** It's gone for good. Starred answers stay: they're copies. */
-export function forgetMarks(key) { q('DELETE FROM chat_labels WHERE chat_id = ?').run(key); q('DELETE FROM reminders WHERE chat = ?').run(key); emit('labels'); emit('reminders'); }
+export function forgetMarks(key) { q('DELETE FROM chat_labels WHERE chat_id = ?').run(key); q('DELETE FROM course_chats WHERE chat = ?').run(key.replace(/^room:/, '')); q('DELETE FROM reminders WHERE chat = ?').run(key); emit('labels'); emit('reminders'); }
 /** Is there such a chat or group? */
 const here = (key) => !!(key.startsWith('room:') ? q('SELECT 1 FROM rooms WHERE id = ?').get(key.slice(5)) : q('SELECT 1 FROM chats WHERE id = ?').get(key));
 

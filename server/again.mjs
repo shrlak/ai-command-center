@@ -12,8 +12,9 @@ const MIN = 60_000;
 const LOOK = 15 * MIN;
 /** Some tools name only the minute of a reset, so a moment later is safe. */
 const GRACE = 45_000 * PACE;
-/** So often in a row it tries by itself without getting anywhere. */
-const TRIES = 3;
+/** So often in a row it tries by itself without getting anywhere. A connection or a service that's gone for a while takes longer to come back, so it gets more tries, with longer and longer pauses: about five hours. */
+const TRIES = 3, LONG = 8;
+const triesFor = (out) => (Object.values(out).every((o) => o.busy) ? LONG : TRIES);
 
 // ---- Was it the plan's limit, and until when? ----
 /** The words of Claude Code, Codex, Antigravity and Grok Build when a plan is used up for now. */
@@ -84,7 +85,8 @@ const dueAt = (item) => Math.min(...Object.values(item.out).map((o) => o.at));
  */
 export function later({ kind, id, provider, at, guess, out = { [provider]: { at, guess } }, data = null, progress = false, asked = false }) {
   const before = get(kind, id), tries = before?.running && !progress ? before.tries : 0;
-  put({ kind, id, out, data, tries, held: tries >= TRIES, asked: asked || !!before?.asked, since: Date.now() });
+  if (tries) for (const o of Object.values(out)) if (o.busy) o.at = Math.max(o.at, Date.now() + Math.min(5 * 2 ** tries, 60) * MIN);
+  put({ kind, id, out, data, tries, held: tries >= triesFor(out), asked: asked || !!before?.asked, since: Date.now() });
   tell({ kind, id });
   for (const p of Object.keys(out)) refine(kind, id, p);
 }
@@ -133,7 +135,7 @@ export function goOn(kind, id) {
 /** Asks the plans of one item again. Goes on if at least one of them has something left, otherwise sets a new time. */
 async function tryOne({ kind, id }, now) {
   let item = get(kind, id);
-  if (item.tries >= TRIES) { put({ ...item, held: true }); return tell(item); }
+  if (item.tries >= triesFor(item.out)) { put({ ...item, held: true }); return tell(item); }
   const due = Object.keys(item.out).filter((p) => item.out[p].at + GRACE <= now);
   const states = await Promise.all(due.map((p) => checkProvider(planOf(p), { full: false }).catch(() => ({ state: 'error' }))));
   item = get(kind, id); // “Don't continue” or a new message may have come in between

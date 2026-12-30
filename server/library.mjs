@@ -12,7 +12,7 @@ import { emit, listen } from './events.mjs';
 import { byPlace, nowhere } from './found.mjs';
 import { guarded, mayLook } from './repos.mjs';
 import { getRoom } from './rooms.mjs';
-import { atWork, mainFolder } from './store.mjs';
+import { atWork, mainFolder, titleOf } from './store.mjs';
 
 const PACE = Number(process.env.ACC_PACE) || 1, SEC = 1000, MIN = 60 * SEC;
 const within = (p, dir) => !!dir && p.startsWith(dir.endsWith(path.sep) ? dir : dir + path.sep);
@@ -55,6 +55,13 @@ const soonOr = (job, ms, other) => { let t; return Promise.race([job, new Promis
 const learn = (file, s) => q('UPDATE library SET there = ?, size = ? WHERE path = ? AND (there IS NOT ? OR size IS NOT ?)').run(s.there, s.size, file, s.there, s.size).changes;
 
 // ---- Filling it ----
+/** The day of a moment, as a number: 20261230. */
+export const dayOf = (at) => { const d = new Date(at); return d.getFullYear() * 10_000 + (d.getMonth() + 1) * 100 + d.getDate(); };
+/** guess: nobody wrote down when, so the time of the chat stands in for it. That counts only once, however often the chat is read. */
+function worked(r) {
+  const key = [r.path.toWellFormed(), r.chat || '', r.room || ''];
+  if (r.kind !== 'added' && !(r.guess && q('SELECT 1 FROM library_days WHERE path = ? AND chat = ? AND room = ? LIMIT 1').get(...key))) q('INSERT OR IGNORE INTO library_days (day, path, chat, room) VALUES (?, ?, ?, ?)').run(dayOf(r.at), ...key);
+}
 const put = (r) => q(`INSERT INTO library (path, chat, room, provider, name, folder, kind, at, there, size) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
   ON CONFLICT(path, chat, room) DO UPDATE SET kind = IIF(kind = 'made', kind, excluded.kind), at = MAX(at, excluded.at), provider = excluded.provider, there = excluded.there, size = excluded.size`)
   .run(r.path.toWellFormed(), r.chat || '', r.room || '', r.provider, path.basename(r.path).toWellFormed(), path.dirname(r.path).toWellFormed(), r.kind, r.at, r.there, r.size);
@@ -65,16 +72,16 @@ const attachedIn = (rows, of) => rows.flatMap((m) => filesIn(m.text).map((p) => 
 async function lookAtChat(c) {
   const marks = (() => { try { return JSON.parse(c.marks) || {}; } catch { return {}; } })();
   const r = await filesOf(c, marks, rest).catch((e) => { console.error('Files:', e); return null; }), of = { chat: c.id, provider: c.source.startsWith('duet-') ? 'duet' : c.provider, at: c.at };
-  const rows = [...(r?.files || []).filter((f) => counts(f.path, c.cwd)).map((f) => ({ ...of, ...f, at: f.at || of.at })), ...attachedIn(q("SELECT text, ts AS at FROM messages WHERE chat_id = ? AND role = 'user' AND INSTR(text, ?)").all(c.id, LISTED), of)];
+  const rows = [...(r?.files || []).filter((f) => counts(f.path, c.cwd)).map((f) => ({ ...of, ...f, at: f.at || of.at, guess: !f.at })), ...attachedIn(q("SELECT text, ts AS at FROM messages WHERE chat_id = ? AND role = 'user' AND INSTR(text, ?)").all(c.id, LISTED), of)];
   return save(rows, () => { if (r?.all) q("DELETE FROM library WHERE chat = ? AND kind != 'added'").run(c.id); seen(c.id, c.at, r?.marks); });
 }
 
-/** Git puts names with other letters in quotes, each byte as a number. */
+/** Git puts names with spaces or other letters in quotes, each byte of those as a number. With several places, the name of the place stands before the quotes. */
 export function gitName(s) {
-  const to = s.includes(' -> ') ? s.split(' -> ').at(-1) : s;
-  if (!/^".*"$/.test(to)) return to;
-  const bytes = [];
-  for (const [, n, c, x] of to.slice(1, -1).matchAll(/\\([0-7]{3})|\\(.)|([^\\]+)/g)) bytes.push(n ? Buffer.from([parseInt(n, 8)]) : Buffer.from(c ? { n: '\n', t: '\t' }[c] || c : x));
+  const to = s.includes(' -> ') ? s.split(' -> ').at(-1) : s, [, place = '', name] = /^([^"]*\/)?"(.*)"$/.exec(to) || [];
+  if (name === undefined) return to;
+  const bytes = [Buffer.from(place)];
+  for (const [, n, c, x] of name.matchAll(/\\([0-7]{3})|\\(.)|([^\\]+)/g)) bytes.push(n ? Buffer.from([parseInt(n, 8)]) : Buffer.from(c ? { n: '\n', t: '\t' }[c] || c : x));
   return Buffer.concat(bytes).toString('utf8');
 }
 /** Where the places of a group are. With several, each name starts with its place, see changesAcross in access.mjs. */
@@ -104,25 +111,25 @@ async function lookAtRoom({ id, at }) {
     const before = new Map((Array.isArray(m.detail.before) ? m.detail.before : []).map((c) => [c.file, c.state]));
     for (const c of m.detail.after) {
       if (typeof c?.file !== 'string' || before.get(c.file) === c.state) continue;
-      const w = where(gitName(c.file)), made = c.state === '??' || /^A/.test(c.state), kind = /^D|D$/.test(c.state) ? 'deleted' : made ? 'made' : 'changed';
+      const name = gitName(c.file), w = where(name), made = c.state === '??' || /^A/.test(c.state), kind = /^D|D$/.test(c.state) ? 'deleted' : made ? 'made' : 'changed';
       if (!w) continue;
-      for (const p of c.file.endsWith('/') ? await inFolder(path.join(w.file), w.dir) : [w.file]) if (counts(p, w.dir)) found.set(p, { room: id, provider: m.author, path: p, kind: kind === 'changed' && found.get(p)?.kind === 'made' ? 'made' : kind, at: m.finishedAt || m.at });
+      for (const p of name.endsWith('/') ? await inFolder(path.join(w.file), w.dir) : [w.file]) if (counts(p, w.dir)) found.set(p, { room: id, provider: m.author, path: p, kind: kind === 'changed' && found.get(p)?.kind === 'made' ? 'made' : kind, at: m.finishedAt || m.at });
     }
   }
   return save([...rows, ...found.values()], () => { q("DELETE FROM library WHERE room = ? AND kind != 'added'").run(id); seen(key, at); });
 }
 async function save(rows, first) {
   for (const r of rows) { Object.assign(r, r.kind === 'deleted' ? { there: 0, size: null } : await look(r.path)); await rest(); }
-  tx(() => { first(); for (const r of rows) if (r.kind === 'deleted') q('DELETE FROM library WHERE path = ? AND chat = ? AND room = ?').run(r.path, r.chat || '', r.room || ''); else put(r); });
+  tx(() => { first(); for (const r of rows) { worked(r); if (r.kind === 'deleted') q('DELETE FROM library WHERE path = ? AND chat = ? AND room = ?').run(r.path, r.chat || '', r.room || ''); else put(r); } });
   return rows.length;
 }
 
-let worked = 0;
+let since = 0;
 /** Between two pieces of work. After a few milliseconds of it, everyone else comes first for a while. */
 async function rest() {
-  if (performance.now() - worked < 6) return;
+  if (performance.now() - since < 6) return;
   await new Promise((go) => setTimeout(go, 10 * Math.min(1, PACE)));
-  worked = performance.now();
+  since = performance.now();
 }
 /** Chats that may name files: those with a tool on this computer, and those you write in here. Websites and the cloud don't. */
 const CHATS = "message_count > 0 AND source NOT LIKE '%-export' AND source NOT LIKE '%-live' AND source != 'claude-cloud'";
@@ -160,6 +167,7 @@ export async function step(now = Date.now) {
 export function startLibrary() {
   listen((type) => { if (/^(chats|rooms?)$/.test(type)) soon(5 * SEC * PACE); });
   soon(8 * SEC * PACE);
+  q('DELETE FROM library_days WHERE day < ?').run(dayOf(Date.now() - 372 * 24 * 60 * MIN));
 }
 
 // ---- The page ----
@@ -192,10 +200,10 @@ export async function library({ search, provider, kind, project, course, type, l
   let news = 0;
   await soonOr(Promise.all(rows.map(async (r) => { if (guarded(r.path)) return; const s = await look(r.path); if (s.there === null) return; news += learn(r.path, s); r.there = s.there; r.size = s.size; })), 1500);
   if (news) tell(false);
-  const places = byPlace(), named = q('SELECT id, title, first_text, place_of(repo, cwd, project_key) AS place FROM chats WHERE id = ?'), group = q('SELECT id, title, project_id FROM rooms WHERE id = ?'), called = new Map([...places.values()].map((p) => [p.id, p]));
+  const places = byPlace(), named = q('SELECT id, name, title, first_text, place_of(repo, cwd, project_key) AS place FROM chats WHERE id = ?'), group = q('SELECT id, title, project_id FROM rooms WHERE id = ?'), called = new Map([...places.values()].map((p) => [p.id, p]));
   return { files: rows.map((r) => {
     const c = r.chat ? named.get(r.chat) : null, g = r.room ? group.get(r.room) : null, p = c ? places.get(c.place) : g && called.get(g.project_id);
-    return { path: r.path, name: r.name, folder: r.kind === 'added' ? '' : short(r.folder), kind: r.kind, type: typeOf(r.name), image: isPicture(r.path), at: r.at, there: r.there === null ? null : !!r.there, guarded: guarded(r.path), size: r.size, provider: r.provider, chats: r.n, chat: c && { id: c.id, title: c.title || c.first_text || 'Untitled chat' }, room: g && { id: g.id, title: g.title }, project: p ? { id: p.id, name: p.name } : null };
+    return { path: r.path, name: r.name, folder: r.kind === 'added' ? '' : short(r.folder), kind: r.kind, type: typeOf(r.name), image: isPicture(r.path), at: r.at, there: r.there === null ? null : !!r.there, guarded: guarded(r.path), size: r.size, provider: r.provider, chats: r.n, chat: c && { id: c.id, title: titleOf(c) }, room: g && { id: g.id, title: g.title }, project: p ? { id: p.id, name: p.name } : null };
   }), total, filling: filling() };
 }
 /** Which of these files still exist. You have them in front of you, so this may look anywhere. Only files of the library are looked for. */

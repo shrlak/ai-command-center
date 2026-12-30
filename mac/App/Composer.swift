@@ -10,10 +10,12 @@ enum Skills {
         for ai in ais { for s in x?[ai].skills.list ?? [] { all[s.name.str.lowercased(), default: Skill(name: s.name.str, about: s.about.str, ais: [])].ais.append(ai) } }
         return all.values.sorted { $0.name.localizedCompare($1.name) == .orderedAscending }
     }
-    /// Names that begin with what you typed come first, then those that contain it, then those that only say so.
-    static func find(_ skills: [Skill], _ word: String) -> [Skill] {
-        let w = word.lowercased()
-        return skills.compactMap { s -> (Skill, Int)? in let n = s.name.lowercased(); let r = n.hasPrefix(w) ? 0 : n.split { ":._-".contains($0) }.contains { $0.hasPrefix(w) } ? 1 : n.contains(w) ? 2 : w.count > 2 && s.about.lowercased().contains(w) ? 3 : 9; return r < 9 ? (s, r) : nil }.sorted { $0.1 < $1.1 }.prefix(40).map(\.0)
+    /// Names that begin with what you typed come first, then those that contain it, then those that only say so. Of two that fit as well, the first one stays first. nil: it doesn't fit.
+    static func fit(_ name: String, _ about: String, _ word: String) -> Int? {
+        let n = name.lowercased(), w = word.lowercased()
+        if n.hasPrefix(w) { return 0 }
+        if n.split(whereSeparator: { " :._-".contains($0) }).contains(where: { $0.hasPrefix(w) }) { return 1 }
+        return n.contains(w) ? 2 : w.count > 2 && about.lowercased().contains(w) ? 3 : nil
     }
 }
 
@@ -61,18 +63,19 @@ struct Composer<Tools: View>: View {
     @State private var filling = false
     private struct At { let sign: Character, word: String, range: NSRange; var pick = 0 }
     /// words: the text of a snippet. It takes the place of its name.
-    private struct Match: Identifiable { let name: String, about: String, ais: [String]; var words: String?, key: JSON = .null; var id: String { (words == nil ? "" : "snippet ") + name } }
+    private struct Match: Identifiable { let id: String, name: String, about: String, ais: [String]; var words: String?, key: JSON = .null }
     @State private var box = Box()
 
     private var matches: [Match] {
         guard let at else { return [] }
-        return at.sign == "/" ? snippets(at.word) + Skills.find(skills, at.word).map { Match(name: $0.name, about: $0.about, ais: $0.ais) } : ais.filter { Words.name($0).lowercased().hasPrefix(at.word.lowercased()) }.map { Match(name: Words.name($0), about: "answers alone", ais: [$0]) }
+        if at.sign != "/" { return ais.filter { Words.name($0).lowercased().hasPrefix(at.word.lowercased()) }.map { Match(id: $0, name: Words.name($0), about: "answers alone", ais: [$0]) } }
+        // Your own words come before the skills if both fit as well.
+        let all = snippets + skills.map { Match(id: $0.id, name: $0.name, about: $0.about, ais: $0.ais) }
+        let fits = all.enumerated().compactMap { n, m in Skills.fit(m.name, m.about, at.word).map { (m, $0, n) } }
+        return fits.sorted { ($0.1, $0.2) < ($1.1, $1.2) }.prefix(40).map(\.0)
     }
-    /// Your own words come before the skills.
-    private func snippets(_ word: String) -> [Match] {
-        let all = Shelf.shared.snippets.data?.list ?? []; guard !all.isEmpty else { return [] }
-        let about = Dictionary(all.map { ($0.name.str, $0) }, uniquingKeysWith: { a, _ in a })
-        return Skills.find(all.map { Skill(name: $0.name.str, about: String($0.text.str.prefix(200)).split(whereSeparator: \.isWhitespace).joined(separator: " "), ais: []) }, word).map { s in Match(name: s.name, about: s.about, ais: [], words: about[s.name]?.text.str, key: about[s.name]?["id"] ?? .null) }
+    private var snippets: [Match] {
+        (Shelf.shared.snippets.data?.list ?? []).map { s in Match(id: "snippet " + s.id, name: s.name.str, about: String(s.text.str.prefix(200)).split(whereSeparator: \.isWhitespace).joined(separator: " "), ais: [], words: s.text.str, key: s["id"]) }
     }
     var body: some View {
         let empty = text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && (tray?.files.isEmpty ?? true), drop = files && area?.over == true
@@ -106,8 +109,8 @@ struct Composer<Tools: View>: View {
     private var menu: some View {
         ScrollViewReader { s in ScrollView { VStack(spacing: 0) { ForEach(Array(matches.enumerated()), id: \.element.id) { i, m in
             Button { take(m) } label: { HStack(spacing: 10) { if m.words != nil { Image(systemName: "text.quote").font(.system(size: 13, weight: .medium)).foregroundStyle(Look.ink2).frame(width: 24, height: 24) } else { HStack(spacing: -7) { ForEach(m.ais, id: \.self) { Avatar(ai: $0, size: 24) } } }; VStack(alignment: .leading, spacing: 1) { Text(m.name).fontWeight(.semibold); if !m.about.isEmpty { Text(m.about).font(.system(size: 12)).quiet().lineLimit(1) } }; Spacer(minLength: 0) }.padding(.horizontal, 12).padding(.vertical, 7) }
-                .buttonStyle(RowStyle(chosen: i == at?.pick, radius: 12)).id(i)
-        } }.padding(6) }.onChange(of: at?.pick) { _, n in s.scrollTo(n) } }
+                .buttonStyle(RowStyle(chosen: i == at?.pick, radius: 12))
+        } }.padding(6) }.onChange(of: at?.pick) { _, n in let all = matches; if let n, all.indices.contains(n) { s.scrollTo(all[n].id) } } }
             .frame(height: min(300, CGFloat(matches.count) * 46 + 12)).background { RoundedRectangle(cornerRadius: 18, style: .continuous).fill(Look.face1).shadow(color: .black.opacity(0.2), radius: 18, y: 8) }.accessibilityLabel(at?.sign == "/" ? "Use a snippet or a skill" : "Ask only one AI")
     }
     /// After every letter: is there a word after “@” or “/” right before the cursor?

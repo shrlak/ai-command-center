@@ -15,11 +15,13 @@ const news = (key) => { nudge(); emit('reminders'); changed(key); };
 
 /** Whose turn it is because of a reminder. */
 function nudge() { nudged.clear(); for (const r of q('SELECT chat FROM reminders WHERE done_at IS NULL AND told_at IS NOT NULL').all()) nudged.add(r.chat); }
+/** A chat from elsewhere goes on in a new one of this app, and one you hand over does as well. */
+const onward = (id) => q("SELECT SUBSTR(key, 6) AS id FROM kv WHERE key LIKE 'from:%' AND json_extract(value, '$.id') = ?").all(id).map((k) => k.id);
 /** You've written there since you heard of it, in the app or anywhere else. That was what it was for. */
-const answered = (r) => (r.chat.startsWith('room:') ? !!q("SELECT 1 FROM room_messages WHERE room_id = ? AND author = 'you' AND created_at > ? LIMIT 1").get(r.chat.slice(5), r.told_at)
-  : !!(q("SELECT 1 FROM messages WHERE chat_id = ? AND role = 'user' AND ts > ? LIMIT 1").get(r.chat, r.told_at) || q('SELECT 1 FROM turns WHERE chat_id = ? AND created_at > ? LIMIT 1').get(r.chat, r.told_at)));
+const answered = (r, deep = 0) => (r.chat.startsWith('room:') ? !!q("SELECT 1 FROM room_messages WHERE room_id = ? AND author = 'you' AND created_at > ? LIMIT 1").get(r.chat.slice(5), r.told_at)
+  : !!(q("SELECT 1 FROM messages WHERE chat_id = ? AND role = 'user' AND ts > ? LIMIT 1").get(r.chat, r.told_at) || q('SELECT 1 FROM turns WHERE chat_id = ? AND created_at > ? LIMIT 1').get(r.chat, r.told_at)) || (deep < 5 && onward(r.chat).some((chat) => answered({ ...r, chat }, deep + 1))));
 function tick(now = Date.now()) {
-  const done = q('SELECT * FROM reminders WHERE done_at IS NULL AND told_at IS NOT NULL').all().filter(answered);
+  const done = q('SELECT * FROM reminders WHERE done_at IS NULL AND told_at IS NOT NULL').all().filter((r) => answered(r));
   for (const r of done) q('UPDATE reminders SET done_at = ? WHERE id = ?').run(now, r.id);
   return done.length > 0;
 }
@@ -66,5 +68,5 @@ export function lookAtReminders(now = Date.now()) {
   if (any) { nudge(); emit('reminders'); }
 }
 /** The lists are read again right after this event, so whoever has just been answered is off the list by then. */
-listen((type) => { if (/^(chats|room)$/.test(type) && nudged.size && tick()) { nudge(); emit('reminders'); } });
+listen((type) => { if (type === 'reminders') nudge(); else if (/^(chats|room)$/.test(type) && nudged.size && tick()) { nudge(); emit('reminders'); } });
 export function startReminders() { const look = () => { try { lookAtReminders(); } catch (e) { console.error(e); } }; setInterval(look, 5000 * PACE).unref(); setTimeout(look, 1000 * PACE).unref(); }

@@ -49,11 +49,12 @@ const TABLES = {
   usage: { tells: 'limits', as: spent },
   readings: {},
   peaks: {},
-  schedule: { by: 'id', tells: 'schedule', as: (r, now) => (reads(r, 'setup', 'days') && json(r.setup) ? { ...r, paused: 1, setup: JSON.stringify(setup(json(r.setup), now)) } : null) },
+  schedule: { by: 'id', tells: 'schedule', as: (r, now) => (reads(r, 'setup', 'days') && json(r.setup) ? { ...r, paused: 1, ...has(r, 'waits_from', null), setup: JSON.stringify(setup(json(r.setup), now)) } : null) },
   courses: { by: 'id', tells: 'courses', as: (r, now) => ({ ...r, projects: JSON.stringify((json(r.projects) || []).map((id) => now.ids.projects.get(id) ?? id)) }) },
   course_chats: { with: ['courses', 'course'] },
   course_dates: { with: ['courses', 'course'] },
   library: { tells: 'library', as: (r) => ({ ...r, there: null, size: null }) },
+  library_days: {},
   queue: { by: 'id', tells: 'queue', as: (r, now) => (reads(r, 'setup', 'files') ? { ...r, ...has(r, 'setup', r.setup && JSON.stringify(setup(json(r.setup), now))), state: /^(done|failed)$/.test(r.state) ? r.state : 'stopped' } : null) },
   saved: { by: 'id', tells: 'saved', as: (r, now) => (reads(r, 'setup') ? { ...r, ...has(r, 'setup', r.setup && JSON.stringify(setup(json(r.setup), now))) } : null) },
   // The folder is still known, but nothing starts by itself until you turn it on again.
@@ -61,7 +62,8 @@ const TABLES = {
   labels: { by: 'id', same: 'name', tells: 'labels' },
   // A chat that has labels here keeps just those.
   chat_labels: { tells: 'chats', as: (r, now) => (now.labelled.has(r.chat_id) ? null : { ...r, label: now.ids.labels.get(r.label) ?? r.label }) },
-  reminders: { by: 'id', tells: 'reminders', as: (r) => ({ ...r, ...has(r, 'told_at', r.told_at ?? (r.at < Date.now() ? Date.now() : null)) }) },
+  // A chat has one that's open at a time.
+  reminders: { by: 'id', tells: 'reminders', as: (r) => (r.done_at == null && row('SELECT 1 FROM reminders WHERE chat = ? AND done_at IS NULL')(r.chat) ? null : { ...r, ...has(r, 'told_at', r.told_at ?? (r.at < Date.now() ? Date.now() : null)) }) },
   stars: { by: 'id', tells: 'stars', as: (r, now) => moved(r, 'chat', now) },
   snippets: { by: 'id', same: 'name', tells: 'snippets' },
   decks: { by: 'id', tells: 'cards', as: (r, now) => ({ ...moved(r, 'source', now), ...has(r, 'state', r.state === 'making' ? 'failed' : r.state) }) },
@@ -118,9 +120,9 @@ const copyDatabase = (to) => new Promise((done, fail) => {
   w.on('message', (m) => { got = m; }); w.on('error', fail); w.on('exit', () => (got ? done(got) : fail(new Error('Your chats couldn’t be copied. Try again.'))));
 });
 
-let making = null;
-/** Is a backup being written, or coming in, right now? */
-export const running = () => !!making;
+let making = null, byItself = false;
+/** Is a backup being written right now, or on its way into your folder? */
+export const running = () => !!making || byItself;
 /** Makes a backup in the app's own folder: { path, name, size, counts }. Whoever asked moves it to where it belongs. files: what you attached goes along. */
 export function make({ files = true, most = MOST } = {}) {
   if (making) throw new Error('A backup is being made already. Wait until it’s done.');
@@ -364,7 +366,10 @@ export async function lookAtBackup(now = Date.now()) {
   if (!every || !folder || running()) return false;
   if (a.folder === folder && ((a.at && !a.error && now - a.at < every * DAY - HOUR) || (a.error && now - a.tried < HOUR))) return false;
   let made = null;
+  byItself = true;
   try {
+    // What an earlier one left when the app was closed in the middle of it.
+    for (const n of await fs.promises.readdir(folder).catch(() => [])) if (n.startsWith('.AI Command Center ') && n.endsWith(`${END}.part`)) await fs.promises.rm(path.join(folder, n), { force: true }).catch(() => {});
     if (!(await fs.promises.stat(folder).catch(() => null))?.isDirectory()) throw new Error('The folder for your backups can’t be found. Pick it again, or connect its disk.');
     made = await make();
     let to = path.join(folder, made.name);
@@ -377,7 +382,7 @@ export async function lookAtBackup(now = Date.now()) {
     kvSet(AUTO, { at: now, tried: now, error: null, folder, made: all.filter((m) => !old.includes(m)).slice(0, 50) });
   } catch (e) {
     kvSet(AUTO, { ...a, tried: now, folder, error: /^E[A-Z]+/.test(e.code || '') ? 'The backup couldn’t be written into its folder. Check whether there’s room and whether you may change it.' : e.message });
-  } finally { if (made) fs.rmSync(path.dirname(made.path), { recursive: true, force: true }); }
+  } finally { byItself = false; if (made) fs.rmSync(path.dirname(made.path), { recursive: true, force: true }); }
   emit('backup');
   return true;
 }

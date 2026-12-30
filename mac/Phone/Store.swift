@@ -87,6 +87,8 @@ enum Route: Hashable { case chat(String), group(String), usage(String) }
     /// A code that was opened while the phone is connected already.
     private(set) var offered: PairLink?
     var hasOffer: Bool { get { offered != nil && mac != nil } set { if !newValue, mac != nil { offered = nil } } }
+    /// The name of the Mac that takes the place of this one, while the phone waits for its answer.
+    private(set) var joining: String?
     /// The first page connects with this one.
     private(set) var pairing: PairLink?
 
@@ -143,14 +145,19 @@ enum Route: Hashable { case chat(String), group(String), usage(String) }
         if mac == nil { pairing = link } else { offered = link }
         return true
     }
-    func takeOffer() {
-        guard let link = offered else { return }
+    /// The Mac it's connected to stays until the new one has answered.
+    func takeOffer(_ link: PairLink) {
         offered = nil
-        forget(nil)
-        pairing = link
+        guard joining == nil else { return }
+        joining = link.name
+        Task {
+            do { try await connect(link) } catch is CancellationError {} catch { problem = error.localizedDescription }
+            joining = nil
+        }
     }
     func connect(_ link: PairLink) async throws {
         let new = try await Wire.pair(link, as: UIDevice.current.name)
+        if mac != nil { forget(nil); round += 1 }
         note = nil; pairing = nil
         unsaved = test["--demo"] == nil && !Keychain.save(new)
         wire?.close()
@@ -166,13 +173,13 @@ enum Route: Hashable { case chat(String), group(String), usage(String) }
         Pictures.shared.clear()
         go.reset()
     }
-    /// Your Mac may have another name by now, or more addresses.
+    /// Your Mac may have another name by now, more addresses, or another place where it listens.
     func noteAbout() {
-        guard var new = mac, let d = about.data else { return }
-        let hosts = d.addresses.list.map(\.str).filter { !$0.isEmpty }
+        guard var new = mac else { return }
+        let hosts = about.data?.addresses.list.map(\.str).filter { !$0.isEmpty } ?? []
         if !hosts.isEmpty { new.hosts = hosts }
-        if let name = d.mac.string, !name.isEmpty { new.name = name }
-        new.last = wire?.host ?? new.last
+        if let name = about.data?.mac.string, !name.isEmpty { new.name = name }
+        new.last = wire?.host ?? new.last; new.port = wire?.port ?? new.port
         guard new != mac else { return }
         mac = new
         wire?.use(new.ways)
@@ -190,7 +197,7 @@ enum Route: Hashable { case chat(String), group(String), usage(String) }
             wire.lost()
             do {
                 let bytes = try await wire.news()
-                reach = .on; pause = 1
+                reach = .on; pause = 1; noteAbout()
                 hear(.object(["type": .string("back")]))
                 for try await line in bytes.lines { if let e = Wire.event(line) { hear(e) } }
                 if Task.isCancelled { return }

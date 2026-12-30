@@ -12,6 +12,8 @@ struct NewQuestion: View {
     @State private var sending = false
     @State private var trouble: String?
     @State private var saved = Feed()
+    /// A saved task that needs a few words from you before it starts.
+    @State private var filling: JSON?
     @FocusState private var focused: Bool
 
     private var text: String { draft.trimmingCharacters(in: .whitespacesAndNewlines) }
@@ -45,6 +47,7 @@ struct NewQuestion: View {
                 ToolbarItem(placement: .confirmationAction) { if sending { ProgressView() } else { Button("Ask") { ask() }.disabled(text.isEmpty || seats.isEmpty) } }
             }
             .reachable()
+            .navigationDestination(item: $filling) { t in Blanks(task: t, sending: sending, trouble: trouble) { run(t, $0) } }
         }
         .task { start(); await saved.follow("saved", on: ["saved"]) }
         .onChange(of: store.ready) { start() }
@@ -78,7 +81,7 @@ struct NewQuestion: View {
                             Text(t.lastAt.date.map { "Last started \(Words.since($0))" } ?? "Not started yet").font(.subheadline).foregroundStyle(.secondary)
                         }
                         Spacer(minLength: 8)
-                        Button("Start") { run(t) }.buttonStyle(.bordered).disabled(sending).accessibilityLabel("Start \(t.title.str)")
+                        Button("Start") { if t.blanks.list.isEmpty { run(t) } else { trouble = nil; filling = t } }.buttonStyle(.bordered).disabled(sending).accessibilityLabel("Start \(t.title.str)")
                     }
                 }
             }
@@ -122,11 +125,33 @@ struct NewQuestion: View {
             store.go.tab = .now
         }
     }
-    private func run(_ t: JSON) {
+    private func run(_ t: JSON, _ words: [String: String] = [:]) {
         send {
-            let r = try await store.post("saved/run", ["id": t["id"].str])
+            let r = try await store.post("saved/run", ["id": t["id"].str, "blanks": words])
             dismiss()
             if let room = r["id"].string { store.go.show(.groups, .group(room)) }
         }
+    }
+}
+/// What a saved task leaves open, like {topic}. You fill it in, and it starts.
+private struct Blanks: View {
+    let task: JSON, sending: Bool, trouble: String?
+    let start: ([String: String]) -> Void
+    @State private var words: [String: String] = [:]
+    @FocusState private var at: String?
+    private var names: [String] { task.blanks.list.map(\.str) }
+    private var given: [String: String] { words.mapValues { $0.trimmingCharacters(in: .whitespacesAndNewlines) }.filter { !$0.value.isEmpty } }
+    var body: some View {
+        Form {
+            Section {
+                ForEach(names, id: \.self) { n in
+                    TextField(n.prefix(1).uppercased() + n.dropFirst(), text: Binding { words[n] ?? "" } set: { words[n] = $0 }, axis: .vertical).lineLimit(1...6).focused($at, equals: n)
+                }
+            } header: { Text("Fill in") } footer: { if let trouble { Label(trouble, systemImage: "exclamationmark.circle").foregroundStyle(Look.red) } }
+            Section("The task") { Text(task.text.str).foregroundStyle(.secondary) }
+        }
+        .navigationTitle(task.title.string ?? "Saved task").navigationBarTitleDisplayMode(.inline)
+        .toolbar { ToolbarItem(placement: .confirmationAction) { if sending { ProgressView() } else { Button("Start") { start(given) }.disabled(given.count < names.count) } } }
+        .onAppear { at = names.first }
     }
 }

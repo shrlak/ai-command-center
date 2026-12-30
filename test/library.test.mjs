@@ -108,6 +108,11 @@ test('a group: what wasn’t there before its work, in its own places', async ()
   await library.step();
   const mine = async (r) => (await files('limit=500')).filter((x) => x.room?.id === r).map((x) => [path.relative(home, x.path), x.kind]).sort();
   assert.deepEqual(await mine(id), [['code/group one/für.md', 'made'], ['code/group one/is.py', 'changed'], ['code/group one/new folder/a.txt', 'made'], ['code/group one/new folder/deep/b.txt', 'made'], ['code/group one/src/x.c', 'changed']]);
+  // The words of Git itself: a name with a space or other letters stands in quotes, also that of a folder.
+  const real = path.join(home, 'code', 'real'), run = (...x) => execFileSync('git', ['-C', real, ...x]); put(path.join(real, 'was here.txt'), 'some words that stay the same, so that Git sees where it went'); run('init', '-q'); run('config', 'user.email', 'a@b.c'); run('config', 'user.name', 'a'); run('add', '.'); run('commit', '-qm', 'x');
+  const { changesAcross, prepare } = await import('../server/access.mjs'), at_ = { kind: 'folder', path: real, name: 'real' }; for (const d of ['lab report', '보고서']) put(path.join(real, d, 'main one.md')); put(path.join(real, 'two words.md')); run('mv', 'was here.txt', 'is here.txt');
+  const spaces = room('Names with spaces', [at_], [], await changesAcross((await prepare([at_])).ready), 104), all4 = ['code/real/is here.txt', 'code/real/lab report/main one.md', 'code/real/two words.md', 'code/real/보고서/main one.md']; await library.step(); assert.deepEqual((await mine(spaces)).map(([p]) => p), all4); assert.ok((await files('limit=500')).filter((x) => x.room?.id === spaces).every((x) => x.there));
+  fs.mkdirSync(path.join(home, 'code', 'empty one')); const both = [at_, { kind: 'folder', path: path.join(home, 'code', 'empty one'), name: 'empty one' }], also = room('Also in two places', both, [], await changesAcross((await prepare(both)).ready), 105); await library.step(); assert.deepEqual((await mine(also)).map(([p]) => p), all4);
   // Several places: each name starts with its place.
   const g = path.join(home, 'code', 'two'), h = path.join(home, 'other', 'two'); fs.mkdirSync(g, { recursive: true }); fs.mkdirSync(h, { recursive: true });
   const two = room('Two places', [{ kind: 'folder', path: g, name: 'two' }, { kind: 'folder', path: h, name: 'two' }, { kind: 'repo', name: 'sample/csv' }], [], [c('A', 'code/two/a.c'), c('M', 'other/two/b.c'), c('M', 'sample/csv/r.py'), c('M', 'nobody/x.c')], 101);
@@ -145,6 +150,11 @@ test('what can’t be right isn’t taken', async () => {
   await fails(a.get('library?course=nope'), /no longer exists/); assert.equal((await a.get('library?project=nope')).total, 0); assert.deepEqual(await a.post('library/check', {}), { files: [] }); assert.deepEqual(await a.post('library/check', { paths: 'x' }), { files: [] });
 });
 
+test('every day a file was worked on is kept, for the weeks', async () => {
+  const { q: ask } = await import('../server/db.mjs'), days = (name) => ask('SELECT day FROM library_days WHERE path LIKE ? ORDER BY day').all(`%/${name}`).map((d) => d.day), DAY_ = 24 * 3600, dir = path.join(home, 'code', 'days'); put(path.join(dir, 'on.c')); const n = -20 * DAY_;
+  const f = record('days'); await write(f, [say('user', 'go', n), ...change(path.join(dir, 'on.c'), 'made', n + 1), say('assistant', 'ok', n + 2)], dir); await library.step(); const first = days('on.c'); assert.equal(first.length, 1);
+  await write(f, [say('user', 'again', n + 9 * DAY_), ...change(path.join(dir, 'on.c'), 'changed', n + 9 * DAY_ + 1), say('assistant', 'ok', n + 9 * DAY_ + 2)], dir); await library.step(); const both = days('on.c'); assert.equal(both.length, 2); assert.equal(both[0], first[0], 'the first one stays');
+});
 test('websites and the cloud name no files, and an export isn’t looked at', async () => {
   for (const source of ['claude-export', 'chatgpt-live', 'claude-cloud']) { upsertChat({ id: `${source}:w`, provider: 'claude', source, nativeId: 'w', title: 'Web', createdAt: T, updatedAt: T, turn: null }); q('UPDATE chats SET message_count = 2 WHERE id = ?').run(`${source}:w`); }
   assert.equal(await library.step(), 0);

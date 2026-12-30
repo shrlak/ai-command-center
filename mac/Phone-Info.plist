@@ -17,6 +17,7 @@
   </dict></array>
   <key>LSRequiresIPhoneOS</key><true/>
   <key>NSCameraUsageDescription</key><string>To scan the code that your Mac shows.</string>
+  <key>NSPhotoLibraryAddUsageDescription</key><string>To save a picture from a chat.</string>
   <key>NSLocalNetworkUsageDescription</key><string>To reach your Mac on the same network.</string>
   <!-- iOS only lets the app decide itself whom it trusts at the places named here. It trusts one: your Mac, by the key in the code you scanned.
        Everything is encrypted all the same (Wire.swift knows no other way). The ranges are home networks, Tailscale, and this device itself. -->

@@ -12,7 +12,7 @@ const { db, kvSet, q } = await import('../server/db.mjs');
 const { addMessages, addUsage, summarize, upsertChat } = await import('../server/store.mjs');
 const { keepReading } = await import('../server/pace.mjs'), { listen } = await import('../server/events.mjs'), notices = await import('../server/notices.mjs'), week = await import('../server/week.mjs');
 const { saveSettings } = await import('../server/config.mjs');
-db.exec('DELETE FROM rooms; DELETE FROM room_messages; DELETE FROM usage; DELETE FROM peaks; DELETE FROM readings; DELETE FROM library; DELETE FROM queue');
+db.exec('DELETE FROM rooms; DELETE FROM room_messages; DELETE FROM usage; DELETE FROM peaks; DELETE FROM readings; DELETE FROM library; DELETE FROM library_days; DELETE FROM queue');
 const news = []; listen((type, data) => { if (type === 'notice') news.push(data); });
 const HOUR = 3_600_000, DAY = 24 * HOUR, day = (y, m, d, h = 0) => new Date(y, m - 1, d, h).getTime(), MON = day(2026, 10, 26), get = (at = MON) => a.get(`week?start=${at}`), projects = (await a.get('state')).projects, logger = projects.find((p) => p.name === 'Sensor logger'), site = projects.find((p) => p.name === 'Robotics site');
 const fails = (job, text) => assert.rejects(job, (e) => { assert.match(e.message, text); return true; });
@@ -24,7 +24,7 @@ function chat(id, provider, cwd, list, more = {}) {
   return full;
 }
 let n = 0; const spend = (provider, chatId, ts, tokens, more) => addUsage({ id: `u${++n}`, provider, source: 'x', chatId, ts, input: tokens - 100, cached: 5_000_000, output: 100, ...more });
-const file = (p, ids, at, kind = 'changed') => q('INSERT INTO library (path, chat, room, provider, name, folder, kind, at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)').run(p, ids.chat || '', ids.room || '', 'claude', path.basename(p), path.dirname(p), kind, at);
+const { dayOf } = await import('../server/library.mjs'), file = (p, ids, at) => q('INSERT INTO library_days (day, path, chat, room) VALUES (?, ?, ?, ?)').run(dayOf(at), p, ids.chat || '', ids.room || '');
 
 test('a week with nothing in it', async () => {
   const w = await get(day(2026, 3, 2));
@@ -68,8 +68,21 @@ test('groups: their answers, their project, and what they used', async () => {
 });
 
 test('files, each counted once', async () => {
-  const at = day(2026, 10, 27); file('/w/a.c', { chat: c1 }, at); file('/w/a.c', { room: group }, at); file('/w/b.c', { chat: c1 }, at, 'made'); file('/w/sketch.png', { chat: c1 }, at, 'added'); file('/w/old.c', { chat: c1 }, MON - 5);
+  const at = day(2026, 10, 27); file('/w/a.c', { chat: c1 }, at); file('/w/a.c', { room: group }, at); file('/w/b.c', { chat: c1 }, at); file('/w/b.c', { chat: c1 }, at + DAY); file('/w/old.c', { chat: c1 }, MON - 5); file('/w/b.c', { chat: c1 }, day(2026, 11, 2)); file('/w/x.c', { chat: 'claude-code:deleted' }, at);
   const w = await get(); assert.equal(w.totals.files, 2); assert.equal(w.totals.was.files, 1); assert.deepEqual(w.projects.map((p) => [p.name, p.files]), [['Sensor logger', 2], ['Robotics site', 1], ['Everything else', 0]]);
+});
+
+test('going on in a new chat or group doesn’t count twice, and nobody gets the answers of another AI', async () => {
+  const t = day(2026, 9, 9, 10), was = chat('Bearings', 'claude', null, Array.from({ length: 10 }, (_, i) => [i % 2 ? 'ai' : 'you', t + i * 1000])), before = await get(day(2026, 9, 7)); assert.deepEqual([before.totals.chats, before.totals.answers], [1, 5]);
+  // What carryOn() in continue.mjs writes: copies with their old times, then what’s new.
+  upsertChat({ id: 'app:on', provider: 'chatgpt', source: 'app', nativeId: 'on', title: 'Bearings', createdAt: t, updatedAt: t + 60_000, turn: 'done' }); q("INSERT INTO messages (chat_id, mid, seq, role, text, ts) SELECT 'app:on', 'e' || seq, seq, role, text, ts FROM messages WHERE chat_id = ?").run(was);
+  assert.deepEqual((await get(day(2026, 9, 7))).totals, before.totals); addMessages('app:on', [{ mid: 'u1', role: 'user', text: 'And now?', ts: t + 50_000 }, { mid: 'a1', role: 'assistant', text: 'Now this.', ts: t + 60_000 }]); summarize('app:on');
+  const w = await get(day(2026, 9, 7)); assert.deepEqual([w.totals.chats, w.totals.answers], [2, 6]); assert.deepEqual(w.ais.filter((x) => x.answers).map((x) => [x.provider, x.answers]), [['claude', 5], ['chatgpt', 1]]);
+  // One answer of a comparison is kept in a group of its own.
+  const { keepOne } = await import('../server/rooms.mjs'), r = randomUUID(); q("INSERT INTO rooms (id, title, seats, rounds, lead, context_chats, status, mode, created_at, updated_at) VALUES (?, 'Compare', ?, 0, 'claude', '[]', 'idle', 'compare', ?, ?)").run(r, JSON.stringify(SEATS), t, t);
+  for (const [who, text] of [['you', 'q'], ['claude', 'a'], ['gemini', 'b']]) q("INSERT INTO room_messages (room_id, author, kind, stage, text, status, created_at) VALUES (?, ?, 'message', 'compare', ?, 'done', ?)").run(r, who, text, t + 1);
+  const two = (await get(day(2026, 9, 7))).totals; assert.deepEqual([two.groups, two.answers], [1, 8]); const kept = keepOne(r, 'claude'); assert.deepEqual((await get(day(2026, 9, 7))).totals, two);
+  for (const id of [r, kept]) { q('DELETE FROM room_messages WHERE room_id = ?').run(id); q('DELETE FROM rooms WHERE id = ?').run(id); } for (const id of [was, 'app:on']) { q('DELETE FROM messages WHERE chat_id = ?').run(id); q('DELETE FROM chats WHERE id = ?').run(id); }
 });
 
 test('the highest of each limit, for weeks whose readings are long gone', async () => {

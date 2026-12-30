@@ -2,10 +2,11 @@
 import { PROVIDERS } from './config.mjs';
 import { q } from './db.mjs';
 import { byPlace } from './found.mjs';
+import { dayOf } from './library.mjs';
 import { here } from './limits.mjs';
 import { failedBuilds, weekSummed } from './notices.mjs';
 import { githubNow } from './places.mjs';
-import { titleFrom } from './store.mjs';
+import { titleFrom, titleOf } from './store.mjs';
 
 const REST = 'Everything else', DAY = 86_400_000;
 /** The first moment of a day, some days later. Days have 23 or 25 hours when the clocks change. */
@@ -16,18 +17,19 @@ export const monday = (now = Date.now()) => dayAt(now, -((new Date(now).getDay()
 function gather(from, to, places, projects) {
   const chats = new Map(), rooms = new Map(), things = [];
   const add = (x) => { const p = projects.get(x.project) || null; things.push({ ...x, project: p?.id || null, tokens: 0, answers: 0, files: 0, said: false }); return things.at(-1); };
-  const chat = (id) => { if (chats.has(id)) return chats.get(id); const c = q('SELECT id, provider, title, first_text, place_of(repo, cwd, project_key) AS place FROM chats WHERE id = ?').get(id); const t = c ? add({ kind: 'chat', id, title: c.title || c.first_text || 'Untitled chat', project: places.get(c.place)?.id }) : null; if (t) t.provider = c.provider; chats.set(id, t); return t; };
+  const chat = (id) => { if (chats.has(id)) return chats.get(id); const c = q('SELECT id, provider, name, title, first_text, place_of(repo, cwd, project_key) AS place FROM chats WHERE id = ?').get(id); const t = c ? add({ kind: 'chat', id, title: titleOf(c), project: places.get(c.place)?.id }) : null; if (t) t.provider = c.provider; chats.set(id, t); return t; };
   const room = (id) => { if (rooms.has(id)) return rooms.get(id); const r = q('SELECT id, title, project_id FROM rooms WHERE id = ?').get(id), t = r ? add({ kind: 'group', id, title: r.title, project: r.project_id }) : null; rooms.set(id, t); return t; };
   const answers = {}, days = [], tokens = {}, of = {}; // provider → …
   const answered = (provider, at) => { const p = PROVIDERS[provider] ? provider : 'claude'; answers[p] = (answers[p] || 0) + 1; days.push(at); }; // Duet answers on Claude's plan
-  for (const m of q(`WITH m AS (SELECT chat_id, ts, role, LEAD(role) OVER (PARTITION BY chat_id ORDER BY seq) AS next FROM messages WHERE chat_id IN (SELECT id FROM chats WHERE COALESCE(updated_at, 0) >= ? AND COALESCE(created_at, 0) < ?))
+  // What was copied into a chat or a group when you went on there was said and answered before.
+  for (const m of q(`WITH m AS (SELECT chat_id, ts, role, LEAD(role) OVER (PARTITION BY chat_id ORDER BY seq) AS next FROM messages WHERE chat_id IN (SELECT id FROM chats WHERE COALESCE(updated_at, 0) >= ? AND COALESCE(created_at, 0) < ?) AND NOT (chat_id LIKE 'app:%' AND mid LIKE 'e%'))
     SELECT chat_id AS id, ts, role = 'assistant' AND next IS NOT 'assistant' AS answer FROM m WHERE ts >= ? AND ts < ?`).all(from, to, from, to)) {
     const c = chat(m.id);
     if (!c) continue;
     c.said = true;
     if (m.answer) { c.answers++; answered(c.provider, m.ts); }
   }
-  for (const m of q("SELECT room_id AS id, author, created_at AS at, author != 'you' AND status = 'done' AND text != '' AND stage IS NOT 'pass' AS answer FROM room_messages WHERE created_at >= ? AND created_at < ?").all(from, to)) {
+  for (const m of q("SELECT room_id AS id, author, m.created_at AS at, author != 'you' AND m.status = 'done' AND text != '' AND m.stage IS NOT 'pass' AS answer FROM room_messages m JOIN rooms r ON r.id = room_id WHERE m.created_at >= ? AND m.created_at < ? AND m.created_at >= r.created_at").all(from, to)) {
     const r = room(m.id);
     if (!r) continue;
     r.said = true;
@@ -41,9 +43,10 @@ function gather(from, to, places, projects) {
     (of[u.provider] ??= new Map()).set(key, (of[u.provider].get(key) || 0) + u.n);
   }
   const files = new Map();
-  for (const f of q("SELECT path, chat, room FROM library WHERE at >= ? AND at < ? AND kind != 'added'").all(from, to)) {
+  for (const f of q('SELECT DISTINCT path, chat, room FROM library_days WHERE day >= ? AND day < ?').all(dayOf(from), dayOf(to))) {
     const t = f.chat ? chat(f.chat) : room(f.room), key = t?.project || '';
-    if (t) t.files++;
+    if (!t) continue;
+    t.files++;
     (files.get(f.path) || files.set(f.path, new Set()).get(f.path)).add(key);
   }
   const all = Object.values(tokens).reduce((a, b) => a + b, 0), said = things.filter((t) => t.said);

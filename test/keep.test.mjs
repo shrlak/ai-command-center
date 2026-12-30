@@ -62,7 +62,7 @@ test('scheduled work waits until there’s enough, up to 12 hours, and then coun
   const n = news.find((x) => x.id === `task:${id}`); assert.match(n.title, /didn’t start/); assert.match(n.body, /waited 12 hours/);
   const { id: room } = await a.post('schedule/run', { id }); assert.equal(task().missedAt, null, 'you may start it anyway'); await a.idle(room);
   // Another time for it ends the wait.
-  lookAtSchedule(task().nextAt + 1000); assert.ok(task().waits); await a.post('schedule/when', { id, when: { time: '09:00', days: [1] } }); assert.equal(task().waits, null); await a.post('schedule/delete', { id });
+  lookAtSchedule(task().nextAt + 1000); assert.ok(task().waits); await a.post('schedule/pause', { id, on: true }); assert.equal(task().waits, null, 'paused, it waits for nothing'); await a.post('schedule/pause', { id, on: false }); assert.equal(task().waits, null); assert.equal(task().missedAt, null); lookAtSchedule(task().nextAt + 1000); assert.ok(task().waits); await a.post('schedule/when', { id, when: { time: '09:00', days: [1] } }); assert.equal(task().waits, null); await a.post('schedule/delete', { id });
 });
 
 test('scheduled work with the AI that has the most left is decided at the start', async () => {

@@ -16,7 +16,7 @@ import { emit, listen } from './events.mjs';
 import * as limits from './limits.mjs';
 import { DEFAULT_SEATS, lastSetup } from './rooms.mjs';
 
-const MIN = 60_000, PORTS = Array.from({ length: 20 }, (_, i) => 4850 + i), MOST = 200_000; // bytes in one request
+const MIN = 60_000, PORTS = Array.from({ length: 20 }, (_, i) => 4850 + i), MOST = 200_000, EACH = 24; // bytes in one request, connections of one device
 const KEY = 'phone'; // { on, port }: whether you opened it, and where it listened last, because the phones look there first
 const saved = () => kvGet(KEY) || {}, save = (patch) => kvSet(KEY, { ...saved(), ...patch });
 db.exec('CREATE TABLE IF NOT EXISTS phones (id TEXT PRIMARY KEY, name TEXT NOT NULL, hash TEXT NOT NULL, created_at INTEGER NOT NULL, seen_at INTEGER)');
@@ -77,7 +77,13 @@ async function open() {
     const [{ key, cert, print }] = await Promise.all([papers(), whoami()]), last = saved().port;
     for (const port of FIXED !== undefined ? [Number(FIXED)] : [...new Set([last, ...PORTS])].filter(Boolean)) {
       const lines = new Set(), server = https.createServer({ key, cert, minVersion: 'TLSv1.2', handshakeTimeout: 10_000, headersTimeout: 15_000, requestTimeout: 60_000 }, serve);
-      server.on('connection', (s) => { lines.add(s); s.on('error', () => {}); s.on('close', () => lines.delete(s)); });
+      server.on('connection', (s) => {
+        s.on('error', () => {});
+        // One device can't take the places of all others.
+        let same = 0; for (const x of lines) if (x.remoteAddress === s.remoteAddress) same++;
+        if (same >= EACH) return s.destroy();
+        lines.add(s); s.on('close', () => lines.delete(s));
+      });
       server.maxConnections = 200;
       const e = await listening(server, port);
       if (e) { if (e.code === 'EADDRINUSE') continue; throw Object.assign(new Error('Your Mac didn’t let the app open the connection. Turn this off and on again.'), { cause: e }); }
@@ -99,8 +105,8 @@ function shut() {
 const change = (on) => { save({ on }); return inTurn(async () => { if (on) await open(); else shut(); emit('phone'); }); };
 
 // ---- Adding a phone ----
-const VALID = 5 * MIN, WRONG = 5;
-let pairing = null; // { hash, link, until, wrong }. Only here, never on the disk.
+const VALID = 5 * MIN;
+let pairing = null; // { hash, link, until }. Only here, never on the disk.
 const waiting = () => (pairing && pairing.until > Date.now() ? pairing : null);
 /** One code for one phone. A new one takes the place of the last. */
 async function pair() {
@@ -109,7 +115,7 @@ async function pair() {
   const code = randomBytes(20).toString('base64url'), until = Date.now() + VALID;
   await whoami(); // you may have renamed your Mac
   if (!door) throw new Error('Turn this on first.');
-  const mine = pairing = { hash: sha(code), until, wrong: 0, link: `aicommandcenter://pair?h=${addresses().join(',')}&p=${door.port}&f=${door.print}&c=${code}&n=${encodeURIComponent(mac.name)}` };
+  const mine = pairing = { hash: sha(code), until, link: `aicommandcenter://pair?h=${addresses().join(',')}&p=${door.port}&f=${door.print}&c=${code}&n=${encodeURIComponent(mac.name)}` };
   setTimeout(() => { if (pairing === mine) stopPairing(); }, VALID).unref();
   emit('phone');
 }
@@ -118,11 +124,8 @@ const nameOf = (v, other) => (typeof v === 'string' && v.replace(/[\u0000-\u001f
 
 function welcome(body, from) {
   const now = waiting(), right = !!now && typeof body.code === 'string' && same(sha(body.code), now.hash);
-  if (!right) {
-    failed(from);
-    if (now && ++now.wrong >= WRONG) stopPairing();
-    return null;
-  }
+  // Nobody can guess 160 bits. Whoever tries has to wait, but can't take the code away from you.
+  if (!right) { failed(from); return null; }
   pairing = null;
   const token = randomBytes(32).toString('base64url'), id = randomUUID();
   q('INSERT INTO phones (id, name, hash, created_at, seen_at) VALUES (?, ?, ?, ?, ?)').run(id, nameOf(body.name, 'iPhone'), sha(token).toString('hex'), Date.now(), Date.now());
@@ -174,6 +177,7 @@ const state = () => {
 // Everything that isn't here doesn't exist for a phone. Of what it sends, only the fields named here go on, and only if they're of the right kind. So it can't
 // name folders or files of this Mac, and can't change what the AIs may do.
 const text = (v) => (typeof v === 'string' ? v : undefined), yes = (v) => (typeof v === 'boolean' ? v : undefined), number = (v) => (Number.isFinite(v) ? v : undefined);
+const words = (v) => (v && typeof v === 'object' && !Array.isArray(v) ? Object.fromEntries(Object.entries(v).filter(([, x]) => typeof x === 'string').slice(0, 40)) : undefined);
 const oneOf = (...list) => (v) => (list.includes(v) ? v : undefined), upTo = (most) => (v) => (/^\d+$/.test(v) ? String(Math.min(most, +v)) : undefined);
 const GET = {
   live: {}, rooms: {}, today: {}, schedule: {}, queue: {}, saved: {}, about: {},
@@ -183,7 +187,7 @@ const GET = {
 const POST = {
   'chat/say': { id: text, text }, 'chat/answer': { id: text, ask: (v) => text(v) ?? number(v), yes }, 'chat/stop': { id: text }, 'chat/retry': { id: text, turn: number }, 'chat/go-on': { id: text }, 'chat/read': { id: text, on: yes }, 'chat/mark': { id: text, done: yes },
   'room/say': { id: text, text }, 'room/stop': { id: text }, 'room/finish': { id: text }, 'room/retry': { id: text, messageId: number },
-  rooms: { text, seats, lead: text, mode: oneOf('compare'), projectId: text }, 'saved/run': { id: text },
+  rooms: { text, seats, lead: text, mode: oneOf('compare'), projectId: text }, 'saved/run': { id: text, blanks: words },
   queue: { text, pick: oneOf('most') }, 'queue/plan': { paused: yes }, 'again/now': { kind: oneOf('chat', 'room'), id: text }, 'again/stop': { kind: oneOf('chat', 'room'), id: text },
 };
 const only = (fields, given) => Object.fromEntries(Object.entries(fields).map(([k, kind]) => [k, kind(given[k])]).filter(([, v]) => v !== undefined));

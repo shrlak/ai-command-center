@@ -116,6 +116,7 @@ for (const [table, columns] of Object.entries(LATER)) {
 db.exec('CREATE INDEX IF NOT EXISTS chats_place ON chats(cwd, repo, project_key)');
 // Course pages, the file library and the weekly review.
 // courses: words, projects, places, calendars: lists as JSON. course_chats: chat: a chat or a group, how: “added”, or “no” if it doesn't belong there. library: chat or room, the other one is empty. there: null as long as nobody looked.
+// library_days: on which days (20261230) a chat or a group worked on a file, kept for a year. library itself only knows the last time.
 // library_seen: chats and groups (“room:<id>”) that were looked through for files, at: as they were then, marks: how far their records were read. peaks: the highest reading of each limit window on each day, kept for a year.
 db.exec(`
 CREATE TABLE IF NOT EXISTS courses (
@@ -131,6 +132,8 @@ CREATE TABLE IF NOT EXISTS library (
 );
 CREATE INDEX IF NOT EXISTS library_at ON library(at);
 CREATE INDEX IF NOT EXISTS library_from ON library(chat, room);
+CREATE TABLE IF NOT EXISTS library_days (day INTEGER NOT NULL, path TEXT NOT NULL, chat TEXT NOT NULL, room TEXT NOT NULL, PRIMARY KEY (path, chat, room, day)) WITHOUT ROWID;
+CREATE INDEX IF NOT EXISTS library_days_day ON library_days(day);
 CREATE TABLE IF NOT EXISTS library_seen (id TEXT PRIMARY KEY, at INTEGER NOT NULL, marks TEXT);
 CREATE TABLE IF NOT EXISTS peaks (provider TEXT NOT NULL, key TEXT NOT NULL, day TEXT NOT NULL, resets_at INTEGER NOT NULL, label TEXT, used REAL NOT NULL, at INTEGER NOT NULL, PRIMARY KEY (provider, key, day, resets_at)) WITHOUT ROWID;
 `);

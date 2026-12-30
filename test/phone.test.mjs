@@ -82,14 +82,27 @@ test('adding a phone: the link has all it needs, and its code works once', async
   later(11);
 });
 
-test('a code runs out after five minutes, a newer one replaces it, and five wrong ones end it', async () => {
+test('a code runs out after five minutes, a newer one replaces it, and wrong ones don’t take it away', async () => {
   const old = await code(), c = await code(); assert.equal((await ask(old.p, 'POST', '/pair', { body: { code: old.c } })).status, 403, 'replaced');
   later(5.01); assert.equal((await state()).pairing, null); assert.equal((await ask(c.p, 'POST', '/pair', { body: { code: c.c } })).status, 403, 'too late');
   later(11); const d = await code();
   for (let i = 0; i < 5; i++) assert.equal((await ask(d.p, 'POST', '/pair', { body: { code: `guess ${i}` } })).status, 403);
-  assert.equal((await state()).pairing, null); assert.equal((await ask(d.p, 'POST', '/pair', { body: { code: d.c } })).status, 403, 'the right one no longer helps');
+  assert.ok((await state()).pairing, 'somebody else can’t end it'); const right = await ask(d.p, 'POST', '/pair', { body: { code: d.c, name: 'Right' } }); assert.equal(right.status, 200); await a.post('phone/remove', { id: right.json.id });
   await code(); assert.ok((await state()).pairing); assert.equal((await a.post('phone/pair/stop')).pairing, null);
   later(11);
+});
+
+test('one device can’t keep the others out, and an AI is only found by its own name', { timeout: 20_000 }, async () => {
+  const p = await add('Many'), open = await Promise.all(Array.from({ length: 40 }, () => new Promise((done) => { const s = tls.connect({ port: p.port, host: '127.0.0.1', rejectUnauthorized: false }); s.on('secureConnect', () => done(s)); s.on('error', () => done(null)); s.on('close', () => done(null)); })));
+  assert.equal(open.filter(Boolean).length, 24); for (const s of open) s?.destroy(); await until(async () => (await ask(p.port, 'GET', '/about', { token: p.token }).catch(() => ({}))).status === 200);
+  for (const provider of ['constructor', '__proto__', 'toString', 'hasOwnProperty']) { const r = await ask(p.port, 'POST', '/rooms', { token: p.token, body: { text: 'Hi', seats: [{ provider }] } }); assert.equal(r.status, 400, provider); assert.match(r.json.error, /Pick at least one AI/); }
+  assert.equal((await a.get('rooms')).length, (await a.get('rooms')).filter((r) => r.seats.length).length);
+});
+test('a saved task with blanks starts from the phone, too', async () => {
+  const p = await add('Blanks'), { id } = await a.post('saved', { title: 'Explain', text: 'Explain {topic} in {count} words', setup: { pick: 'most', places: [] } });
+  const list = (await ask(p.port, 'GET', '/saved', { token: p.token })).json; assert.deepEqual(list.find((t) => t.id === id).blanks, ['topic', 'count']);
+  const missing = await ask(p.port, 'POST', '/saved/run', { token: p.token, body: { id, blanks: { topic: 'torque', count: 5 } } }); assert.equal(missing.status, 400); assert.match(missing.json.error, /count/);
+  const r = await ask(p.port, 'POST', '/saved/run', { token: p.token, body: { id, blanks: { topic: 'torque', count: '50' } } }); assert.equal(r.status, 200, JSON.stringify(r.json)); assert.equal((await a.get(`room?id=${r.json.id}`)).messages[0].text, 'Explain torque in 50 words'); await a.post('room/stop', { id: r.json.id }).catch(() => 0); await a.post('saved/delete', { id });
 });
 
 test('whoever guesses has to wait', async () => {

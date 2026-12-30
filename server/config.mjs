@@ -16,6 +16,7 @@ for (const d of [DATA_DIR, IMPORT_DIR, SCRATCH_DIR]) fs.mkdirSync(d, { recursive
 
 /** oldest: the first version that knows everything this app asks of it. optional: it only shows up once its tool or chats are on this computer. */
 export const PROVIDERS = {
+  __proto__: null, // a name from outside, like “constructor”, finds nothing
   claude: { id: 'claude', name: 'Claude', company: 'Anthropic', plan: 'Claude Pro', tool: 'Claude Code', bin: 'claude' },
   chatgpt: { id: 'chatgpt', name: 'ChatGPT', company: 'OpenAI', plan: 'ChatGPT Plus', tool: 'Codex', bin: 'codex' },
   gemini: { id: 'gemini', name: 'Gemini', company: 'Google', plan: 'Google AI Pro', tool: 'Antigravity CLI', bin: 'agy', oldest: '1.5.22', update: 'agy update' },
@@ -23,11 +24,12 @@ export const PROVIDERS = {
 };
 /** They sit in group chats, without a ring and a place in your use. */
 export const GUESTS = {
+  __proto__: null,
   // Claude Duet is reached through Claude Code and uses the same plan. It talks, but it can't work in the group's folder. It's one long chat of its own, so it remembers what it was told.
   duet: { id: 'duet', name: 'Duet', company: 'Anthropic', plan: 'Claude', tool: 'Claude Code', bin: 'claude', planOf: 'claude', talksOnly: true, remembers: true },
 };
 /** Whoever can sit in a group. */
-export const MEMBERS = { ...PROVIDERS, ...GUESTS };
+export const MEMBERS = { __proto__: null, ...PROVIDERS, ...GUESTS };
 
 /** What you allow, and what that means to the tools. With 'all' nobody asks first; with 'run' Claude does. */
 export const MAY = { read: 'read', edit: 'write', run: 'run', all: 'all' };

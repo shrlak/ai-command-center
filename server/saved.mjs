@@ -90,7 +90,7 @@ export function restore(row, rewatch) {
 const named = (r, blanks) => [r.title, blanksIn(r.text).map((n) => String(blanks?.[n] ?? '').trim()).join(', ')].filter(Boolean).join(': ').slice(0, 120);
 /** self: it starts by itself, so the share you keep is left alone. chain: the tasks before this one, whose result it goes on with. */
 export function start(r, { blanks, files, self = false, chain = [] } = {}) {
-  const text = withFiles(fill(r.text, blanks), files), room = createRoom({ ...seated(JSON.parse(r.setup), { keep: self }), title: named(r, blanks), text, one: true });
+  const text = withFiles(fill(r.text, blanks), files), room = createRoom({ ...seated(JSON.parse(r.setup), { keep: self }), title: named(r, blanks), text, one: true, self });
   begun({ saved: r.id, room, chain });
   return room;
 }

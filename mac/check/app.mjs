@@ -50,7 +50,7 @@ export class App {
   }
   async go(to) { await this.ask({ do: 'go', to }); await wait(350); }
   /** Like a click: it waits until the button is there and can be pressed. */
-  async press(label, more = {}) { return this.until(async () => { const r = await this.ask({ do: 'press', label, ...more }); if (r.on === false) throw new Error('It’s off.'); return r.ok; }, `a button “${label}”`); }
+  async press(label, more = {}) { return this.until(async () => { const r = await this.ask({ do: 'press', label, ...more }); if (r.on === false) throw new Error('It’s off.'); if (!r.ok) throw new Error(r.why ? `It’s ${r.why}.` : 'It didn’t take the press.'); return true; }, `a button “${label}”`); }
   async type(label, text, more = {}) { if (label instanceof RegExp) label = (await this.sees({ role: 'TextArea', label })).label; return this.until(async () => { const role = (await this.all({ label })).find((s) => /^(TextArea|TextField|ComboBox)$/.test(s.role))?.role; return (await this.ask({ do: 'type', label, text, ...(role && { role }), ...more })).ok; }, `a text box “${label}”`); }
   async pick(label, item, more = {}) { return this.until(async () => { const r = await this.ask({ do: 'pick', label, item: [item].flat(), ...more }); if (!r.ok) throw new Error(`${r.why} ${JSON.stringify(r.items ?? '')}`); return true; }, `“${item}” in “${label}”`); }
   key(key, mods = [], window) { return this.ask({ do: 'key', key, mods, window }); }
