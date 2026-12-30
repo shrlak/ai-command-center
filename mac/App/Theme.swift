@@ -73,9 +73,10 @@ struct Wordy: ButtonStyle {
 struct Round: ButtonStyle {
     var size: CGFloat = 32, on = false
     @State private var over = false
+    @Environment(\.isEnabled) private var able
     func makeBody(configuration c: Configuration) -> some View {
         c.label.font(.system(size: size * 0.47, weight: .medium)).foregroundStyle(on ? Look.blueText : over ? Look.ink : Look.ink2).frame(width: size, height: size)
-            .background(over ? Look.fill : .clear, in: Circle()).scaleEffect(c.isPressed ? 0.9 : 1).onHover { over = $0 }.contentShape(Circle())
+            .background(over && able ? Look.fill : .clear, in: Circle()).opacity(able ? 1 : 0.35).scaleEffect(c.isPressed ? 0.9 : 1).onHover { over = $0 }.contentShape(Circle())
     }
 }
 /// A row that lights up under the pointer and gives a little when it's pressed.
