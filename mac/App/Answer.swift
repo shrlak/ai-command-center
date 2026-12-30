@@ -46,7 +46,7 @@ struct Handled<Content: View>: View {
         content
             .background { RoundedRectangle(cornerRadius: 24, style: .continuous).fill(Look.blue.opacity(lit ? 0.28 : 0)).padding(-6).animation(.easeInOut(duration: 0.5), value: lit) }
             .background(alignment: .top) { if let key { Color.clear.frame(height: 1).id(Pointed.id(key)) } }
-            .overlay(alignment: .topTrailing) { if message.star.has { Star().alignmentGuide(.trailing) { $0[.leading] + 17 - shift }.alignmentGuide(.top) { $0[.top] + 14 }.transition(.scale(scale: 0.1).combined(with: .opacity)) } }
+            .overlay(alignment: .topTrailing) { if message.star.has { Star().alignmentGuide(.trailing) { $0[.leading] + 10 - shift }.alignmentGuide(.top) { $0[.top] + 14 }.transition(.scale(scale: 0.1).combined(with: .opacity)) } }
             .animation(.spring(duration: 0.5, bounce: 0.4), value: message.star.has)
             .translationPresentation(isPresented: $translating, text: String(text.prefix(12_000)))
             .padding(you ? .leading : .trailing, 34)
