@@ -36,7 +36,7 @@ struct CourseRows: View {
     }
     private func row(_ c: JSON) -> some View {
         let on = Courses.id(id) == "\(c["id"].any)", next = c.next
-        let line = next.has ? "\(next.title.str), \(next.at.date.map(Courses.due) ?? "")" : [c.code.str, Words.plural(c.counts.chats.int + c.counts.groups.int, "chat")].filter { !$0.isEmpty }.joined(separator: ", ")
+        let line = next.has ? "\(next.title.str), \(next.at.date.map { let d = Courses.due($0); return d.prefix(1).lowercased() + d.dropFirst() } ?? "")" : [c.code.str, Words.plural(c.counts.chats.int + c.counts.groups.int, "chat")].filter { !$0.isEmpty }.joined(separator: ", ")
         return Button { store.go(Courses.route(c["id"])) } label: {
             HStack(spacing: 11) { CourseIcon(c: c, size: 38); VStack(alignment: .leading, spacing: 2) { Text(c.name.str).fontWeight(.semibold).lineLimit(1); Text(line).font(.system(size: 12.5)).quiet().lineLimit(1) }; Spacer(minLength: 0); if c.counts.unread.int > 0 { Text("\(c.counts.unread.int)").font(.system(size: 11, weight: .semibold)).monospacedDigit().foregroundStyle(.white).padding(.horizontal, 6).frame(minWidth: 19, minHeight: 19).background(Look.blue, in: Capsule()).accessibilityLabel("\(c.counts.unread.int) new") } }
                 .opacity(c.archived.isTrue ? 0.6 : 1).padding(.horizontal, 12).padding(.vertical, 7).frame(maxWidth: .infinity, alignment: .leading)
@@ -118,7 +118,7 @@ struct CourseView: View {
             let group = c.kind.str == "group", key = c["id"].str
             HStack(spacing: 10) {
                 if group { GroupAvatar(ais: Rooms.ais(c), size: 24) } else { Avatar(ai: Words.face(c), size: 24) }
-                VStack(alignment: .leading, spacing: 1) { Text(c.title.str).lineLimit(1); if c.why.has { Text(c.why.str).font(.system(size: 12)).quiet().lineLimit(1) } }; Spacer(minLength: 6)
+                VStack(alignment: .leading, spacing: 1) { Text(c.title.str).lineLimit(1); if c.why.has { Text("Its title has “\(c.why.str)” in it").font(.system(size: 12)).quiet().lineLimit(1) } }; Spacer(minLength: 6)
                 Button("Add") { chat(key, "added") }.buttonStyle(.pill); Button { chat(key, "no") } label: { Image(systemName: "xmark") }.buttonStyle(Round(size: 28)).help("Doesn’t belong here").accessibilityLabel("Doesn’t belong here")
             }.padding(.horizontal, 16).frame(minHeight: 44)
         } }
@@ -150,7 +150,7 @@ private struct CourseDates: View {
             if past { ForEach(done) { d in row(d) } }
             HStack(spacing: 14) {
                 if adding {
-                    TextField("Problem set 4", text: $title).field().onSubmit(add)
+                    TextField("Problem set 4", text: $title, prompt: hint("Problem set 4")).field().onSubmit(add)
                     DatePicker("Day", selection: $at, displayedComponents: [.date, .hourAndMinute]).datePickerStyle(.compact).labelsHidden().fixedSize()
                     Button("Add", action: add).buttonStyle(.primary).disabled(title.trimmingCharacters(in: .whitespaces).isEmpty)
                 } else { Button("Add a date") { withAnimation(.snappy) { adding = true } }.buttonStyle(.wordy); if !done.isEmpty { Button(past ? "Hide finished ones" : "Show \(done.count) finished") { withAnimation(.snappy) { past.toggle() } }.buttonStyle(.wordy) }; Spacer(); calendar }
@@ -194,9 +194,9 @@ struct EditCourse: View {
     var body: some View {
         Paper(title: course.has ? "Change the page" : "New page", wide: true) {
             Segments("Kind", $kind, Courses.kinds.map { Choice($0.id, $0.name) })
-            Named("Name") { TextField("", text: $name, prompt: Text(kind == "lab" ? "Heart valve study" : "Fluid Mechanics")).field().onChange(of: name) { error = nil } }
-            HStack(alignment: .top, spacing: 14) { Named("Number") { TextField("", text: $code, prompt: Text("24-231")).field() }; Named("Term") { TextField("", text: $term, prompt: Text("Spring")).field() } }
-            Named("Words in chat titles") { TextField("", text: $words, prompt: Text("Reynolds, Bernoulli")).field() }
+            Named("Name") { TextField("", text: $name, prompt: hint(kind == "lab" ? "Heart valve study" : "Fluid Mechanics")).field().onChange(of: name) { error = nil } }
+            HStack(alignment: .top, spacing: 14) { Named("Number") { TextField("", text: $code, prompt: hint("24-231")).field() }; Named("Term") { TextField("", text: $term, prompt: hint("Spring")).field() } }
+            Named("Words in chat titles") { TextField("", text: $words, prompt: hint("Reynolds, Bernoulli")).field() }
             Text("Chats and calendar events with the number or one of these words are found for this page. Put commas between them.").font(.system(size: 12.5)).quiet().fixedSize(horizontal: false, vertical: true)
             Named("Color") { HStack(spacing: 10) { ForEach(Tint.names, id: \.self) { c in Button { color = c } label: { Circle().fill(Tint.of(c)).frame(width: 24, height: 24).overlay { if c == color { Image(systemName: "checkmark").font(.system(size: 11, weight: .bold)).foregroundStyle(.white) } }.contentShape(Circle()) }.buttonStyle(.plain).accessibilityLabel(c.capitalized).accessibilityAddTraits(c == color ? .isSelected : []) } } }
             Named("Projects, folders and repositories") { Wrap(gap: 6) {

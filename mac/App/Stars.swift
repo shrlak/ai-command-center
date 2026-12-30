@@ -61,7 +61,7 @@ struct SnippetEditor: View {
     var body: some View {
         Paper(title: snippet.has ? "Edit snippet" : "New snippet", wide: true) {
             Text("Type “/” and its name in any message box to put it there.").quiet()
-            Named("Name") { TextField("", text: $name, prompt: Text("lab-report")).field().onChange(of: name) { error = nil } }
+            Named("Name") { TextField("", text: $name, prompt: hint("lab-report")).field().onChange(of: name) { error = nil } }
             Named("Text") { TextEditor(text: $text).font(.system(size: 13.5)).scrollContentBackground(.hidden).frame(height: 170).field() }
             Text("Words in curly brackets, like {topic}, are blanks. You fill them in each time, and Tab takes you to the next one.").font(.system(size: 12.5)).quiet().fixedSize(horizontal: false, vertical: true)
             if let error { ErrorText(error) }

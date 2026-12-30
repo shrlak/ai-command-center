@@ -422,7 +422,7 @@ private struct EditProject: View {
                 part("GitHub repository", repo, "Choose repository", pick: { from = .repo }) { repo = "" }
                 part("Cloudflare", site.has ? "\(site.name.str), \(Projects.kinds[site.kind.str] ?? site.kind.str)" : "", "Choose site", pick: { from = .site }) { site = .null }
             }
-            Named("Name (optional)") { TextField(taken, text: $name).field() }
+            Named("Name (optional)") { TextField(taken, text: $name, prompt: hint(taken)).field() }
             if let error { ErrorText(error) }
             if !removed.isEmpty { Inset("Removed before") { ForEach(removed) { r in ProjectLine { Text(r.name.str).lineLimit(1) } end: { Button("Bring back") { bringBack(r["id"].str) }.buttonStyle(.wordy).accessibilityLabel("Bring back \(r.name.str)") } } } }
         } foot: { Buttons(action: project == nil ? "Add project" : "Save changes", busy: busy) { await save() } }

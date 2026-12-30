@@ -386,7 +386,7 @@ private struct TokenForm: View {
         VStack(alignment: .leading, spacing: 12) {
             Named("Cloudflare token") { SecureField("", text: $token).field().onSubmit(send) }
             if choice.need.str == "account" { Named("Which account?") { Pop("", account, accounts) { account = $0 } } }
-            if choice.need.str == "subdomain" { Named("Pick a name for your address at Cloudflare. It ends in .workers.dev.") { TextField("for example, my-lab", text: $subdomain).autocorrectionDisabled().field().onSubmit(send) } }
+            if choice.need.str == "subdomain" { Named("Pick a name for your address at Cloudflare. It ends in .workers.dev.") { TextField("for example, my-lab", text: $subdomain, prompt: hint("for example, my-lab")).autocorrectionDisabled().field().onSubmit(send) } }
             if let error { ErrorText(error).id(error) }
             HStack(spacing: 12) { Button(busy ? "Setting up" : "Set up mailbox", action: send).buttonStyle(.primary).disabled(busy); if busy { Text("This can take a minute.").fine() } }
         }.onChange(of: [token, account, subdomain]) { error = nil }

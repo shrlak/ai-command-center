@@ -536,7 +536,7 @@ check('sources and files of a chat', async (a) => { const c = await open(a, 'Add
 check('flashcards: an AI makes them, you learn them, and they come back later', async (a) => {
   const had = (await a.api('cards')).decks.length; await open(a, 'Explain the ring buffer'); await more(a, 'Make flashcards…'); await a.press('Claude', { role: 'RadioButton' }).catch(() => 0); await a.press('Make cards'); await said(a, /is making the cards/);
   const d = await a.until(async () => { const { decks } = await a.api('cards'); return decks.length === had + 1 && decks.find((x) => x.state === 'ready' && x.new > 0 && Date.now() - x.createdAt < 60e3); }, 'the deck', 30e3); await a.go(`#/chats/cards?deck=${d.id}`);
-  await a.until(async () => (await a.all({ role: 'Button', label: 'Show answer' })).length || (await a.press('Learn', { part: true }).catch(() => 0), false), 'a card'); await a.press('Show answer'); for (const w of ['Again', 'Hard', 'Good', 'Easy']) await a.sees({ role: 'Button', label: starts(w) }); await a.press('Good', { part: true }); await a.until(async () => (await a.api('cards')).decks.find((x) => x.id === d.id).new === d.new - 1, 'one less');
+  await a.until(async () => (await a.all({ role: 'Button', label: 'Show answer' })).length || (await a.press('Learn', { role: 'Button' }).catch(() => 0), false), 'a card'); await a.press('Show answer'); for (const w of ['Again', 'Hard', 'Good', 'Easy']) await a.sees({ role: 'Button', label: starts(w) }); await a.press('Good', { part: true }); await a.until(async () => (await a.api('cards')).decks.find((x) => x.id === d.id).new === d.new - 1, 'one less');
   await a.press('Back to the decks'); await a.api('decks/delete', { id: d.id });
 });
 check('snippets: write one, use it with “/”, and Tab goes to the blank', async (a) => {
@@ -545,9 +545,9 @@ check('snippets: write one, use it with “/”, and Tab goes to the blank', asy
   finally { for (const x of (await a.api('snippets')).filter((x) => x.name === 'ask-units')) await a.api('snippets/delete', { id: x.id }); await open(a, 'Log the battery'); await a.type(/^Message /, ''); }
 });
 check('⌘K goes to chats, groups, projects and pages', async (a) => {
-  const to = async (words, press, where) => { await a.key('k', ['command']); await a.type('Go to a chat, group, project or page', words); await a.press(press, { part: true, last: true }); await a.until(async () => where.test((await a.look()).route), `${words} at ${where}`); };
+  const to = async (words, press, where) => { await a.key('k', ['command']); await a.type('Jump to', words); await a.press(press, { part: true, last: true }); await a.until(async () => where.test((await a.look()).route), `${words} at ${where}`); };
   await a.go('#/home'); await to('compare beam', 'Compare beam cross-sections', /^#\/chats\//); await to('newsletter', 'Name ideas for the club newsletter', /^#\/groups\//); await to('robotics site', 'Robotics site', /^#\/projects\//); await to('backup', 'Backup', /^#\/settings\/backup/);
-  await a.key('k', ['command']); await a.sees({ label: 'Go to a chat, group, project or page' }); await a.key('escape'); await a.misses({ label: 'Go to a chat, group, project or page' });
+  await a.key('k', ['command']); await a.sees({ label: 'Jump to' }); await a.key('escape'); await a.misses({ label: 'Jump to' });
 });
 check('the queue: add, move, change, remove and undo', async (a) => {
   const items = async () => (await a.api('queue')).items.filter((i) => i.state === 'waiting'), had = (await items()).length; await a.go('#/groups/queue'); await a.type('Task', 'Look for dead links on the club page'); await a.press('Add to queue'); await a.until(async () => (await items()).length === had + 1, 'the task'); const mine = (await items()).at(-1); same(mine.text, 'Look for dead links on the club page', 'its text');

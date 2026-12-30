@@ -163,7 +163,7 @@ struct Root: View {
             Header()
         }
         .overlay(alignment: .bottom) { if here { Toasts() } }
-        .overlay { if store.jumping { Jumping() } }
+        .overlay { if store.jumping { Jumping() } }.onChange(of: store.route) { store.jumping = false }
         .overlay(alignment: .top) { if here { AloudBar().padding(.top, Lights.height + 72) } }
         .sheet(item: Binding<Picture?> { here ? store.picture : nil } set: { store.picture = $0 }) { p in PictureView(path: p.id) }
         .font(.system(size: 13.5)).foregroundStyle(Look.ink).tint(Look.blue).preferredColorScheme(scheme).ignoresSafeArea()

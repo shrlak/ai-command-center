@@ -2,6 +2,9 @@
 import AppKit
 import SwiftUI
 
+/// Example words in an empty field. With a color of their own, so nobody takes them for something that stands there.
+func hint(_ s: String) -> Text { Text(s).foregroundStyle(Look.ink3) }
+
 // ---- Choices ----
 struct Choice<V: Hashable>: Identifiable {
     let value: V, label: String; var count = 0, ai: String?, icon: String?
@@ -64,7 +67,7 @@ struct SearchField: View {
     var body: some View {
         HStack(spacing: 7) {
             Image(systemName: "magnifyingglass").font(.system(size: 13, weight: .medium)).foregroundStyle(Look.ink2).accessibilityHidden(true)
-            TextField(placeholder, text: $text).textFieldStyle(.plain).focused($on).onSubmit(onSubmit).accessibilityLabel(placeholder).onExitCommand { if text.isEmpty { on = false } else { text = "" } }
+            TextField(placeholder, text: $text, prompt: hint(placeholder)).textFieldStyle(.plain).focused($on).onSubmit(onSubmit).accessibilityLabel(placeholder).onExitCommand { if text.isEmpty { on = false } else { text = "" } }
             if !text.isEmpty { Button { text = ""; on = true } label: { Image(systemName: "xmark.circle.fill").foregroundStyle(Look.ink3) }.buttonStyle(.plain).accessibilityLabel("Clear search") }
         }
         .padding(.horizontal, 11).frame(height: 32).background(Look.fill, in: Capsule()).overlay { Capsule(style: .circular).strokeBorder(Look.blue.opacity(on ? 0.62 : 0), lineWidth: 2.5) }.contentShape(Capsule()).onTapGesture { on = true }
@@ -88,7 +91,7 @@ struct Saved: View {
     @State private var text = ""
     @FocusState private var on: Bool
     var body: some View {
-        TextField(placeholder, text: $text, axis: lines > 1 ? .vertical : .horizontal).lineLimit(lines...max(lines, lines * 3)).focused($on).field()
+        TextField(placeholder, text: $text, prompt: hint(placeholder), axis: lines > 1 ? .vertical : .horizontal).lineLimit(lines...max(lines, lines * 3)).focused($on).field()
             .onAppear { text = value }.onChange(of: value) { if !on { text = value } }.onSubmit(keep).onChange(of: on) { if !on { keep() } }.onDisappear(perform: keep)
     }
     private func keep() { if text != value { save(text) } }

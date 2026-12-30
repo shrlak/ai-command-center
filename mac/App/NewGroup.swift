@@ -66,7 +66,7 @@ private struct SeatField: View {
     @State private var text = ""
     var body: some View {
         if live {
-            TextField(placeholder, text: $text, axis: lines > 1 ? .vertical : .horizontal).lineLimit(lines...max(lines, lines * 3)).field()
+            TextField(placeholder, text: $text, prompt: hint(placeholder), axis: lines > 1 ? .vertical : .horizontal).lineLimit(lines...max(lines, lines * 3)).field()
                 .onAppear { text = value }.onChange(of: text) { if text.count > limit { text = String(text.prefix(limit)) } else if text != value { save(text) } }
         } else { Saved(placeholder, value, lines: lines) { t in save(String(t.prefix(limit))) } }
     }

@@ -33,15 +33,15 @@ try {
     await size(620, 760); for (const p of ['home', 'chats', 'chats/~Add retry', 'usage', 'projects', 'settings/sync', 'settings/general']) { await open(p); await take(`${k}-narrow-${p.replace(/[/~ ]+/g, '-')}`); }
   }
   // What came with 3.1.
-  const JUMP = 'Go to a chat, group, project or page', course = async () => `projects/course:${(await a.api('courses'))[0].id}`, file = (p) => p.replace(/[/~: ?=]+/g, '-').slice(0, 40), NEW = ['home/today', 'groups/queue', 'groups/saved', 'chats/starred', 'chats/cards', 'usage/week', 'projects/files', 'settings/ais', 'settings/snippets', 'settings/iphone', 'settings/backup'];
+  const JUMP = 'Jump to', course = async () => `projects/course:${(await a.api('courses'))[0].id}`, file = (p) => p.replace(/[/~: ?=]+/g, '-').slice(0, 40), NEW = ['home/today', 'groups/queue', 'groups/saved', 'chats/starred', 'chats/cards', 'usage/week', 'projects/files', 'settings/ais', 'settings/snippets', 'settings/iphone', 'settings/backup'];
   for (const on of [false, true]) {
     const k = on ? 'dark' : 'light', sheet = async (name) => { await wait(900); await take(`new-${k}-${name}`, 'Sheet'); }; await dark(on); await size(1280, 820); await a.api('phone', { on: true });
     for (const p of [...NEW, await course(), 'groups/new?queue=1', 'groups/new?save=1']) await step(p, async () => { await open(p); await wait(600); await take(`new-${k}-${file(p)}`); });
     await step('jump', async () => { await open('home'); await a.key('k', ['command']); await wait(700); await a.type(JUMP, 'log'); await wait(900); await take(`new-${k}-jump`); await a.key('escape'); });
     await step('class', async () => { await open(await course()); await a.press('Add a class or a lab'); await sheet('class-new'); await a.press('Cancel'); });
-    await step('saved task', async () => { await open('groups/saved'); await a.press('Change'); await sheet('saved-change'); await a.press('Cancel'); await a.press('Start'); await sheet('saved-blanks'); await a.press('Cancel'); });
+    await step('saved task', async () => { await open('groups/saved'); await a.press('Change'); await sheet('saved-change'); await a.press('Cancel'); await a.press('Start', { nth: 1 }); await sheet('saved-blanks'); await a.press('Cancel'); });
     await step('pair', async () => { await open('settings/iphone'); await a.press('Add your iPhone'); await sheet('pair'); await a.press('Cancel'); });
-    await step('learn', async () => { await open('chats/cards'); await a.press('Learn', { part: true }); await wait(900); await take(`new-${k}-learn`); await a.press('Show answer'); await wait(900); await take(`new-${k}-learn-answer`); });
+    await step('learn', async () => { await open('chats/cards'); await a.press('Learn', { role: 'Button' }); await wait(900); await take(`new-${k}-learn`); await a.press('Show answer'); await wait(900); await take(`new-${k}-learn-answer`); });
     await size(620, 760); for (const p of [...NEW, await course()]) await step(`narrow ${p}`, async () => { await open(p); await take(`new-${k}-narrow-${file(p)}`); });
   }
   await dark(false); await size(1280, 820);

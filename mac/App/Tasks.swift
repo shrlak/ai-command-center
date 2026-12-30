@@ -283,7 +283,7 @@ private struct SavedEdit: View {
                 Text(folder.isEmpty ? "When a new file lands in a folder you choose, this task starts with that file." : "New files in \(folder) start this task.").quiet().fixedSize(horizontal: false, vertical: true)
                 HStack(spacing: 10) {
                     Button(folder.isEmpty ? "Choose a folder" : "Another folder") { choose() }.buttonStyle(.pill)
-                    if !folder.isEmpty { TextField("Only files like *.csv", text: $pattern).field().frame(width: 170); Switch("Start by itself", watching) { watching = $0 }; Button("Remove") { folder = ""; pattern = ""; watching = false }.buttonStyle(.wordy) }
+                    if !folder.isEmpty { TextField("Only files like *.csv", text: $pattern, prompt: hint("Only files like *.csv")).field().frame(width: 170); Switch("Start by itself", watching) { watching = $0 }; Button("Remove") { folder = ""; pattern = ""; watching = false }.buttonStyle(.wordy) }
                 }
             } }
             if let error { ErrorText(error) }

@@ -186,7 +186,7 @@ struct LabelEditor: View {
     @State private var error: String?
     var body: some View {
         Paper(title: label.has ? "Edit label" : "New label") {
-            Named("Name") { TextField("", text: $name, prompt: Text("Thesis")).field().onChange(of: name) { error = nil; if name.count > 40 { name = String(name.prefix(40)) } }.onSubmit { Task { await save() } } }
+            Named("Name") { TextField("", text: $name, prompt: hint("Thesis")).field().onChange(of: name) { error = nil; if name.count > 40 { name = String(name.prefix(40)) } }.onSubmit { Task { await save() } } }
             HStack(spacing: 10) { ForEach(Tint.names, id: \.self) { c in
                 Button { color = c } label: { Circle().fill(Tint.of(c)).frame(width: 24, height: 24).overlay { if c == color { Image(systemName: "checkmark").font(.system(size: 11, weight: .bold)).foregroundStyle(.white) } }.contentShape(Circle()) }.buttonStyle(.plain).accessibilityLabel(c.capitalized).accessibilityAddTraits(c == color ? .isSelected : [])
             } }.accessibilityElement(children: .contain).accessibilityLabel("Color")
@@ -212,7 +212,7 @@ struct RemindSheet: View {
                 DatePicker("Day", selection: $at, in: Calendar.current.startOfDay(for: .now)..., displayedComponents: .date).datePickerStyle(.compact).labelsHidden().fixedSize().accessibilityLabel("Day")
                 DatePicker("Time", selection: $at, displayedComponents: .hourAndMinute).datePickerStyle(.stepperField).labelsHidden().fixedSize().accessibilityLabel("Time")
             }
-            Named("Note") { TextField("", text: $note, prompt: Text("What to look at")).field() }
+            Named("Note") { TextField("", text: $note, prompt: hint("What to look at")).field() }
         } foot: { Buttons(action: "Remind me", busy: at <= .now) { Marks.remind(key, at, note.trimmingCharacters(in: .whitespaces)); dismiss() } }
     }
 }

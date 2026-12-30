@@ -210,7 +210,7 @@ struct HandOver: View {
                 let ready = store.isReady(a), n = left(a)
                 Button { to = a; error = nil } label: { HStack(spacing: 11) { Image(systemName: to == a ? "largecircle.fill.circle" : "circle").font(.system(size: 16)).foregroundStyle(to == a ? Look.blue : Look.ink3); Avatar(ai: a, size: 34).accessibilityHidden(true); Text(Words.name(a)).fontWeight(.semibold); Spacer(); Text(!ready ? HandOver.why[store.ai(a).status.state.str] ?? "Not ready" : n == nil ? "Ready" : n! <= 0 ? "Limit used up" : "\(n!)% left").monospacedDigit().quiet() }.padding(.horizontal, 10).padding(.vertical, 8) }.buttonStyle(RowStyle()).disabled(!ready).opacity(ready ? 1 : 0.6).accessibilityAddTraits(to == a ? .isSelected : [])
             } }.padding(.horizontal, -10).accessibilityElement(children: .contain).accessibilityLabel("Who goes on")
-            Named("What should happen next?") { TextField("Please go on from here.", text: $text, axis: .vertical).lineLimit(3...8).field() }
+            Named("What should happen next?") { TextField("Please go on from here.", text: $text, prompt: hint("Please go on from here."), axis: .vertical).lineLimit(3...8).field() }
             Text("\(to.map(Words.name) ?? "It") reads the whole chat and goes on in a new one\(chat.cwd.has && store.settings.may.str == "all" ? ", in the same folder, \(Words.folder(chat.cwd.str))" : ""). This chat stays as it is.").quiet().fixedSize(horizontal: false, vertical: true)
             if let error { ErrorText(error) }
             Button("Ask a group instead") { dismiss(); store.go(.groups, "new", ["chat": chat["id"].str]) }.buttonStyle(.wordy)
