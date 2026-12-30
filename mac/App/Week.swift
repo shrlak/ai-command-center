@@ -15,7 +15,7 @@ struct WeekView: View {
         let d = feed.data
         VStack(alignment: .leading, spacing: 20) {
             HStack(spacing: 8) {
-                Button { back += 1 } label: { Image(systemName: "chevron.left") }.buttonStyle(.round).disabled(d?.has == .bool(false)).help("The week before").accessibilityLabel("The week before")
+                Button { back += 1 } label: { Image(systemName: "chevron.left") }.buttonStyle(.round).disabled(d?["has"] == .bool(false)).help("The week before").accessibilityLabel("The week before")
                 Text(name).font(.system(size: 18, weight: .semibold)).monospacedDigit().contentTransition(.opacity).accessibilityAddTraits(.isHeader)
                 Button { back -= 1 } label: { Image(systemName: "chevron.right") }.buttonStyle(.round).disabled(back == 0).help("The week after").accessibilityLabel("The week after")
                 Spacer()
