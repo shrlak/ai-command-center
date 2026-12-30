@@ -81,8 +81,11 @@ struct ProjectsPage: View {
                 Text("Projects").font(.system(size: 28, weight: .semibold)).kerning(-0.6).lineLimit(1).accessibilityAddTraits(.isHeader); Spacer(minLength: 8)
                 Button { adding = true } label: { Image(systemName: "plus") }.buttonStyle(Round(on: true)).help("Add project").accessibilityLabel("Add project")
             }.padding(.leading, 12).padding(.trailing, 8).padding(.vertical, 9)
-            ScrollViewReader { reader in ScrollView { LazyVStack(alignment: .leading, spacing: 2) { rows(id, reader) }.padding(.bottom, 20) }.scrollContentBackground(.hidden) }
+            ScrollViewReader { reader in ScrollView { LazyVStack(alignment: .leading, spacing: 2) { library(id); CourseRows(id: id); rows(id, reader) }.padding(.bottom, 20) }.scrollContentBackground(.hidden) }
         }.accessibilityElement(children: .contain).accessibilityLabel("Projects")
+    }
+    private func library(_ id: String?) -> some View {
+        Button { store.go(.projects, "files") } label: { HStack(spacing: 11) { Image(systemName: "doc.on.doc").font(.system(size: 15)).foregroundStyle(Look.ink2).frame(width: 38, height: 30); Text("Files").fontWeight(.semibold); Spacer(minLength: 4); Image(systemName: "chevron.right").font(.system(size: 10, weight: .bold)).foregroundStyle(Look.ink3) }.padding(.horizontal, 12).padding(.vertical, 6) }.buttonStyle(RowStyle(chosen: id == "files")).accessibilityAddTraits(id == "files" ? .isSelected : [])
     }
     @ViewBuilder private func rows(_ id: String?, _ reader: ScrollViewProxy) -> some View {
         if store.s.has {
@@ -102,7 +105,8 @@ struct ProjectsPage: View {
         } else { Waiting(rows: 3).padding(12) }
     }
     @ViewBuilder private func detail(_ id: String?, _ narrow: Bool) -> some View {
-        if let id { ProjectView(id: id, narrow: narrow, question: $question).id(id) }
+        if id == "files" { LibraryPage(narrow: narrow) } else if let c = Courses.id(id) { CourseView(id: c, narrow: narrow).id(c) }
+        else if let id { ProjectView(id: id, narrow: narrow, question: $question).id(id) }
         else { Empty(icon: "folder", title: store.s.projects.list.isEmpty ? "Add your first project" : "Pick a project", text: "See its chats, changes, pull requests and deployments, and let your AIs work in its folder.") { Button("Add project") { adding = true }.buttonStyle(.primary) } }
     }
 }

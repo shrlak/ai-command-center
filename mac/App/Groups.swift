@@ -54,13 +54,16 @@ struct GroupsPage: View {
     @State private var rooms = Feed("rooms", "room", "room-message")
     @State private var planned = Feed("schedule")
     @State private var wanted: Wanted?
-    var body: some View { Sides(.groups) { s in list(s) }.task { await rooms.follow("rooms") }.task { await planned.follow("schedule") }.sheet(item: $wanted) { WantedSheet(w: $0) } }
+    /// The page of your tasks you had open last.
+    @Kept("tasksPage") private var tasksPage = "queue"
+    var body: some View { Sides(.groups) { s in list(s) }.task { await rooms.follow("rooms") }.task { await planned.follow("schedule") }.sheet(item: $wanted) { WantedSheet(w: $0) }.onChange(of: store.route.id) { if let id = store.route.id, ["queue", "scheduled", "saved"].contains(id) { tasksPage = id } } }
 
     private func list(_ s: SidesState) -> some View {
         VStack(spacing: 0) {
             HStack(spacing: 4) {
                 Text("Groups").font(.system(size: 28, weight: .semibold)).kerning(-0.6).lineLimit(1).accessibilityAddTraits(.isHeader); Spacer(minLength: 8)
-                Button { store.go(.groups, "scheduled") } label: { Image(systemName: "clock") }.buttonStyle(Round(on: store.route.id == "scheduled")).help("Scheduled tasks").accessibilityLabel("Scheduled tasks").accessibilityAddTraits(store.route.id == "scheduled" ? .isSelected : [])
+                let there = ["queue", "scheduled", "saved"].contains(store.route.id ?? "")
+                Button { store.go(.groups, tasksPage) } label: { Image(systemName: "checklist") }.buttonStyle(Round(on: there)).help("Tasks: queue, scheduled and saved").accessibilityLabel("Tasks").accessibilityAddTraits(there ? .isSelected : [])
                 Button { store.go(.groups, "new") } label: { Image(systemName: "square.and.pencil") }.buttonStyle(Round(on: true)).help("New group").accessibilityLabel("New group")
             }.padding(.leading, 12).padding(.trailing, 8).padding(.vertical, 9)
             ScrollView { LazyVStack(alignment: .leading, spacing: 2) { waiting; rows(s) }.padding(.bottom, 20) }.scrollContentBackground(.hidden)

@@ -83,14 +83,12 @@ struct WhenPicker: View {
 /// The list of what's planned, on the right of the groups.
 struct ScheduledPage: View {
     @Environment(Store.self) private var store
-    @Environment(\.room) private var room
     @State private var tasks = Feed("schedule", "rooms", "room")
     @State private var moving: JSON?
     @State private var question: Question?
     var body: some View {
-        let back: (() -> Void)? = room <= 830 ? { store.go(.groups) } : nil
         VStack(spacing: 0) {
-            ThreadHead(back: back, backName: "All groups") { Text("Scheduled").font(.system(size: 15.5, weight: .semibold)).accessibilityAddTraits(.isHeader) } tools: { Button("Schedule a task") { plan() }.buttonStyle(.pill) }
+            TasksHead(page: "scheduled") { Button("Schedule a task") { plan() }.buttonStyle(.pill) }
             if let d = tasks.data {
                 if d.list.isEmpty { Empty(icon: "clock", title: "Let work start by itself", text: "Pick a time, once or every week, and one AI or a group starts on its own. You find the result here.") { Button("Schedule a task") { plan() }.buttonStyle(.primary) } } else { list(d.list) }
             } else {
@@ -114,7 +112,7 @@ struct ScheduledPage: View {
 private struct TaskRow: View {
     let t: JSON, onMove: () -> Void, onDelete: () -> Void
     @Environment(Store.self) private var store
-    private var ais: [String] { t.setup.seats.list.map(\.provider.str) }
+    private var ais: [String] { Setup.ais(t.setup) }
     /// What comes next, or what went wrong.
     private var state: (text: String, warn: Bool) {
         if let m = t.missedAt.date { return ("Didn’t start \(Plan.next(m)), because this Mac was asleep or off.", true) }
@@ -124,13 +122,13 @@ private struct TaskRow: View {
         return ("Done", false)
     }
     private var about: String {
-        let days: [Int]? = t.days.isNull ? nil : t.days.list.map(\.int), who = Words.list(ais.map { Words.name($0) })
-        return "\(Plan.often(days, t.time.str)), \(who)\(t.setup.mode.str == "compare" ? " side by side" : "")"
+        let days: [Int]? = t.days.isNull ? nil : t.days.list.map(\.int), who = Setup.who(t.setup)
+        return "\(Plan.often(days, t.time.str)), \(ais.isEmpty ? who.prefix(1).lowercased() + who.dropFirst() : who)"
     }
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack(spacing: 12) {
-                if ais.count > 1 { GroupAvatar(ais: ais, size: 40) } else { Avatar(ai: ais.first ?? "", size: 40) }
+                SetupFace(ais: ais, size: 40)
                 VStack(alignment: .leading, spacing: 2) { Text(t.title.str).fontWeight(.semibold).fixedSize(horizontal: false, vertical: true); Text(about).font(.system(size: 12.5)).quiet().fixedSize(horizontal: false, vertical: true) }.frame(maxWidth: .infinity, alignment: .leading)
             }.accessibilityElement(children: .combine)
             standing

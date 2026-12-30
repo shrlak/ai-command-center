@@ -18,15 +18,15 @@ struct UsagePage: View {
             if store.route.id == "mac" {
                 MacPane()
                 Text("Memory in use counts apps, system and compressed memory, as Activity Monitor does. Cached files give way when an app needs the space.").quiet().fixedSize(horizontal: false, vertical: true)
-            } else { plans; tokens; byModel }
+            } else if store.route.id == "week" { WeekView() } else { plans; tokens; byModel }
         }.task(id: days) { await feed.follow("usage?days=\(days)") }
     }
 
     private var tabs: some View {
-        let value: String = store.route.id == "mac" ? "mac" : only ?? "all"
+        let value: String = ["mac", "week"].contains(store.route.id ?? "") ? store.route.id! : only ?? "all"
         var options: [Choice<String>] = [Choice("all", "All AIs")]
         for a in ais { options.append(Choice(a, Words.name(a), ai: a)) }
-        options.append(Choice("mac", store.macName, icon: "laptopcomputer"))
+        options.append(Choice("week", "Your week", icon: "calendar")); options.append(Choice("mac", store.macName, icon: "laptopcomputer"))
         let row = Segments("Usage of", value, options) { v in store.go(.usage, v == "all" ? nil : v) }
         // In a narrow window the row scrolls, and the chosen one comes into view.
         return ViewThatFits(in: .horizontal) { row; ScrollViewReader { r in ScrollView(.horizontal, showsIndicators: false) { row }.onChange(of: value, initial: true) { r.scrollTo(value, anchor: .center) } } }

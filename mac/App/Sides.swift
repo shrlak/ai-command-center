@@ -156,6 +156,8 @@ private struct Stage: View {
         if s.section == .chats, r.id == "cards" { return Shown(id: "cards", half: .left, view: AnyView(CardsPage())) }
         guard s.section == .groups else { return Shown(id: "start", half: .left, view: AnyView(Empty(icon: Section.chats.symbol, title: "Pick a chat", text: "Every chat with every AI, in one list. A blue dot marks what you haven’t read yet."))) }
         if r.id == "scheduled" { return Shown(id: "scheduled", half: .left, view: AnyView(ScheduledPage())) }
+        if r.id == "queue" { return Shown(id: "queue", half: .left, view: AnyView(QueuePage())) }
+        if r.id == "saved" { return Shown(id: "saved", half: .left, view: AnyView(SavedPage())) }
         if r.id == "new" {
             let key = r.query.sorted { $0.key < $1.key }.map { "\($0.key)=\($0.value)" }.joined(separator: "&")
             return Shown(id: "new?\(key)", half: .left, view: AnyView(NewGroup(query: r.query)))

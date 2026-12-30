@@ -119,6 +119,7 @@ struct More: View {
                 Button("Print…") { whole { t, title in Printed.print(t, title) } }
                 Button("Copy as text") { whole { t, _ in store.copy(t, "The whole \(room ? "group" : "chat") is copied.") } }
             }
+            if room { Button("Save as a task", systemImage: "tray.and.arrow.down") { Task { await store.attempt { try await API.call("saved/from", ["room": id]); store.toast("Saved. You can start it again any time.", action: "Open") { store.go(.groups, "saved") } } } } }
             Divider()
             OpenApart(hash: room ? Route.group(id).hash : Route.chat(id).hash)
         } label: { Image(systemName: "ellipsis").font(.system(size: 15, weight: .medium)).foregroundStyle(Look.ink2).frame(width: 32, height: 32).contentShape(Circle()) }

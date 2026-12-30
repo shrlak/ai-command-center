@@ -118,7 +118,7 @@ struct NewGroup: View {
     private let query: [String: String]
     init(query: [String: String]) { self.query = query }
     // A chat with another AI, or one for later, starts over.
-    var body: some View { NewDraft(query: query).id("\(query["with"] ?? "") \(query["later"] ?? "")") }
+    var body: some View { NewDraft(query: query).id(["with", "later", "queue", "save", "course"].map { query[$0] ?? "" }.joined(separator: " ")) }
 }
 
 private struct NewDraft: View {
@@ -130,13 +130,17 @@ private struct NewDraft: View {
     @State private var edit: String?
     @State private var mode: String
     @State private var later: When?
+    /// now, queue, later, or save: only kept, to start it whenever you like.
+    @State private var start: String
+    /// Whoever has the most left works on it alone.
+    @State private var most = false
     @State private var context: [JSON] = []
     @State private var chosen: [JSON]?
     @State private var opening = false
     @State private var picking = false
     @State private var width: CGFloat = 800
     @State private var extras = Feed("extras", "settings")
-    init(query: [String: String]) { self.query = query; _mode = State(initialValue: query["mode"] == "compare" ? "compare" : "talk"); _later = State(initialValue: query["later"]?.isEmpty == false ? When.soon() : nil) }
+    init(query: [String: String]) { self.query = query; _mode = State(initialValue: query["mode"] == "compare" ? "compare" : "talk"); _later = State(initialValue: query["later"]?.isEmpty == false ? When.soon() : nil); _start = State(initialValue: ["later", "queue", "save"].first { query[$0]?.isEmpty == false } ?? "now") }
 
     /// The AI of a chat with only one.
     private var alone: String? { let a = query["with"] ?? ""; return a != "you" && Words.names[a] != nil ? a : nil }
@@ -148,10 +152,13 @@ private struct NewDraft: View {
         return last
     }
     private var lead: String { let a = Seat.able(seats), wish = leader ?? store.s.setup.lead.str; return (a.first { $0.provider == wish } ?? a.first)?.provider ?? "" }
-    private var compare: Bool { mode == "compare" && seats.count > 1 }
+    private var open: Bool { most && start != "now" }
+    private var compare: Bool { mode == "compare" && seats.count > 1 && !open }
     private var single: Bool { alone != nil && seats.count == 1 }
     private var project: JSON { guard let id = query["project"], !id.isEmpty else { return .null }; return store.s.projects.list.first { $0["id"].str == id } ?? .null }
-    private var places: [JSON] { chosen ?? Places.of(project) }
+    /// The page of a class or a lab it was started from.
+    @State private var course: JSON?
+    private var places: [JSON] { chosen ?? (course.map { c in c.places.list + store.s.projects.list.filter { c.projects.list.contains($0["id"]) }.flatMap(Places.of) } ?? Places.of(project)) }
     private var everything: Bool { store.settings.may.str == "all" }
     private var skilled: Bool { store.settings.extras.isTrue && everything }
     private var wide: Bool { width >= 560 }
@@ -162,8 +169,8 @@ private struct NewDraft: View {
             VStack(spacing: 0) {
                 head
                 ScrollView { VStack(alignment: .leading, spacing: 0) {
-                    members
-                    if let s = seats.first(where: { $0.provider == edit }) { SeatEditor(seat: s, plain: true, onChange: change).id(s.provider).padding(.horizontal, 20).padding(.top, 12).transition(.opacity.combined(with: .offset(y: -8))) }
+                    if !open { members }
+                    if !open, let s = seats.first(where: { $0.provider == edit }) { SeatEditor(seat: s, plain: true, onChange: change).id(s.provider).padding(.horizontal, 20).padding(.top, 12).transition(.opacity.combined(with: .offset(y: -8))) }
                     options.padding(.horizontal, 20).padding(.vertical, 4)
                     Text(what).quiet().multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true).frame(maxWidth: 640).frame(maxWidth: .infinity).padding(.horizontal, 24).padding(.vertical, 18)
                 } }
@@ -171,16 +178,17 @@ private struct NewDraft: View {
             }
             .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
             .task(id: query["chat"]) { if let id = query["chat"], !id.isEmpty, let d = try? await API.call(API.path("chat", ["id": id])), d.chat.has { context = [d.chat] } }
+            .task(id: query["course"]) { if let id = query["course"], !id.isEmpty { course = try? await API.call(API.path("course", ["id": id])) } }
             .task(id: skilled) { await extras.follow(skilled ? "extras" : nil) }.modifier(TakesFiles())
         }
     }
     private var head: some View {
-        let back: (() -> Void)? = room <= 830 ? { store.go(.groups) } : nil, title: String = later != nil ? "Schedule a task" : single ? "New chat with \(Words.name(seats[0].provider))" : "New group"
+        let back: (() -> Void)? = room <= 830 ? { store.go(.groups) } : nil, title: String = start == "later" ? "Schedule a task" : start == "queue" ? "New task for the queue" : start == "save" ? "New saved task" : single ? "New chat with \(Words.name(seats[0].provider))" : "New group"
         return ThreadHead(back: back, backName: "Cancel") { Text(title).font(.system(size: 15.5, weight: .semibold)).lineLimit(1).frame(maxWidth: .infinity).accessibilityAddTraits(.isHeader) } tools: { EmptyView() }
     }
     private var composer: some View {
-        let ais = seats.map(\.provider), say = single ? "Message" : "What should they work on?"
-        return Composer(placeholder: say, draft: alone.map { "new-\($0)" } ?? "new-group", ais: ais, skills: skilled ? Skills.of(extras.data, ais) : [], autofocus: true, onSend: send) { EmptyView() }
+        let ais = seats.map(\.provider), say = start == "save" ? "What is there to do? Leave blanks like {topic}" : open ? "What is there to do?" : single ? "Message" : "What should they work on?"
+        return Composer(placeholder: say, draft: alone.map { "new-\($0)" } ?? "new-group", ais: ais, skills: skilled ? Skills.of(extras.data, ais) : [], files: start != "save", autofocus: true, onSend: send) { EmptyView() }
             .frame(maxWidth: 780).padding(.horizontal, 18).padding(.top, 8).padding(.bottom, 14)
     }
 
@@ -204,12 +212,13 @@ private struct NewDraft: View {
     // ---- How it goes ----
     private var options: some View {
         VStack(spacing: 0) {
-            if seats.count > 1 { together }
+            if start != "now" { anyone }
+            if seats.count > 1, !open { together }
             begins
-            if seats.contains(where: { $0.provider != "duet" }) { models }
+            if !open, seats.contains(where: { $0.provider != "duet" }) { models }
             openable
-            if seats.count > 1, !compare, Seat.able(seats).count > 1 { answer }
-            earlier
+            if seats.count > 1, !open, !compare, Seat.able(seats).count > 1 { answer }
+            if start == "now" || start == "later" { earlier }
         }
     }
     private var together: some View {
@@ -217,10 +226,16 @@ private struct NewDraft: View {
             Segments("How they work", $mode, [Choice("talk", "Together"), Choice("compare", "Side by side")])
         }
     }
+    private var anyone: some View {
+        OptionRow(name: "Who works on it", text: most ? "It’s decided when it starts" : "The AIs above", wide: wide) {
+            Segments("Who works on it", most ? "most" : "these", [Choice("these", "These AIs"), Choice("most", "Whoever has the most left")]) { v in withAnimation(.spring(duration: 0.35)) { most = v == "most"; edit = nil } }
+        }
+    }
+    private static let starts = ["now": "As soon as you send it", "queue": "When it’s its turn", "later": "This Mac has to be on then", "save": "Whenever you start it, as often as you like"]
     private var begins: some View {
-        OptionRow(name: "Start", text: later != nil ? "This Mac has to be on then" : "As soon as you send it", wide: wide, top: later != nil) {
+        OptionRow(name: "Start", text: NewDraft.starts[start] ?? "", wide: wide, top: later != nil) {
             VStack(alignment: wide ? .trailing : .leading, spacing: 10) {
-                Segments("Start", later == nil ? "now" : "later", [Choice("now", "Now"), Choice("later", "Later")]) { v in if v == "now" { later = nil } else if later == nil { later = When.soon() } }
+                Segments("Start", start, [Choice("now", "Now"), Choice("queue", "Queue"), Choice("later", "Later"), Choice("save", "Only save")]) { v in start = v; later = v == "later" ? later ?? When.soon() : nil }
                 if later != nil { WhenPicker(when: Binding { later ?? When.soon() } set: { later = $0 }, end: wide) }
             }
         }
@@ -257,6 +272,7 @@ private struct NewDraft: View {
     }
     /// What happens once you send it, and what it costs.
     private var what: String {
+        if open { return "The AI whose plan has the most left when it starts does the work alone." }
         let names = seats.map { Words.name($0.provider) }
         if names.count < 2 { return "\(names.first ?? "It") answers on its own." }
         if compare { return "The same question goes to \(Words.list(names)) at once, so it counts against each of those plans. Nobody sees what the others wrote. Then you go on with the one you like best." }
@@ -265,15 +281,23 @@ private struct NewDraft: View {
         return "They read each other’s replies and talk for as long as someone has something to add. Then \(Words.name(lead)) writes the final answer. You can stop them or ask for it at any time. Every reply counts against your \(Words.list(plans)) plans."
     }
     private func send(_ text: String, _ files: [String]) async throws {
-        var body: [String: Any] = ["seats": seats.map { $0.body }, "lead": lead, "places": places.map { $0.any }, "contextChats": context.map { $0["id"].str }, "text": text, "files": files]
+        if start == "save" {
+            var setup: [String: Any] = ["places": places.map { $0.any }]
+            if open { setup["pick"] = "most" } else { setup["seats"] = seats.map { $0.body }; setup["lead"] = lead; if compare { setup["mode"] = "compare" } }
+            try await API.call("saved", ["title": String((text.split(whereSeparator: \.isNewline).first.map(String.init) ?? text).prefix(80)), "text": text, "setup": setup]); store.toast("Task saved."); if here { store.go(.groups, "saved") }; return
+        }
+        var body: [String: Any] = open ? ["pick": "most"] : ["seats": seats.map { $0.body }, "lead": lead]
+        body.merge(["places": places.map { $0.any }, "contextChats": context.map { $0["id"].str }, "text": text, "files": files]) { $1 }
         body["projectId"] = chosen == nil && project.has ? project["id"].any : NSNull()
         body["mode"] = compare ? "compare" as Any : NSNull()
         if let later {
             body["when"] = later.body
             try await API.call("schedule", body); store.toast(later.started); if here { store.go(.groups, "scheduled") }; return
         }
+        if start == "queue" { try await API.call("queue", body); store.toast("It’s in the queue."); if here { store.go(.groups, "queue") }; return }
         body["one"] = single
         let r = try await API.call("rooms", body), to = Route.group(r["id"].str)
+        if let course { _ = try? await API.call("courses/chat", ["id": course["id"].any, "chat": "room:\(r["id"].str)", "how": "added"]) }
         if here { store.go(to) } else { store.toast("The group has started.", action: "Open") { store.go(to) } }
     }
     /// You may have gone to another page while it was being made.

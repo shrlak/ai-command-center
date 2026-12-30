@@ -61,6 +61,23 @@ import SwiftUI
         look()
     }
 
+    // ---- For the page of a class or a lab ----
+    /// It may look, whether or not it also keeps quiet.
+    var can: Bool { _ = asked; return allowed }
+    private(set) var asked = 0
+    func ask() { Task { let ok = (try? await store.requestFullAccessToEvents()) == true; if ok { store.reset() } else { MacSettings.calendars.open() }; asked += 1 } }
+    var shown: [Cal] {
+        if test { return Agenda.sample }; guard allowed else { return [] }
+        return store.calendars(for: .event).map { c in let paint: CGColor? = c.cgColor; return Cal(id: c.calendarIdentifier, name: c.title, home: "", color: paint.map { Color(cgColor: $0) } ?? Look.ink3, mine: c.allowsContentModifications) }.sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
+    }
+    /// Events of the next eight weeks that have one of these words in their name, and every event of these calendars. An event that repeats stands there with its next three times.
+    func find(words: [String], in calendars: [String]) -> [Event] {
+        let w = words.map { $0.trimmingCharacters(in: .whitespaces).lowercased() }.filter { $0.count > 1 }, now = Date.now; guard allowed, !w.isEmpty || !calendars.isEmpty else { return [] }
+        func fits(_ name: String, _ cal: String) -> Bool { calendars.contains(cal) || w.contains { word in name.lowercased().range(of: "(?<![\\p{L}\\p{N}])\(NSRegularExpression.escapedPattern(for: word))(?![\\p{L}\\p{N}])", options: .regularExpression) != nil } }
+        let all: [Event] = test ? Agenda.sampleEvents(now).filter { fits($0.event.name, $0.cal) }.map { $0.event } : store.events(matching: store.predicateForEvents(withStart: now, end: now.addingTimeInterval(56 * 86_400), calendars: nil)).filter { $0.status != .canceled && fits($0.title ?? "", $0.calendar?.calendarIdentifier ?? "") }.map { Event(id: "\($0.calendarItemIdentifier) \($0.startDate.timeIntervalSince1970)", name: $0.title ?? "", from: $0.startDate, to: $0.endDate) }
+        var times: [String: Int] = [:]; return all.sorted { $0.from < $1.from }.filter { times[$0.name, default: 0] += 1; return times[$0.name]! <= 3 }
+    }
+
     // ---- What's in the calendars ----
     private func look() { guard on else { return }; refused = !allowed; if !refused { step() } }
     /// Reads the calendars, tells the engine, and does the same again when the next event begins or ends. Several changes in a row count once.

@@ -3,11 +3,11 @@ import AppKit
 import SwiftUI
 
 private enum SettingsTab: String, CaseIterable, Identifiable {
-    case general, widget, notifications, ais, skills, snippets, sync, github, cloudflare, updates
+    case general, widget, notifications, ais, skills, snippets, sync, github, cloudflare, backup, updates
     var id: String { rawValue }
     var name: String { switch self { case .ais: "AIs"; case .github: "GitHub"; default: rawValue.capitalized } }
     var title: String { self == .skills ? "Skills and connectors" : self == .snippets ? "Snippets and labels" : name }
-    var symbol: String { switch self { case .general: "slider.horizontal.3"; case .widget: "macwindow"; case .notifications: "bell"; case .skills: "sparkles"; case .snippets: "text.quote"; case .sync: "arrow.triangle.2.circlepath"; default: "arrow.down.circle" } }
+    var symbol: String { switch self { case .general: "slider.horizontal.3"; case .widget: "macwindow"; case .notifications: "bell"; case .skills: "sparkles"; case .snippets: "text.quote"; case .backup: "externaldrive"; case .sync: "arrow.triangle.2.circlepath"; default: "arrow.down.circle" } }
 }
 
 struct SettingsPage: View {
@@ -33,6 +33,7 @@ struct SettingsPage: View {
         case .sync: SyncPane()
         case .github: GithubPane()
         case .cloudflare: CloudflarePane()
+        case .backup: BackupPane()
         case .updates: UpdatesPane()
         }
     }
@@ -40,7 +41,7 @@ struct SettingsPage: View {
     // ---- The bar ----
     private var bar: some View {
         Group {
-            if room > 820 { tabs } else { ScrollViewReader { r in ScrollView(.horizontal) { tabs.padding(.horizontal, 12) }.scrollIndicators(.hidden).onChange(of: pane, initial: true) { r.scrollTo(pane.id, anchor: .center) } } }
+            if room > 900 { tabs } else { ScrollViewReader { r in ScrollView(.horizontal) { tabs.padding(.horizontal, 12) }.scrollIndicators(.hidden).onChange(of: pane, initial: true) { r.scrollTo(pane.id, anchor: .center) } } }
         }.frame(maxWidth: .infinity).padding(.top, 4).padding(.bottom, 8)
     }
     private var tabs: some View {
